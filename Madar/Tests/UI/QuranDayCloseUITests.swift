@@ -87,6 +87,7 @@ import XCTest
         XCTAssertTrue(message.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(message.label.contains("تقبّل الله منك"), message.label)
         XCTAssertTrue(app.buttons["quran-khatma-moment-dismiss"].exists, app.debugDescription)
+        XCTAssertTrue(app.buttons["quran-khatma-share"].waitForExistence(timeout: 10), app.debugDescription)
         attach(app, "M7-khatma-quiet-sheet-L")
         app.buttons["quran-khatma-moment-dismiss"].tap()
         XCTAssertTrue(app.staticTexts["quran-day-close-title"].waitForExistence(timeout: 10), app.debugDescription)

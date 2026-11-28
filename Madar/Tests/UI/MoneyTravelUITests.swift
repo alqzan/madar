@@ -6,10 +6,11 @@ import XCTest
         let shortcut = app.buttons["tab-mihbara"]
         for _ in 0..<6 {
             let bottom = shortcut.exists ? shortcut.frame.minY - 8 : app.frame.maxY - 90
-            if button.isHittable && button.frame.maxY < bottom { return }
-            app.swipeUp(velocity: .slow)
+            if button.isOnScreen(in: app) && button.frame.maxY < bottom { return }
+            // Drag from below the day strip and hold, so the page stops before the tap (checklist row 29).
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)), withVelocity: .slow, thenHoldForDuration: 0.3)
         }
-        XCTAssertTrue(button.isHittable)
+        XCTAssertTrue(button.isOnScreen(in: app), app.debugDescription)
     }
     private func open(_ fixture: String, store: String = UUID().uuidString, failTravelReadOnce: Bool = false, writeHoldMS: Int? = nil) -> XCUIApplication {
         let app = XCUIApplication(); app.launchEnvironment = ["MADAR_UI_STORE_ID": store, "MADAR_UI_MONEY_FIXTURE": fixture, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-17T12:00:00+03:00"]
@@ -49,17 +50,17 @@ import XCTest
         app.buttons["money-trip-rate-save"].tap()
         // FB-32 (owner, 5 Nov 2026): a save is simply done, with no «تراجع»; it is corrected where it was made.
         XCTAssertFalse(app.buttons["تراجع"].waitForExistence(timeout: 2), "A rate save offers no undo")
-        let report = app.buttons["money-travel-report"]; reach(app, report); shot(app, "M5-V21-travel-s1-L"); report.tap()
+        let report = app.buttons["money-travel-report"]; reach(app, report); shot(app, "M5-V21-travel-s1-L"); report.tapCentre()
         let closeReport = app.buttons["money-trip-report-close"]
         XCTAssertTrue(closeReport.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(app.staticTexts["تقرير رحلة إسطنبول"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts.matching(identifier: "زيارة البرج").firstMatch.waitForExistence(timeout: 5))
         shot(app, "M5-V21-report-L"); closeReport.tap()
-        let expense = app.buttons["money-travel-expense"]; reach(app, expense); expense.tap()
+        let expense = app.buttons["money-travel-expense"]; reach(app, expense); expense.tapCentre()
         XCTAssertTrue(app.segmentedControls["money-expense-currency"].waitForExistence(timeout: 5))
         app.buttons["money-expense-key-4"].tap(); app.buttons["money-expense-key-2"].tap()
         shot(app, "M5-V21-expense-L")
-        let save = app.buttons["money-expense-save"]; reach(app, save); save.tap()
+        let save = app.buttons["money-expense-save"]; reach(app, save); save.tapCentre()
         XCTAssertTrue(app.staticTexts["money-travel-remaining"].waitForExistence(timeout: 10)); app.terminate()
         let relaunched = open("travel", store: store); XCTAssertTrue(relaunched.staticTexts["money-travel-remaining"].exists)
     }
@@ -108,7 +109,7 @@ import XCTest
         XCTAssertTrue(rateClose.exists); XCTAssertFalse(rateClose.isEnabled); XCTAssertFalse(rateSave.isEnabled)
         XCTAssertTrue(rateClose.waitForNonExistence(timeout: 12), app.debugDescription)
 
-        let fund = app.buttons["money-travel-fund"]; reach(app, fund); fund.tap()
+        let fund = app.buttons["money-travel-fund"]; reach(app, fund); fund.tapCentre()
         let fundClose = app.buttons["money-trip-fund-close"]
         let amount = app.textFields["money-trip-fund-input"]
         XCTAssertTrue(amount.waitForExistence(timeout: 5)); amount.tap(); amount.typeText("100")
@@ -162,7 +163,7 @@ import XCTest
         XCTAssertTrue(balance.label.contains("١٬١٦٧٫٢٥"), balance.label)
         units.buttons["ريال"].tap()
         shot(app, "OR-09-two-country-ticket-L")
-        let report = app.buttons["money-travel-report"]; reach(app, report); report.tap()
+        let report = app.buttons["money-travel-report"]; reach(app, report); report.tapCentre()
         let close = app.buttons["money-trip-report-close"]
         XCTAssertTrue(close.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["تقرير رحلة إسطنبول وباريس"].exists)
@@ -192,7 +193,7 @@ import XCTest
         continueAfterFailure = false
         let app = open("travelMultiLegHidden")
         XCTAssertEqual(app.staticTexts["money-travel-remaining"].label, "•••")
-        let report = app.buttons["money-travel-report"]; reach(app, report); report.tap()
+        let report = app.buttons["money-travel-report"]; reach(app, report); report.tapCentre()
         let close = app.buttons["money-trip-report-close"]
         XCTAssertTrue(close.waitForExistence(timeout: 5))
         let sheet = app.descendants(matching: .any).matching(identifier: "money-travel-report-sheet").firstMatch
@@ -205,7 +206,7 @@ import XCTest
         for _ in 0..<6 where !reveal.isHittable { app.swipeDown(velocity: .slow) }
         reveal.tap()
         app.segmentedControls["money-travel-units"].buttons["ريال"].tap()
-        reach(app, report); report.tap()
+        reach(app, report); report.tapCentre()
         XCTAssertTrue(close.waitForExistence(timeout: 5))
         XCTAssertEqual(originals.count, 4)
         shot(app, "OR-09-two-country-revealed-report-L")

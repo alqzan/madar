@@ -161,7 +161,7 @@ struct QuranDayCloseView: View {
     private func load() { do { summary = try service.dayClose(); error = nil } catch { self.error = quranUserMessage(error) } }
 }
 
-private struct QuranCompletionSeal: Shape {
+struct QuranCompletionSeal: Shape {
     func path(in rect: CGRect) -> Path {
         Path { path in
             let center = CGPoint(x: rect.midX, y: rect.midY), radius = min(rect.width, rect.height) / 2

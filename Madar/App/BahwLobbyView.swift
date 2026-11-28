@@ -105,6 +105,8 @@ struct BahwLobbyView: View {
     @State private var pendingSearchRoute: URL?
     @State private var travel = BahwTravelModel()
     @State private var travelSheet: BahwTravelSheet?
+    /// «ليلتك في سطر»: computed off the main actor in `.task(id:)`, never in `body`.
+    @State private var nightLine: String?
     /// The tiles fade up one after another the first time the lobby appears in a launch, never on every return.
     @State private var entered = BahwEntrance.played
     @Environment(\.scenePhase) private var scenePhase
@@ -257,7 +259,13 @@ struct BahwLobbyView: View {
                 Text(greeting).font(MadarTypography.title()).contentTransition(.interpolate).animation(reduceMotion ? nil : .smooth(duration: 0.8), value: greeting)
                     .accessibilityAddTraits(.isHeader).accessibilityIdentifier("bahw-greeting")
                     .madarTourAnchor(.welcome)
+                if let nightLine {
+                    Text(nightLine).font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk).lineLimit(2)
+                        .transition(.opacity).accessibilityIdentifier("bahw-night-line")
+                }
             }.frame(maxWidth: .infinity, alignment: .leading)
+            .animation(reduceMotion ? nil : .smooth, value: nightLine)
+            .task(id: nightKey) { await refreshNightLine() }
 
             // Owner 22 Nov 2026 («ابحث في مدار», approved): one search across the rooms. Pulling the lobby down stays the refresh.
             Button { searchOpen = true } label: {
@@ -295,6 +303,21 @@ struct BahwLobbyView: View {
             .accessibilityIdentifier("bahw-customize")
             .madarTourAnchor(.settingsDoor)
         }
+    }
+    private var nightKey: String {
+        guard isFrontRoom, session.onboardingComplete else { return "behind" }
+        return "\(service.today)-\(service.isAfterIsha)-\(session.habitsRevision)-\(session.quranRevision)-\(session.booksRevision)-\(session.moneyRevision)-\(session.protectedDataAuthorized)"
+    }
+    private func refreshNightLine() async {
+        guard isFrontRoom, session.onboardingComplete, !session.maintenanceInProgress else { return }
+        guard service.isAfterIsha else { nightLine = nil; return }
+        let container = session.container, now = service.now, today = service.today
+        let habits = session.roomEnabled(.habits), quran = session.roomEnabled(.quran), diary = session.roomEnabled(.notes) && session.protectedDataAuthorized
+        let facts = await Task.detached(priority: .utility) {
+            AppBahwService.readNightFacts(container: container, now: now, today: today, habits: habits, quran: quran, diary: diary)
+        }.value
+        guard !Task.isCancelled else { return }
+        nightLine = service.nightLine(facts)
     }
     private var greeting: String {
         let name = session.madarTour.displayName

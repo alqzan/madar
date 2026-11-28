@@ -107,8 +107,9 @@ struct MoneyTravelView: View {
                         Spacer(minLength: 8)
                         Button { funding = true } label: { Text(r.hasEnvelope ? "أضف للمظروف" : "موّل الرحلة").font(MadarTypography.fine()).frame(minHeight: 44) }.accessibilityIdentifier("money-travel-fund")
                     }
-                    Button { report = true } label: { Text("تقرير الرحلة").font(MadarTypography.cardTitle()).frame(maxWidth: .infinity, minHeight: 56).foregroundStyle(theme.color("onButton")).background(theme.color("button"), in: .capsule) }.accessibilityIdentifier("money-travel-report")
-                    HStack { Button("سجّل مصروفًا") { expense = true }.accessibilityIdentifier("money-travel-expense"); Spacer(); Button("ارجع لمالي") { regular = true }.accessibilityIdentifier("money-travel-ledger") }.font(MadarTypography.caption()).frame(minHeight: 44)
+                    // Owner 28 Nov: on a trip the frequent act is logging a spend, so it takes the full button; the report is a quiet link.
+                    Button { expense = true } label: { Label("سجّل مصروفًا", systemImage: "plus").font(MadarTypography.cardTitle()).frame(maxWidth: .infinity, minHeight: 56).foregroundStyle(theme.color("onButton")).background(theme.color("button"), in: .capsule) }.accessibilityIdentifier("money-travel-expense")
+                    HStack { Button("تقرير الرحلة") { report = true }.accessibilityIdentifier("money-travel-report"); Spacer(); Button("ارجع لمالي") { regular = true }.accessibilityIdentifier("money-travel-ledger") }.font(MadarTypography.caption()).frame(minHeight: 44)
                     if let failure {
                         Text(failure).font(MadarTypography.caption()).accessibilityIdentifier("money-travel-read-error")
                         Button("أعد المحاولة", action: load).frame(minHeight: 44).accessibilityIdentifier("money-travel-retry")
@@ -119,7 +120,7 @@ struct MoneyTravelView: View {
                         Button("أعد المحاولة", action: load).frame(minHeight: 44).accessibilityIdentifier("money-travel-retry")
                     }.padding(24)
                 } else { Text("لا رحلة جارية. تبدأ حين تؤكد سفرك في غرفة الصلاة.").font(MadarTypography.body()).padding(24) }
-            }.padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 24).frame(maxWidth: 620).frame(maxWidth: .infinity)
+            }.padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 72).frame(maxWidth: 620).frame(maxWidth: .infinity)
         }.clipped().background(theme.background.ignoresSafeArea()).foregroundStyle(theme.ink).buttonStyle(.madarPlain).environment(\.roomTheme, theme)
             .toolbar(.hidden, for: .navigationBar, .tabBar).task(id: "\(app.moneyRevision)-\(retryAttempt)") { load(); entered = true }
             .onChange(of: scenePhase) { if scenePhase != .active { revealed = false } }

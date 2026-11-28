@@ -755,6 +755,9 @@ struct MihbaraReaderView: View {
         if let position = pageCoordinate(locator) {
             positionProgress.observe(position: position, at: now, explicitJump: explicitJump || anchorNavigationTask != nil)
         }
+        // Paper sound: a real page change in paged mode (not the first location after opening, not scrolling).
+        if readerMode != "scroll", app.bool("core.paperSound"), let before = pageCoordinate(currentLocator),
+           let after = pageCoordinate(locator), before != after { PaperSound.shared.turn() }
         currentLocator = locator
         // The reader's undo toast belongs to the page it was made on; the undo itself stays available.
         if !explicitJump, wordCard == nil { readerUndoID = nil }

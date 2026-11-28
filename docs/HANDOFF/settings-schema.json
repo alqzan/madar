@@ -355,6 +355,18 @@
    "reviewFix": "RA8"
   },
   {
+   "key": "core.paperSound",
+   "owner": "core",
+   "section": "المظهر",
+   "title": "صوت قلب الورق",
+   "type": "bool",
+   "default": false,
+   "scope": "device",
+   "note": "صوت خافت عند قلب الصفحة في المصحف والمحبرة",
+   "storage": "DeviceSetting (deviceOnly configuration, never synced)",
+   "preset": false
+  },
+  {
    "key": "core.roomIdentity",
    "owner": "core",
    "section": "المظهر",

@@ -261,6 +261,7 @@ struct QuranMushafView: View {
     private func turn(forward: Bool) {
         guard let target = turnTarget(forward: forward) else { return }
         selectedAyah = nil
+        if service.app.bool("core.paperSound") { PaperSound.shared.turn() }
         go(to: target)
     }
     private func go(to target: Int) {

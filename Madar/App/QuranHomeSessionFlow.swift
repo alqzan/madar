@@ -1,5 +1,6 @@
 import SwiftUI
 import MadarDesign
+import MadarCore
 
 /// The home needs a durable entry/exit flow. V02 owns the detailed coach's canonical visual acceptance.
 struct QuranHomeSessionFlow: View {
@@ -34,7 +35,7 @@ struct QuranHomeSessionFlow: View {
         }
         .alert("لم تكتمل العملية", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("تمّ") { error = nil } } message: { Text(error ?? "") }
         .sheet(isPresented: $showKhatmaMoment) {
-            QuranKhatmaMomentSheet(close: { showKhatmaMoment = false })
+            QuranKhatmaMomentSheet(service: service, close: { showKhatmaMoment = false })
                 .environment(\.roomTheme, theme)
                 .environment(\.layoutDirection, .rightToLeft)
         }
@@ -133,28 +134,77 @@ struct QuranHomeSessionFlow: View {
     }
 }
 
+/// What the keepsake card shows, read from the Quran snapshot the moment already has access to; nothing is stored.
+private struct QuranKhatmaCardFacts {
+    let start: MadarDateLabels
+    let end: MadarDateLabels
+    let days: String
+    let sessions: String?
+}
+
 private struct QuranKhatmaMomentSheet: View {
+    let service: AppQuranService
     let close: () -> Void
     @Environment(\.roomTheme) private var theme
     @Environment(\.dynamicTypeSize) private var dynamicType
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var facts: QuranKhatmaCardFacts?
+    @State private var shareImage: Image?
+    @State private var revealed = false
 
     var body: some View {
-        VStack(spacing: 24) {
-            Text("أتممت حفظ القرآن، تقبّل الله منك.")
-                .font(.custom("Amiri-Bold", size: 27, relativeTo: .title2))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity)
-                .accessibilityIdentifier("quran-khatma-moment-message")
-            doneButton
+        ScrollView {
+            VStack(spacing: 22) {
+                Text("أتممت حفظ القرآن، تقبّل الله منك.")
+                    .font(.custom("Amiri-Bold", size: 27, relativeTo: .title2))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("quran-khatma-moment-message")
+                if let facts {
+                    QuranKhatmaCard(facts: facts, theme: theme)
+                        .scaleEffect(revealed || reduceMotion ? 1 : 0.94).opacity(revealed || reduceMotion ? 1 : 0)
+                        .animation(reduceMotion ? nil : .spring(duration: 0.6, bounce: 0.25), value: revealed)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("quran-khatma-card")
+                    if let shareImage {
+                        ShareLink(item: shareImage, preview: SharePreview("ختمة", image: shareImage)) {
+                            Label("شارك البطاقة", systemImage: "square.and.arrow.up")
+                                .font(.custom("thmanyahsans-Bold", size: 15, relativeTo: .body))
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                        }
+                        .buttonStyle(.glass)
+                        .accessibilityIdentifier("quran-khatma-share")
+                    }
+                }
+                doneButton
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 30)
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 30)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(theme.ink)
         .background(theme.background.ignoresSafeArea())
-        .presentationDetents(dynamicType.isAccessibilitySize ? [.medium, .large] : [.height(250)])
+        .presentationDetents(facts == nil && !dynamicType.isAccessibilitySize ? [.height(250), .large] : [.large])
         .presentationDragIndicator(.visible)
+        .task { load() }
+    }
+
+    @MainActor private func load() {
+        guard facts == nil, let value = try? service.snapshot(), let first = value.completedOn.values.min(), let last = value.completedOn.values.max() else { return }
+        let app = service.app
+        let span = MadarCalendarDays.distance(from: first, to: last) + 1
+        let count = value.sessions.filter { $0.kind == .hifz }.count
+        let loaded = QuranKhatmaCardFacts(
+            start: app.dateLabels(first), end: app.dateLabels(last),
+            days: "على مدى " + app.digits(span) + (span == 1 ? " يوم" : " يومًا"),
+            sessions: count > 0 ? "عدد جلسات الحفظ: " + app.digits(count) : nil)
+        facts = loaded
+        let renderer = ImageRenderer(content: QuranKhatmaCard(facts: loaded, theme: theme).environment(\.layoutDirection, .rightToLeft).environment(\.roomTheme, theme))
+        renderer.scale = displayScale
+        renderer.isOpaque = true
+        if let image = renderer.uiImage { shareImage = Image(uiImage: image) }
+        revealed = true
     }
 
     @ViewBuilder private var doneButton: some View {
@@ -163,5 +213,44 @@ private struct QuranKhatmaMomentSheet: View {
             .frame(maxWidth: .infinity, minHeight: 48)
             .buttonStyle(.glass)
             .accessibilityIdentifier("quran-khatma-moment-dismiss")
+    }
+}
+
+/// The keepsake: the Quran room's paper, its gold completion seal and its Amiri/thmanyah type. Fixed size so the shared image is stable.
+private struct QuranKhatmaCard: View {
+    let facts: QuranKhatmaCardFacts
+    let theme: RoomTheme
+
+    var body: some View {
+        VStack(spacing: 14) {
+            QuranCompletionSeal().fill(theme.color("gold")).frame(width: 54, height: 54)
+                .overlay { Image(systemName: "checkmark").font(.system(size: 24, weight: .bold)).foregroundStyle(theme.color("onGold")) }
+            Text("ختمة").font(.custom("Amiri-Bold", size: 36)).foregroundStyle(theme.ink)
+            HStack(alignment: .top, spacing: 12) {
+                dateColumn("البداية", facts.start)
+                Rectangle().fill(theme.secondaryInk.opacity(0.3)).frame(width: 1)
+                dateColumn("الإتمام", facts.end)
+            }.fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 4) {
+                Text(facts.days).font(.custom("thmanyahsans-Bold", size: 15)).foregroundStyle(theme.ink)
+                if let sessions = facts.sessions { Text(sessions).font(.custom("thmanyahsans-Regular", size: 13)).foregroundStyle(theme.secondaryInk) }
+            }
+            Text("تقبّل الله منك").font(.custom("Amiri-Regular", size: 17)).foregroundStyle(theme.secondaryInk)
+        }
+        .multilineTextAlignment(.center)
+        .padding(24)
+        .frame(width: 320)
+        .background(theme.surface, in: .rect(cornerRadius: 24))
+        .padding(12)
+        .background(theme.background)
+        .environment(\.layoutDirection, .rightToLeft)
+    }
+
+    private func dateColumn(_ title: String, _ labels: MadarDateLabels) -> some View {
+        VStack(spacing: 4) {
+            Text(title).font(.custom("thmanyahsans-Regular", size: 12)).foregroundStyle(theme.secondaryInk)
+            Text(labels.primary).font(.custom("thmanyahsans-Bold", size: 14)).foregroundStyle(theme.ink)
+            Text(labels.secondary).font(.custom("thmanyahsans-Regular", size: 12)).foregroundStyle(theme.secondaryInk)
+        }.frame(maxWidth: .infinity)
     }
 }

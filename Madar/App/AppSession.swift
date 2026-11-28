@@ -250,7 +250,7 @@ final class AppSession {
     @ObservationIgnored private var spotlightReconciliationTask: Task<Void, Never>?
     @ObservationIgnored private let spotlightIndexOperation: AppSpotlightIndexOperation
 
-    static let supportedKeys = ["core.dayStart", "core.firstCalendar", "core.hijriSource", "core.hijriOffset", "core.weekStart", "core.theme", "core.numerals", "core.homeCity", "core.spotlightIndex", "core.essentials", "core.travelMode", "salah.tripMethod", "salah.travelShortenCombine", "notes.eveningLine", "salah.method", "salah.asr", "salah.highLatitudeRule", "salah.offsets", "notif.thisDeviceReminders", "notif.dailyBudget", "notif.quietAfterIsha", "notif.quietFrom", "notif.quietUntil", "bahw.yearWhich", "bahw.upcomingCount", "bahw.streakBreakAfter", "bahw.reminder", "bahw.travelFreezesHome", "bahw.smartPresence", "bahw.widgetScope"]
+    static let supportedKeys = ["core.dayStart", "core.paperSound", "core.firstCalendar", "core.hijriSource", "core.hijriOffset", "core.weekStart", "core.theme", "core.numerals", "core.homeCity", "core.spotlightIndex", "core.essentials", "core.travelMode", "salah.tripMethod", "salah.travelShortenCombine", "notes.eveningLine", "salah.method", "salah.asr", "salah.highLatitudeRule", "salah.offsets", "notif.thisDeviceReminders", "notif.dailyBudget", "notif.quietAfterIsha", "notif.quietFrom", "notif.quietUntil", "bahw.yearWhich", "bahw.upcomingCount", "bahw.streakBreakAfter", "bahw.reminder", "bahw.travelFreezesHome", "bahw.smartPresence", "bahw.widgetScope"]
 
     init(
         container: ModelContainer,
@@ -1048,6 +1048,15 @@ final class AppSession {
 
     /// The command is already committed when this runs: a failed refresh is reported as a refresh problem, never as a failed save,
     /// so the person does not repeat a write that was kept (a repeat could record it twice).
+    /// Owner 28 Nov 2026 («السرعة والثبات»): a page turn saved its position and then reloaded the settings and bumped the prayer,
+    /// books and habits revisions, so screens across the app read again on every page. The position now saves quietly (the
+    /// widget files still follow, debounced) and the rooms that show reading progress refresh once when the reader closes.
+    @ObservationIgnored private var readingPositionPending = false
+    func settleReadingPosition() {
+        guard readingPositionPending else { return }
+        readingPositionPending = false
+        refreshAfterCommit(domains: .books)
+    }
     func refreshAfterCommit(domains: DataDomains = .all) {
         do { try reload(domains: domains); try publishSnapshot() }
         catch { errorMessage = "حُفظ التغيير، لكن تعذّر تحديث العرض. أغلق الصفحة وافتحها مرة أخرى." }
@@ -1085,13 +1094,13 @@ final class AppSession {
         let now = prayerNow()
         let result = try await bus.execute(.init(commandID: id, name: name, payload: .object(payload), issuedAt: now), now: now)
         guard result.status == .applied || result.status == .duplicate else { throw DataError.invalidValue(result.reason ?? "تعذّر حفظ الكتاب") }
+        // A reading position is saved on every page turn: it is neither a change to undo nor one to feel. Answering it replaced
+        // the last real undo (a removed highlight) with the page, tapped once per page and reloaded the highlights (Opus review, 28 Nov 2026).
+        if name == "book.setLocator" { readingPositionPending = true; try? publishSnapshot(); return }
         refreshAfterCommit(domains: .books)
         if ["book.importPDF", "book.importEPUB", "book.importGoodreads", "book.savePaper", "book.updatePaper", "book.delete", "book.restore"].contains(name) {
             await reconcileSpotlightIndex()
         }
-        // A reading position is saved on every page turn: it is neither a change to undo nor one to feel. Answering it replaced
-        // the last real undo (a removed highlight) with the page, tapped once per page and reloaded the highlights (Opus review, 28 Nov 2026).
-        if name == "book.setLocator" { return }
         if let token = result.undoToken { showUndo(.init(id: token, expiresAt: now.addingTimeInterval(600)), message: undoMessage) }
         else if BookCommand.parse(name, payload)?.isUndoable == false { clearUndo() }
     }

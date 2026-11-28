@@ -299,6 +299,7 @@ struct MihbaraPDFReaderView: View {
         positionProgress.observe(position: index + 1, at: now, explicitJump: explicitJump)
         pageIndex = index
         saveLocator(index)
+        if app.bool("core.paperSound") { PaperSound.shared.turn() }
     }
 
     private func locator(_ index: Int) -> String {

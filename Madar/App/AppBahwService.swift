@@ -92,6 +92,49 @@ struct BahwUpcomingItem: Identifiable, Equatable {
         guard let times = PrayerTimesEngine.calculate(day: day, place: location.place, options: location.options) else { return "أهلًا بك" }
         return now >= times.fajr && now < times.dhuhr ? "صباح الخير" : "مساء الخير"
     }
+    /// «ليلتك في سطر» (owner idea): from Isha until Fajr the lobby may sum up the day. Uses the cached prayer location only (no store read here).
+    var isAfterIsha: Bool {
+        let location = prayerLocation(), civil = GregorianDay.containing(now, in: location.place.timeZone)
+        guard let times = PrayerTimesEngine.calculate(day: civil, place: location.place, options: location.options) else { return false }
+        return now >= times.isha || now < times.fajr
+    }
+    /// What the rooms already own for `today`. Read off the main actor with its own `ModelContext`; never called from a view body.
+    struct NightFacts: Sendable, Equatable {
+        var habitsDone = 0, habitsTotal = 0, pages = 0, wrote = false
+    }
+    nonisolated static func readNightFacts(container: ModelContainer, now: Date, today: GregorianDay, habits: Bool, quran: Bool, diary: Bool) -> NightFacts {
+        var facts = NightFacts()
+        if habits, let readings = try? HabitRepository(context: ModelContext(container)).readings(at: now) {
+            let due = readings.filter { !$0.archived && !$0.paused && !$0.quitting && ($0.summary.current?.target ?? 0) > 0 && $0.summary.current?.dueDays.contains(today) == true }
+            facts.habitsTotal = due.count
+            facts.habitsDone = due.filter { $0.summary.current?.met == true }.count
+        }
+        if quran, !Task.isCancelled, let catalog = try? QuranResources.catalog(),
+           let value = try? QuranRepository(context: ModelContext(container), catalog: catalog).snapshot(at: now) {
+            let day = value.day.date
+            let reviewed = Set(value.sessions.filter { $0.dayKey == day && [.review, .free, .qiyam].contains($0.kind) }.flatMap { $0.grades.map(\.page) })
+            facts.pages = reviewed.count + value.completedOn.values.filter { $0 == day }.count
+        }
+        if diary, !Task.isCancelled {
+            let key = today.description
+            var descriptor = FetchDescriptor<Entry>(predicate: #Predicate { $0.dayKey == key && $0.deletedAt == nil && $0.mergedInto == nil && ($0.ink == "normal" || $0.ink == "late") })
+            descriptor.fetchLimit = 1
+            facts.wrote = ((try? ModelContext(container).fetch(descriptor)) ?? []).isEmpty == false
+        }
+        return facts
+    }
+    /// One quiet sentence, only the parts that have data; nil when nothing happened.
+    func nightLine(_ facts: NightFacts) -> String? {
+        var parts: [String] = []
+        if facts.habitsDone > 0 {
+            let total = facts.habitsTotal
+            parts.append(facts.habitsDone >= total ? (total == 1 ? "أتممت عادتك" : "أتممت عاداتك كلها")
+                : "أتممت " + digits.string(facts.habitsDone) + " من " + digits.string(total) + " " + (total == 2 ? "عادتين" : (3...10).contains(total % 100) ? "عادات" : "عادة"))
+        }
+        if facts.pages > 0 { parts.append("قرأت " + arabicCount(facts.pages, ["صفحة واحدة", "صفحتين", "صفحات", "صفحة"], digits)) }
+        if facts.wrote { parts.append("كتبت في مذكراتك") }
+        return parts.isEmpty ? nil : parts.joined(separator: "، و")
+    }
     var calendarDays: MadarCalendarDays {
         .init(zone: prayerLocation().place.timeZone, source: HijriSource(rawValue: session.string("core.hijriSource")) ?? .ummAlQura, offset: Int(session.number("core.hijriOffset")))
     }

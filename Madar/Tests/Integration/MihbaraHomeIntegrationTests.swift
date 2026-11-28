@@ -303,10 +303,19 @@ import UIKit
         app.authorizeProtectedData()
         try await app.executeBookCommand("book.moveShelf", payload: ["id": .string(book.id.uuidString), "shelf": .string("want")], undoMessage: "حُفظ في المحبرة")
         let token = try XCTUnwrap(app.undoToken?.id), pulse = app.feelPulse
+        let books = app.booksRevision, prayer = app.prayerRevision, habits = app.habitsRevision
         let locator = "{\"href\":\"Text/chapter.xhtml\",\"type\":\"application/xhtml+xml\",\"locations\":{\"position\":2,\"progression\":0.2,\"totalProgression\":0.2}}"
         try await app.executeBookCommand("book.setLocator", payload: ["id": .string(book.id.uuidString), "locator": .string(locator)])
         XCTAssertEqual(app.undoToken?.id, token, "the shelf move stays undoable after a page turn")
         XCTAssertEqual(app.feelPulse, pulse, "a page turn is not felt")
+        // Owner 28 Nov 2026 («السرعة والثبات»): a page turn does not make every room read again.
+        XCTAssertEqual(app.booksRevision, books); XCTAssertEqual(app.prayerRevision, prayer); XCTAssertEqual(app.habitsRevision, habits)
+        XCTAssertNotNil(try ModelContext(container).fetch(FetchDescriptor<Book>()).first?.locatorJSON, "the position itself is saved")
+        app.settleReadingPosition()
+        XCTAssertGreaterThan(app.booksRevision, books, "closing the reader refreshes the rooms that show reading progress once")
+        let settled = app.booksRevision
+        app.settleReadingPosition()
+        XCTAssertEqual(app.booksRevision, settled, "a second close with no new page does nothing")
     }
 
     func testReadingSavesRetryAfterStoreMaintenanceEnds() async throws {

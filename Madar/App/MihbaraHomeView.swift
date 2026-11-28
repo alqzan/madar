@@ -135,7 +135,7 @@ struct MihbaraHomeView: View {
             app: app, route: $readerRoute, theme: theme,
             bookForRoute: { readableBook($0) },
             originalPDFID: { originalPDFID($0) },
-            onDismiss: { load(); finishLibraryAction() },
+            onDismiss: { app.settleReadingPosition(); load(); finishLibraryAction() },
             onBookDetails: { id in sheet = .book(id) }
         ))
         .fullScreenCover(isPresented: $showingAddBook, onDismiss: { discardPendingGoodreads(); replayPendingMihbaraRouteIfReady() }) {

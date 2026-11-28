@@ -10,7 +10,9 @@ struct IngestBankMessageIntent: AppIntent {
     static let title: LocalizedStringResource = "سجّل رسالة بنك في مدار"
     static let description = IntentDescription("يحفظ رسالة البنك للمراجعة في مدار، من أتمتة تختارها في الاختصارات.")
     static let openAppWhenRun = false
-    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+    /// Owner, 28 Nov 2026: a bank message that arrives while the phone is locked is still kept. The intent only appends to the
+    /// review inbox (protection: until first unlock) and its dialog never speaks the text, so nothing private is shown or read.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
     // F09 guide exposes bank intake once the money room is built.
     static let isDiscoverable = true
     @Parameter(title: "نص الرسالة", inputOptions: .init(multiline: true)) var text: String
