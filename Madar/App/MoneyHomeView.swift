@@ -181,7 +181,8 @@ struct MoneyHomeView: View {
                     Self.lastAccrual = Date()
                 }
                 catch is CancellationError { return }
-                catch { app.errorMessage = "تعذّر تحديث الخطط اليوم: " + madarUserMessage(error) }
+                // A failure waits the same five minutes, so a lasting fault is not announced on every visit.
+                catch { Self.lastAccrual = Date(); app.errorMessage = "تعذّر تحديث الخطط اليوم: " + madarUserMessage(error) }
                 await loadAndWait()
                 guard !Task.isCancelled else { return }
             }

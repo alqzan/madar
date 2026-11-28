@@ -93,6 +93,7 @@ struct QuranJourneyView: View {
             do { value = try await service.journeyLog() }
             catch { self.error = quranUserMessage(error) }
         }
+        .sensoryFeedback(.selection, trigger: showPage) { _, new in new }
         .sheet(isPresented: $showPage) {
             VStack(alignment: .leading, spacing: 16) {
                 Text("الوجه " + service.numerals.string(page)).font(quranSerif(26))

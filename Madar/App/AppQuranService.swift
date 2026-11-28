@@ -246,7 +246,7 @@ import MadarPrayer
         var amounts: [String: String] = [:]
         if !deferHifzAmounts, let plan = snapshot.plan { amounts = try await hifzAmounts(for: plan.plan.unit) }
         return QuranRoomState(coverageTitle: coverageTitle, coverageFraction: Double(completed) / 604,
-            percentageLabel: numerals.percent(coverage.percent), streakLabel: "سلسلة " + dayCount(streak.days), hifzAmounts: amounts, streakDays: streak.days, balanceTitle: balance,
+            percentageLabel: numerals.percent(coverage.percent), streakLabel: "سلسلة " + dayCount(streak.days), hifzAmounts: amounts, streakDays: streak.days, balanceTitle: balance, canForceNewHifz: [.half, .consolidation, .rest].contains(snapshot.hifz?.balance),
             balanceExplanation: "تتبع الخطة حاجة المراجعة ومقدار حفظك", hifzLevel: (QuranUILevel(rawValue: snapshot.hifzLevel.rawValue) ?? .simple),
             reviewLevel: (QuranUILevel(rawValue: snapshot.reviewLevel.rawValue) ?? .simple), steps: steps, recentDays: heat, plan: plan, surahs: surahs, draft: draft,
             missedDayKey: missedDay?.description, missedDayTitle: missedDay.map { "فاتك وِرد " + app.dateLabels($0, compact: true, weekday: true).combined },

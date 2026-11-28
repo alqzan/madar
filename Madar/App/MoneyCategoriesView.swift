@@ -29,6 +29,8 @@ struct MoneyCategoriesView: View {
     @State private var nameTarget: MoneyEditNameSheet.Target?
     @State private var removing: MoneyCategoryShelf?
     @State private var removeFailure: String?
+    @State private var stepTick = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var theme: RoomTheme { .init(room: "mal", dark: colorScheme == .dark) }
     private var service: AppMoneyService { .init(app: app) }
     private var homeCurrencyName: String { app.string("core.currency") == "SAR" ? "ريال" : service.currencyName(app.string("core.currency")) }
@@ -135,6 +137,8 @@ struct MoneyCategoriesView: View {
                 guard focused else { return }
                 withAnimation(MadarMotion.quick.animation) { proxy.scrollTo("money-limit-editor", anchor: .bottom) }
             }
+            .sensoryFeedback(.selection, trigger: selected) { old, new in old != nil && new != nil }
+            .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.5), trigger: stepTick)
             .accessibilityIdentifier("money-categories")
             .interactiveDismissDisabled(saving)
         }
@@ -233,7 +237,11 @@ struct MoneyCategoriesView: View {
                 }
                 Spacer()
                 limitValue.font(.custom("thmanyahserifdisplay-Black", size: 52, relativeTo: .largeTitle))
-                    .lineLimit(1).minimumScaleFactor(0.5).accessibilityIdentifier("money-limit-value")
+                    .lineLimit(1).minimumScaleFactor(0.5)
+                    .contentTransition(.numericText(value: Double(percentMode ? draftBp : draftMinor)))
+                    .animation(reduceMotion ? nil : .snappy, value: draftMinor)
+                    .animation(reduceMotion ? nil : .snappy, value: draftBp)
+                    .accessibilityIdentifier("money-limit-value")
                 Spacer()
                 step("plus") {
                     if percentMode { draftBp = min(10_000, draftBp + 100) }
@@ -296,7 +304,10 @@ struct MoneyCategoriesView: View {
         return service.digits.amount(minorUnits: Int64(basisPoints), fractionDigits: 2, signed: false) + "٪"
     }
     private func step(_ symbol: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button {
+            action()
+            stepTick += 1
+        } label: {
             Image(systemName: symbol).font(.title3).frame(width: 64, height: 64).background(theme.surface, in: Circle()).glassEffect(.regular.interactive(), in: .circle)
         }.buttonStyle(.madarPlain).disabled(!typedLimitIsValid)
             .accessibilityLabel(symbol == "plus" ? "زد الحد" : "أنقص الحد").accessibilityIdentifier("money-limit-" + symbol)

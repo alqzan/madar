@@ -105,7 +105,7 @@ struct DiaryHubView: View {
                                 DiaryLettersPanel(
                                     app: app, initialLetterID: initialLetterID,
                                     initialLetterRequestID: initialLetterRequestID, handledRouteID: $handledLetterRoute)
-                            case "timeline": timeline(archive.days.filter { $0.day < archive.today }, empty: "لا توجد أيام سابقة محفوظة بعد.")
+                            case "timeline": timeline(archive.days.filter { $0.day < archive.today }, empty: "لا أيام سابقة بعد؛ ما تكتبه اليوم يظهر هنا من الغد.")
                             default: EmptyView()
                             }
                         } else if let failure {
@@ -229,7 +229,8 @@ struct DiaryHubView: View {
                     } catch is CancellationError {
                     } catch {
                         guard !Task.isCancelled, canReadDiary else { return }
-                        archive = nil
+                        // A passing read fault keeps the archive already on screen.
+                        guard archive == nil else { return }
                         travelDays = []
                         failure = "تعذّر فتح سجل المذكرات."
                     }

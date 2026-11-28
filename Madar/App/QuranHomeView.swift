@@ -230,15 +230,15 @@ struct QuranHomeView: View {
                     Button("ابدأ التدريب") { detail = nil; run { active = try await service.start(kind: .drill, stepID: step.id, range: nil, rakaat: nil, spotID: nil) } }.disabled(busy)
                         .font(bodyFont(14, bold: true)).frame(maxWidth: .infinity, minHeight: 48).foregroundStyle(theme.onAccent).background(theme.color("accent"), in: Capsule()).contentShape(Capsule())
                         .disabled(busy).accessibilityIdentifier("quran-drill-start")
-                    Button { detail = nil } label: { Text("تمّ").font(bodyFont(14, bold: true)).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle()).foregroundStyle(theme.ink) }
+                    Button { detail = nil } label: { Text("إغلاق").font(bodyFont(14, bold: true)).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle()).foregroundStyle(theme.ink) }
                 } else if step.available, !step.completed, state?.draft == nil {
                     // Owner 20 Oct: the day's order is a suggestion, not a gate; any open step can start now.
                     Button(step.id == next?.id ? "ابدأ" : "ابدأ بها الآن") { detail = nil; run { active = try await beginSession(step) } }.disabled(busy)
                         .font(bodyFont(14, bold: true)).frame(maxWidth: .infinity, minHeight: 48).foregroundStyle(theme.onAccent).background(theme.color("accent"), in: Capsule()).contentShape(Capsule())
                         .disabled(busy).accessibilityIdentifier("quran-step-start")
-                    Button { detail = nil } label: { Text("تمّ").font(bodyFont(14, bold: true)).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle()).foregroundStyle(theme.ink) }
+                    Button { detail = nil } label: { Text("إغلاق").font(bodyFont(14, bold: true)).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle()).foregroundStyle(theme.ink) }
                 } else {
-                Button { detail = nil } label: { Text("تمّ").font(bodyFont(14, bold: true)).frame(maxWidth: .infinity, minHeight: 48).foregroundStyle(theme.onAccent).background(theme.color("accent"), in: Capsule()).contentShape(Capsule()) }
+                Button { detail = nil } label: { Text("إغلاق").font(bodyFont(14, bold: true)).frame(maxWidth: .infinity, minHeight: 48).foregroundStyle(theme.onAccent).background(theme.color("accent"), in: Capsule()).contentShape(Capsule()) }
                 }
             }.padding(24).frame(maxWidth: .infinity, alignment: .leading).background(theme.surface)
                 .presentationDetents([.height(step.kind == .drill || (step.available && !step.completed && state?.draft == nil) ? 300 : 260)]).presentationDragIndicator(.visible)
@@ -378,7 +378,7 @@ struct QuranHomeView: View {
                     Text("الميزان: " + state.balanceTitle).font(bodyFont(12, bold: true)).foregroundStyle(theme.color("reviewText"))
                         .padding(.horizontal, 10).padding(.vertical, 6).background(theme.color("reviewTint"), in: Capsule())
                     Spacer(minLength: 0)
-                    if state.balanceTitle == "نصف ورد" || state.balanceTitle == "تثبيت" || state.balanceTitle == "يوم راحة" {
+                    if state.canForceNewHifz {
                         Button("زِد حفظك") { run { try await service.perform(.forceNewHifz); try await refresh() } }.disabled(busy).font(bodyFont(12, bold: true)).foregroundStyle(theme.color("hifzText"))
                     }
                 }

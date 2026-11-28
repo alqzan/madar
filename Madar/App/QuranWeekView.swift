@@ -54,6 +54,7 @@ struct QuranWeekView: View {
                 reloadTask = nil
                 loadRequestID = UUID()
             }
+            .sensoryFeedback(.selection, trigger: selected?.id) { _, new in new != nil }
             .sheet(item: $selected) { day in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {

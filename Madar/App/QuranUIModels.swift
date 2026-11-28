@@ -107,6 +107,8 @@ struct QuranRoomState: Sendable {
     var hifzAmounts: [String: String] = [:]
     var streakDays = 0
     var balanceTitle: String
+    /// The day's wird was lightened (half, consolidation or rest), so «زِد حفظك» may add new memorization.
+    var canForceNewHifz = false
     var balanceExplanation: String
     var hifzLevel: QuranUILevel
     var reviewLevel: QuranUILevel

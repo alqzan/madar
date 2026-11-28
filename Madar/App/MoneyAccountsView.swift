@@ -175,7 +175,7 @@ struct MoneyAccountsView: View {
                 Text(sourceTitle(s)).font(MadarTypography.cardTitle())
                 MadarDateLabel(app.dateLabels(.containing(s.at, in: app.activePlace.timeZone)), primaryFont: MadarTypography.body(), secondaryFont: MadarTypography.caption())
                 Text(service.time(s.at)).font(MadarTypography.caption())
-                if case .messageDiffers(_, let printed, let difference) = s { Text(figure: "ورد في الرسالة " + amount(printed, currency: r.currency) + "؛ الفرق عن الدفتر " + amount(abs(difference), currency: r.currency)).font(MadarTypography.body()) }
+                if case .messageDiffers(_, let printed, let difference) = s { Text(figure: "ورد في الرسالة " + amount(printed, currency: r.currency) + (difference > 0 ? "؛ أعلى من الدفتر بـ" : "؛ أقل من الدفتر بـ") + amount(abs(difference), currency: r.currency)).font(MadarTypography.body()) }
             } else { Text("من دفتر الحركات والكشوف؛ لا نضع رصيدًا بدلًا عن البنك.").font(MadarTypography.body()) }
             if r.amountMinor == nil { Text("الرصيد مجهول؛ الحركات محفوظة، والحساب خارج مجموع الأرصدة حتى المطابقة مع البنك.").font(MadarTypography.body()) }
             else if !r.counted { Text("هذا الحساب خارج نقدك وصافي رصيدك والزكاة، ورسائله لا تدخل المصروفات.").font(MadarTypography.body()) }
@@ -255,7 +255,7 @@ private struct MoneyTransferView: View {
                 picker("إلى", selection: $toID, id: "money-transfer-to")
                 TextField("المبلغ", text: $input).keyboardType(.decimalPad).font(MadarTypography.cardTitle()).padding(14)
                     .overlay { RoundedRectangle(cornerRadius: 12).stroke(theme.line, lineWidth: 1) }.accessibilityIdentifier("money-transfer-amount")
-                DatePicker("الوقت", selection: $date, in: ...Date(), displayedComponents: [.date, .hourAndMinute]).environment(\.timeZone, app.activePlace.timeZone).frame(minHeight: 44)
+                DatePicker("الوقت", selection: $date, in: ...app.prayerNow(), displayedComponents: [.date, .hourAndMinute]).environment(\.timeZone, app.activePlace.timeZone).frame(minHeight: 44)
                 MadarDateLabel(app.dateLabels(.containing(date, in: app.activePlace.timeZone)), primaryFont: MadarTypography.caption(), secondaryFont: MadarTypography.fine())
                 TextField("ملاحظة، إن أردت", text: $note).frame(minHeight: 44).accessibilityIdentifier("money-transfer-note")
                 if let problem { Text(problem).font(MadarTypography.caption()).foregroundStyle(theme.color("dueText")) }
@@ -300,7 +300,7 @@ private struct MoneyTransferView: View {
     }
     private func save() {
         guard !working, let from = from?.accountID, let to = to?.accountID, let minor = amountMinor, problem == nil else { return }
-        working = true
+        working = true; errorMessage = nil
         var payload: [String: MadarCore.JSONValue] = ["kind": .string(withdrawal ? "withdrawal" : "transfer"), "amountMinor": .string(String(minor)),
             "fromAccountID": .string(from.uuidString), "toAccountID": .string(to.uuidString), "eventAt": .string(ISO8601DateFormatter().string(from: date))]
         let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
