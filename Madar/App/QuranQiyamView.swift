@@ -11,6 +11,7 @@ enum QuranNightColors {
 struct QuranQiyamView: View {
     let service: AppQuranService
     let close: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var rakaat = 2
     @State private var board: QuranUIQiyamBoard?
     @State private var session: QuranUISessionState?
@@ -58,6 +59,8 @@ struct QuranQiyamView: View {
                             .accessibilityAddTraits(rakaat == n ? .isSelected : [])
                     }
                 }
+                .animation(reduceMotion ? nil : .snappy, value: rakaat)
+                .sensoryFeedback(.selection, trigger: rakaat)
                 if let board {
                     VStack(spacing: 0) {
                         ForEach(board.assignments) { rakah in
@@ -179,6 +182,8 @@ struct QuranQiyamSessionView: View {
             }
         }.padding(20).foregroundStyle(QuranNightColors.text).background(QuranNightColors.during.ignoresSafeArea())
             .preferredColorScheme(.dark).disabled(busy)
+            .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.5), trigger: qiyam.current)
+            .sensoryFeedback(.success, trigger: qiyam.finished) { _, new in new && !qiyam.pastDay }
             .sheet(isPresented: $exit) {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("جلستك محفوظة").font(quranSerif(27));

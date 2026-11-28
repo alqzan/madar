@@ -10,6 +10,7 @@ struct QuranPlanView: View {
     let onSetupPresentationChange: (Bool) -> Void
     @Environment(\.roomTheme) private var theme
     @Environment(\.isFrontRoom) private var isFrontRoom
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var overview: QuranUIPlanOverview?
     @State private var error: String?
     @State private var busy = false
@@ -81,7 +82,7 @@ struct QuranPlanView: View {
                             if let input = overview.input {
                                 let level = previewLevel?.rawValue ?? app.string("quran.hifzLevel")
                                 forecastTrack
-                                Text(forecasts[level]?.title ?? (overview.day == currentDay ? "—" : "نحسب موعدك")).font(quranSerif(29)).accessibilityIdentifier("quran-plan-forecast")
+                                Text(forecasts[level]?.title ?? (overview.day == currentDay ? "—" : "نحسب موعدك")).font(quranSerif(29)).contentTransition(.numericText()).accessibilityIdentifier("quran-plan-forecast")
                                 if let secondary = forecasts[level]?.secondaryDate { Text(secondary).font(quranFont(12)).foregroundStyle(theme.secondaryInk).accessibilityIdentifier("quran-plan-forecast-secondary") }
                                 if let days = forecasts[level]?.estimatedDays { Text("بعد " + span(days)).font(quranFont(13, bold: true)).accessibilityIdentifier("quran-plan-span") }
                                 // Each level as the time it would take, a length the user can picture; the chosen level's date is above in both calendars.
@@ -151,6 +152,8 @@ struct QuranPlanView: View {
                 if ready, let initialSettingKey { scroll.scrollTo(initialSettingKey, anchor: .center) }
             }
         }.madarTopClipped().background(theme.background.ignoresSafeArea()).foregroundStyle(theme.ink).tint(theme.color("review")).disabled(busy || app.settingsWriteInProgress)
+            .animation(reduceMotion ? nil : .snappy, value: previewLevel)
+            .sensoryFeedback(.selection, trigger: previewLevel)
             .safeAreaInset(edge: .bottom) { if app.undoToastVisible { app.undoToast().hostsUndo(app).accessibilityIdentifier("quran-plan-undo") } }
             .fullScreenCover(isPresented: $showSetup, onDismiss: { reload(at: service.currentTime()) }) { QuranPlanSetupView(service: service, close: { showSetup = false }) }
             .task(id: dayReadKey) { await refreshMadarDay(at: evaluatedAt, key: dayReadKey) }

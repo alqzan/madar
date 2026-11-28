@@ -61,6 +61,8 @@ struct HabitsRoomView: View {
     @State private var readings: [HabitReading] = []
     /// FB-38: the readings are computed off the main thread.
     @State private var loaded = false
+    /// Opus review item 11 (28 Nov): the add button answers a newly added habit with one bounce.
+    @State private var addedPulse = 0
     @State private var loadFailed = false
     @State private var reloadTask: Task<Void, Never>?
     #if DEBUG
@@ -102,7 +104,7 @@ struct HabitsRoomView: View {
                 Spacer()
                 VStack(spacing:2) { Text("العادات").font(.custom("thmanyahserifdisplay-Bold",size:26,relativeTo:.title)).accessibilityIdentifier("habits-title"); MadarDateLabel(session.dateLabels(today,weekday:true),primaryFont:HabitType.fine(),secondaryFont:HabitType.fine()).foregroundStyle(theme.secondaryInk) }
                 Spacer()
-                Button { editor = .init(id:UUID()) } label: { Image(systemName:"plus").frame(width:44,height:44).glassEffect(.regular.interactive(), in: .circle) }.buttonStyle(.madarPlain).accessibilityLabel("عادة جديدة").accessibilityIdentifier("habit-add").madarTourAnchor(.habitAdd)
+                Button { editor = .init(id:UUID()) } label: { Image(systemName:"plus").symbolEffect(.bounce, options: .nonRepeating, value: addedPulse).frame(width:44,height:44).glassEffect(.regular.interactive(), in: .circle) }.buttonStyle(.madarPlain).accessibilityLabel("عادة جديدة").accessibilityIdentifier("habit-add").madarTourAnchor(.habitAdd)
             }.padding(.horizontal,14).padding(.vertical,8)
                 // iPad with the sidebar folded: its «أظهر القائمة» button sits in this corner, so the add button steps inward.
                 .padding(.trailing, sidebarHidden && isPadWide(sizeClass) ? 56 : 0)
@@ -543,6 +545,7 @@ struct HabitsRoomView: View {
             #endif
             let fresh = try result.get()
             // A finished habit slides to its place and its arc fills instead of jumping; the first load stays instant.
+            if loaded && fresh.count > readings.count && !reduceMotion { addedPulse &+= 1 }
             if loaded && !reduceMotion { withAnimation(.smooth(duration: 0.45)) { readings = fresh } } else { readings = fresh }
             loaded = true
             if let selected = detail, let updated = selected.refreshed(in: fresh) { detail = updated }

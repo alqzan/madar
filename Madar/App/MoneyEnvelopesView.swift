@@ -33,7 +33,7 @@ struct MoneyEnvelopesView: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text("المظاريف").font(MadarTypography.title())
                     Spacer()
-                    if let reading { Text(figure: amount(reading.totalMinor)).font(MadarTypography.cardTitle()).foregroundStyle(theme.secondaryInk).accessibilityIdentifier("money-envelope-total") }
+                    if let reading { Text(figure: amount(reading.totalMinor)).font(MadarTypography.cardTitle()).foregroundStyle(theme.secondaryInk).contentTransition(.numericText(value: Double(reading.totalMinor))).animation(reduceMotion ? nil : .snappy, value: reading.totalMinor).accessibilityIdentifier("money-envelope-total") }
                 }
                 if initialEnvelopeUnavailable {
                     Text("المظروف المطلوب لم يعد موجودًا. المظاريف الحالية ظاهرة كما هي.")
@@ -84,6 +84,7 @@ struct MoneyEnvelopesView: View {
             }.padding(.horizontal, 18).padding(.top, 0).padding(.bottom, 30).frame(maxWidth: 620).frame(maxWidth: .infinity)
         }.madarTopClipped().background(theme.background.ignoresSafeArea()).foregroundStyle(theme.ink)
             .environment(\.roomTheme, theme).toolbarVisibility(.hidden, for: .navigationBar)
+            .sensoryFeedback(.selection, trigger: previewMinor)
             .task(id: initialRouteRequestID) { load(routeRequestID: initialRouteRequestID) }.onChange(of: app.moneyRevision) { load() }
             .sheet(isPresented: $targetOpen) { MoneyReserveTargetView(app: app, current: reading?.reserveTargetMinor, visible: visible, revealed: $revealed) { load() }.environment(\.roomTheme, theme) }
             .navigationDestination(isPresented: $goalOpen) { MoneyGoalView(app: app, revealed: $revealed).environment(\.roomTheme, theme) }
@@ -164,7 +165,7 @@ struct MoneyEnvelopesView: View {
             }
             }
             if previewMinor > 0 && visible {
-                HStack { Text(figure: "يبقى " + amount(after.balanceMinor)); Spacer(); Text("معاينة فقط") }
+                HStack { Text(figure: "يبقى " + amount(after.balanceMinor)).contentTransition(.numericText(value: Double(after.balanceMinor))).animation(reduceMotion ? nil : .snappy, value: after.balanceMinor); Spacer(); Text("معاينة فقط") }
                     .font(MadarTypography.caption()).foregroundStyle(theme.color("dueText")).accessibilityElement(children: .combine).accessibilityIdentifier("money-reserve-after")
             }
             Rectangle().fill(theme.line).frame(height: 1)
@@ -173,7 +174,10 @@ struct MoneyEnvelopesView: View {
     private func reserveTitle(_ reading: MoneyEnvelopesReading) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text("الاحتياطي").font(MadarTypography.cardTitle()).foregroundStyle(theme.color("reserveText"))
-            Text(figure: amount(reading.home.reserveMinor)).font(MadarTypography.cardTitle()).accessibilityIdentifier("money-envelope-reserve")
+            Text(figure: amount(reading.home.reserveMinor)).font(MadarTypography.cardTitle())
+                .contentTransition(.numericText(value: Double(reading.home.reserveMinor)))
+                .animation(reduceMotion ? nil : .snappy, value: reading.home.reserveMinor)
+                .accessibilityIdentifier("money-envelope-reserve")
         }
     }
     private func reserveModes(_ reading: MoneyEnvelopesReading) -> some View {

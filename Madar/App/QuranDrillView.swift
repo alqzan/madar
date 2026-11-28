@@ -12,6 +12,7 @@ struct QuranDrillView: View {
         self.service = service; self.close = close; _state = State(initialValue: initial)
     }
     @Environment(\.roomTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var busy = false
     @State private var error: String?
     @State private var showExit = false
@@ -87,6 +88,8 @@ struct QuranDrillView: View {
             tabButton(.mine, labels.mine)
         }
         .padding(4).background(theme.color("track"), in: Capsule())
+        .animation(reduceMotion ? nil : .snappy, value: tab)
+        .sensoryFeedback(.selection, trigger: tab)
     }
     private func tabButton(_ value: QuranUIDrillTab, _ title: String) -> some View {
         Button { switchTo(value) } label: {
@@ -105,6 +108,8 @@ struct QuranDrillView: View {
                 Capsule().fill(index < done ? theme.accent : theme.color("track")).frame(height: 4)
             }
         }
+        .animation(reduceMotion ? nil : .snappy, value: done)
+        .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.5), trigger: done)
         .accessibilityElement().accessibilityLabel("تدرّبت على " + service.numerals.string(done) + " من " + service.numerals.string(total))
     }
 
@@ -192,6 +197,7 @@ struct QuranDrillView: View {
             }
         }
         .disabled(busy)
+        .sensoryFeedback(trigger: card?.revealed) { _, new in new == true ? .impact(flexibility: .soft, intensity: 0.5) : nil }
         .padding(10).background(theme.surface, in: Capsule())
         .shadow(color: .black.opacity(0.06), radius: 12, y: 4)
         .padding(.horizontal, 16).padding(.bottom, 8)

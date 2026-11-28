@@ -140,6 +140,8 @@ struct MoneyGoalView: View {
                             }.accessibilityIdentifier("money-goal-plan-\(index)")
                         }
                     }
+                    .animation(reduceMotion ? nil : .snappy, value: selected)
+                    .sensoryFeedback(.selection, trigger: selected)
                     VStack(spacing: 4) {
                         Text("يكتمل تقريبًا").font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk)
                         if let finish, visible {
@@ -157,7 +159,9 @@ struct MoneyGoalView: View {
                             ).font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk).redacted(
                                 reason: visible ? [] : .placeholder)
                         }
-                    }.accessibilityIdentifier("money-goal-completion")
+                    }.contentTransition(.numericText())
+                    .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: days)
+                    .accessibilityIdentifier("money-goal-completion")
                     if !size.isAccessibilitySize && visible { chart.frame(height: 120).accessibilityHidden(true) }
                     VStack(spacing: 8) {
                         GeometryReader { proxy in

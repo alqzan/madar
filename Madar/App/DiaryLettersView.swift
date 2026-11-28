@@ -169,6 +169,7 @@ struct DiaryLetterMoment: View {
     @State private var text: String?
     @State private var failure: String?
     @State private var opening = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var service: AppDiaryService { .init(app: app) }
     var body: some View {
         NavigationStack {
@@ -181,13 +182,14 @@ struct DiaryLetterMoment: View {
                             .textSelection(.enabled).transition(.opacity.combined(with: .move(edge: .bottom))).accessibilityIdentifier("diary-letter-text")
                     } else {
                         DiaryEnvelope(sealed: true).frame(width: 220, height: 150).padding(.top, 30)
-                        Button { guard !opening else { return }; opening = true; Task { defer { opening = false }; do { let value = try await service.openLetter(letter.id); withAnimation(.easeOut(duration: 0.5)) { text = value } } catch { failure = madarUserMessage(error) } } } label: {
+                        Button { guard !opening else { return }; opening = true; Task { defer { opening = false }; do { let value = try await service.openLetter(letter.id); withAnimation(reduceMotion ? nil : .easeOut(duration: 0.5)) { text = value } } catch { failure = madarUserMessage(error) } } } label: {
                             Text("افتح الرسالة").font(MadarTypography.section()).frame(maxWidth: .infinity, minHeight: 52).foregroundStyle(theme.background).background(theme.dark ? theme.accent : theme.ink, in: .capsule)
                         }.buttonStyle(.madarPlain).accessibilityIdentifier("diary-letter-open")
                     }
                     if let failure { Text(failure).font(MadarTypography.body()) }
                 }.padding(22)
             }.background(theme.background).foregroundStyle(theme.ink)
+                .sensoryFeedback(.success, trigger: text) { old, new in old == nil && new != nil }
                 .toolbar { ToolbarItem(placement: .topBarLeading) { Button("تمّ") { dismiss() }.accessibilityIdentifier("diary-letter-done") } }
                 .toolbarBackground(theme.background, for: .navigationBar).tint(theme.accent)
         }
@@ -215,6 +217,7 @@ struct DiaryLetterComposer: View {
     @State private var text = ""
     @State private var choices: [DiaryLetterChoice] = []
     @State private var choice: DiaryLetterChoice?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var date = Date().addingTimeInterval(30 * 86_400)
     @State private var confirmDiscard = false
     @State private var failure: String?
@@ -247,7 +250,7 @@ struct DiaryLetterComposer: View {
                     Text("متى تُفتح؟").font(DiaryType.heading)
                     ForEach(choices) { item in
                         Button { choice = item } label: {
-                            HStack { Text(item.title).font(DiaryType.writing); Spacer(); Image(systemName: choice == item ? "largecircle.fill.circle" : "circle").foregroundStyle(choice == item ? theme.accent : theme.color("ink3Text")) }.frame(minHeight: 44).contentShape(.rect)
+                            HStack { Text(item.title).font(DiaryType.writing); Spacer(); Image(systemName: choice == item ? "largecircle.fill.circle" : "circle").foregroundStyle(choice == item ? theme.accent : theme.color("ink3Text")).symbolEffect(.bounce, value: reduceMotion ? false : choice == item) }.frame(minHeight: 44).contentShape(.rect)
                         }.buttonStyle(.madarPlain).disabled(saving).accessibilityIdentifier("diary-letter-trigger-" + item.id).accessibilityAddTraits(choice == item ? .isSelected : [])
                     }
                     if choice?.trigger == .date || choice?.trigger == .hijriDate {
@@ -265,6 +268,7 @@ struct DiaryLetterComposer: View {
                     }
                 }.padding(18)
             }.background(theme.background).foregroundStyle(theme.ink)
+                .sensoryFeedback(.selection, trigger: choice)
                 .navigationTitle("رسالة لنفسك").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("إلغاء") { if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { dismiss() } else { confirmDiscard = true } }.madarWaitsForSave().accessibilityIdentifier("diary-letter-cancel") }

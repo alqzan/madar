@@ -254,7 +254,8 @@ struct BahwLobbyView: View {
         HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
                 MadarDateLabel(session.dateLabels(service.today, weekday: true)).foregroundStyle(theme.secondaryInk).accessibilityElement(children: .combine).accessibilityIdentifier("bahw-date")
-                Text(greeting).font(MadarTypography.title()).accessibilityAddTraits(.isHeader).accessibilityIdentifier("bahw-greeting")
+                Text(greeting).font(MadarTypography.title()).contentTransition(.interpolate).animation(reduceMotion ? nil : .smooth(duration: 0.8), value: greeting)
+                    .accessibilityAddTraits(.isHeader).accessibilityIdentifier("bahw-greeting")
                     .madarTourAnchor(.welcome)
             }.frame(maxWidth: .infinity, alignment: .leading)
 

@@ -8,6 +8,7 @@ struct QuranStrengthView: View {
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.isFrontRoom) private var isFrontRoom
     @Environment(\.roomVisit) private var roomVisit
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var board: QuranUIStrengthBoard?
     @State private var selected: Int?
     @State private var recovery = false
@@ -32,6 +33,8 @@ struct QuranStrengthView: View {
                         VStack(alignment: .leading, spacing: 5) {
                             Text("منسوب صدرك").font(quranFont(12));
                             Text(board.mean.map { service.numerals.percent($0) } ?? "—").font(quranSerif(43))
+                                .contentTransition(.numericText())
+                                .animation(reduceMotion ? nil : .snappy, value: board.mean)
                                 .foregroundStyle(theme.color("hifzText")).accessibilityIdentifier("quran-strength-mean")
                         }
                         Spacer()
@@ -89,6 +92,8 @@ struct QuranStrengthView: View {
             }.padding(16)
         }.background(theme.background.ignoresSafeArea()).foregroundStyle(theme.ink).tint(theme.color("review"))
             .disabled(busy)
+            .animation(reduceMotion ? nil : .snappy, value: selected)
+            .sensoryFeedback(.selection, trigger: selected)
             .safeAreaInset(edge: .bottom) {
                 if app.undoToastVisible {
                     app.undoToast().hostsUndo(app)
