@@ -143,10 +143,10 @@ import XCTest
         let app = open("accounts", wrappedNames: true)
         shot(app, "M5-V19-wrapped-accounts-L")
         let last = app.buttons["money-account-حساب آخر"]
-        for _ in 0..<8 where !last.isHittable { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(last.isHittable)
+        for _ in 0..<8 where !last.isOnScreen(in: app) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(last.isOnScreen(in: app), app.debugDescription)
         shot(app, "M5-V19-wrapped-accounts-s1-L")
-        last.tap()
+        last.tapCentre()
         XCTAssertTrue(app.textFields["money-account-name"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.textFields["money-account-name"].value as? String, "حساب آخر")
     }
