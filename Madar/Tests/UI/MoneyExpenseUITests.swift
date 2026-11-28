@@ -8,8 +8,10 @@ import XCTest
         let search = app.textFields["settings-search"]; XCTAssertTrue(search.waitForExistence(timeout: 10)); search.tap(); search.typeText("المال"); app.buttons["money-open"].tap()
         let tripExpense = app.buttons["money-travel-expense"]
         if tripExpense.waitForExistence(timeout: 3) {
-            for _ in 0..<8 where !tripExpense.isHittable { app.swipeUp(velocity: .slow) }
-            XCTAssertTrue(tripExpense.isHittable, app.debugDescription); tripExpense.tap()
+            // The screen's centre sits on the horizontal day strip; drag the page from below it (checklist row 29).
+            let page = app.scrollViews["money-travel"]
+            for _ in 0..<8 where !tripExpense.isOnScreen(in: app) { page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)).press(forDuration: 0.05, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)), withVelocity: .slow, thenHoldForDuration: 0.3) }
+            XCTAssertTrue(tripExpense.isOnScreen(in: app), app.debugDescription); tripExpense.tapCentre()
         } else {
             let door = app.buttons["money-expense-open"]; XCTAssertTrue(door.waitForExistence(timeout: 10)); for _ in 0..<8 where !door.isHittable { app.swipeUp(velocity: .slow) }; door.tap()
         }
@@ -31,21 +33,21 @@ import XCTest
         continueAfterFailure = false
         let app = openExpense()
         let details = app.buttons["money-expense-details"]
-        for _ in 0..<6 where !details.isHittable { app.swipeDown(velocity: .slow) }
-        details.tap()
+        for _ in 0..<6 where !details.isOnScreen(in: app) { app.swipeDown(velocity: .slow) }
+        details.tapCentre()
         let field = app.textFields["money-expense-precise-amount"]
-        for _ in 0..<8 where !field.isHittable || field.frame.midY > app.frame.maxY - 80 { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(field.isHittable, app.debugDescription)
-        field.tap()
+        for _ in 0..<8 where !field.isOnScreen(in: app) || field.frame.midY > app.frame.maxY - 120 { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(field.isOnScreen(in: app), app.debugDescription)
+        field.tapCentre()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), app.debugDescription)
         field.typeText("٤٫٥")
         XCTAssertEqual(field.value as? String, "٤٫٥")
 
         let seven = app.buttons["money-expense-key-7"]
-        for _ in 0..<6 where !seven.isHittable { app.swipeDown(velocity: .slow) }
-        app.buttons["money-expense-key-dot"].tap()
-        seven.tap()
-        app.buttons["money-expense-key-8"].tap()
+        for _ in 0..<6 where !seven.isOnScreen(in: app) { app.swipeDown(velocity: .slow) }
+        app.buttons["money-expense-key-dot"].tapCentre()
+        seven.tapCentre()
+        app.buttons["money-expense-key-8"].tapCentre()
         XCTAssertEqual(field.value as? String, "٤٫٥7")
         XCTAssertTrue(app.staticTexts["money-expense-amount"].label.contains("٤٫٥٧"))
     }
@@ -208,8 +210,8 @@ import XCTest
         for key in ["4", "2", "5"] { app.buttons["money-expense-key-" + key].tap() }
         let merchant = app.buttons["money-expense-merchant-TripTest"]
         XCTAssertTrue(merchant.waitForExistence(timeout: 5), app.debugDescription)
-        for _ in 0..<6 where !merchant.isHittable { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(merchant.isHittable, app.debugDescription); merchant.tap()
+        for _ in 0..<6 where !merchant.isOnScreen(in: app) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(merchant.isOnScreen(in: app), app.debugDescription); merchant.tapCentre()
     }
 
     func testTripCurrencyDuplicateHintMatchesStoredCurrency() {
@@ -218,8 +220,8 @@ import XCTest
         enterTripDuplicate(app)
         let hint = app.staticTexts["money-expense-duplicate"]
         XCTAssertTrue(hint.waitForExistence(timeout: 5), app.debugDescription)
-        for _ in 0..<8 where !hint.isHittable { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(hint.isHittable, app.debugDescription)
+        for _ in 0..<8 where !hint.isOnScreen(in: app) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(hint.isOnScreen(in: app), app.debugDescription)
         shot(app, "M5-V17-duplicate-trip-currency-L")
     }
 

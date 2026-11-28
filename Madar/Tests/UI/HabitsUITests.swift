@@ -41,12 +41,12 @@ import UIKit
             open(app)
             shot(app, "M4-auto-\(appearance)-habits-L"); try assertPaper(app, dark: appearance == "dark")
             let water = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "habit-row-", "الماء،")).firstMatch
-            XCTAssertTrue(water.waitForExistence(timeout: 5)); for _ in 0..<6 where !water.isHittable || water.frame.maxY > app.frame.maxY - 150 { app.swipeUp(velocity: .slow) }; openDetail(app,water)
+            XCTAssertTrue(water.waitForExistence(timeout: 5)); for _ in 0..<6 where !water.isOnScreen(in: app) || water.frame.maxY > app.frame.maxY - 150 { app.swipeUp(velocity: .slow) }; openDetail(app,water)
             XCTAssertTrue(app.staticTexts["habit-progress"].waitForExistence(timeout: 5))
             shot(app, "M4-auto-\(appearance)-detail-L"); try assertPaper(app, dark: appearance == "dark")
             let past = app.buttons["habit-past-day"]
-            for _ in 0..<6 where !past.isHittable { app.swipeUp(velocity: .slow) }
-            XCTAssertTrue(past.isHittable); past.tap()
+            for _ in 0..<6 where !past.isOnScreen(in: app) { app.swipeUp(velocity: .slow) }
+            XCTAssertTrue(past.isOnScreen(in: app), app.debugDescription); past.tapCentre()
             XCTAssertTrue(app.buttons["habit-past-save"].waitForExistence(timeout: 5))
             shot(app, "M4-auto-\(appearance)-past-L"); try assertPaper(app, dark: appearance == "dark")
             app.buttons["إلغاء"].tap(); app.buttons["تمّ"].tap()
@@ -515,7 +515,7 @@ import UIKit
         shot(app,"I26-past-day-line-L");app.buttons["habit-past-save"].tap()
         XCTAssertTrue(app.buttons["habit-past-save"].waitForNonExistence(timeout:10))
         let again=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@ AND label BEGINSWITH %@","habit-row-","إهداء من تحب")).firstMatch
-        XCTAssertTrue(again.waitForExistence(timeout:10));for _ in 0..<4 where !again.isHittable { app.swipeUp(velocity:.slow) };openDetail(app,again)
+        XCTAssertTrue(again.waitForExistence(timeout:10));for _ in 0..<4 where !again.isOnScreen(in: app) { app.swipeUp(velocity:.slow) };openDetail(app,again)
         XCTAssertTrue(since.waitForExistence(timeout:10));XCTAssertEqual(since.label,"منذ ٣ أيام")
         XCTAssertTrue(app.staticTexts["مشيت مع أخي بعد العصر."].waitForExistence(timeout: 5));shot(app,"I26-since-after-L")
         // A forgotten day is a long-press away from the room's row.
@@ -621,8 +621,8 @@ import UIKit
         let app = app("since", rootRouteHarness: true)
         open(app)
         let gift = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "إهداء من تحب")).firstMatch
-        for _ in 0..<8 where !gift.isHittable { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(gift.isHittable, app.debugDescription)
+        for _ in 0..<8 where !gift.isOnScreen(in: app) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(gift.isOnScreen(in: app), app.debugDescription)
         openDetail(app,gift)
 
         let past = app.buttons["habit-past-day"]
