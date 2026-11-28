@@ -504,7 +504,18 @@ struct DiaryHubView: View {
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
                 ForEach(days) { day in
                     ForEach(day.photoIDs, id: \.self) { id in
-                        DiaryArchiveThumbnail(service: service, id: id) { photo in
+                        DiaryArchiveThumbnail(service: service, id: id, fallback: AnyView(
+                            Button {
+                                reader = day.day
+                            } label: {
+                                VStack(spacing: 8) {
+                                    RoundedRectangle(cornerRadius: 6).fill(theme.surface).frame(height: 135)
+                                        .overlay { Image(systemName: "photo").font(.title2).foregroundStyle(theme.secondaryInk) }
+                                    MadarDateLabel(service.dateLabels(day.day, first: grid.first))
+                                }.padding(7).background(theme.surface).rotationEffect(.degrees(-1))
+                            }.buttonStyle(.madarPlain).accessibilityLabel(
+                                "افتح يوم الصورة " + service.bothDates(day.day, calendar: grid.first))
+                        )) { photo in
                             Button {
                                 reader = day.day
                             } label: {
@@ -610,13 +621,16 @@ private struct DiaryArchiveThumbnail<Content: View>: View {
     let id: UUID
     var maxPixel: Int = 600
     var placeholderHeight: CGFloat = 150
+    var fallback: AnyView? = nil
     @ViewBuilder let content: (Image) -> Content
     @State private var image: UIImage?
+    @State private var failed = false
     var body: some View {
         Group {
-            if let image { content(Image(uiImage: image)) } else { Color.clear.frame(height: placeholderHeight) }
+            if let image { content(Image(uiImage: image)) } else if failed, let fallback { fallback } else { Color.clear.frame(height: placeholderHeight) }
         }.task(id: id) {
-            guard image == nil, let data = try? service.archivePhoto(id) else { return }
+            guard image == nil else { return }
+            guard let data = try? service.archivePhoto(id) else { failed = true; return }
             let maxPixel = maxPixel
             image = await Task.detached(priority: .utility) { () -> UIImage? in
                 let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: maxPixel]
