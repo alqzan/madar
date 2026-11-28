@@ -75,7 +75,7 @@ import XCTest
         XCTAssertEqual(app.staticTexts["quran-coverage-title"].label, coverageBeforeHadith)
         XCTAssertTrue(app.buttons["quran-begin"].exists)
         app.buttons["quran-step-hifz"].tap()
-        XCTAssertTrue(app.buttons["تمّ"].waitForExistence(timeout: 5)); app.buttons["تمّ"].tap()
+        XCTAssertTrue(app.buttons["إغلاق"].waitForExistence(timeout: 5)); app.buttons["إغلاق"].tap()
         let deep = app.buttons["quran-level-hifz-deep"]; deep.tap()
         waitSelected(app.buttons["quran-level-hifz-deep"])
         app.terminate(); app.launch()
