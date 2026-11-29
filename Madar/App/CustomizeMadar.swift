@@ -129,7 +129,7 @@ struct CustomizeMadar: View {
         let showsRoomLayouts = matches("ما يعرضه كل باب ترتيب الغرف")
         let backup = matches("النسخ والاستعادة نسخة احتياطية") ? session.backupService : nil
         let sync = AppSyncService.isProvisioned && matches("المزامنة iCloud") ? session.syncService : nil
-        let showsLegacyMove = matches("انقل من مدار القديم استيراد")
+        let showsLegacyMove = matches("انقل بياناتك من ماي دريم مدار القديم استيراد نقل تصدير")
         let hits = roomHits
         let definitions = filtered
         let sections = searchableSections.filter { section in
@@ -204,7 +204,7 @@ struct CustomizeMadar: View {
             }.frame(minHeight: 44).font(MadarTypography.section()).accessibilityIdentifier("sync-settings-link")
         }
         if showsLegacyMove {
-            NavigationLink("انقل من مدار القديم") { LegacyMoveView(app: session) }
+            NavigationLink("انقل بياناتك من ماي دريم") { LegacyMoveView(app: session) }
                 .frame(minHeight: 44).font(MadarTypography.section()).accessibilityIdentifier("legacy-move-link")
         }
         if !hasResult { ContentUnavailableView.search(text: searchTerm).accessibilityIdentifier("settings-search-empty") }

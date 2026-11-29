@@ -19,14 +19,38 @@ struct SettingsHome: View {
     var twoColumns = false
 
     var body: some View {
-        if twoColumns {
-            HStack(alignment: .top, spacing: 28) {
-                VStack(alignment: .leading, spacing: 24) { roomGroups }.frame(maxWidth: .infinity)
-                VStack(alignment: .leading, spacing: 24) { generalGroup }.frame(maxWidth: .infinity)
+        VStack(alignment: .leading, spacing: 24) {
+            legacyMoveCard
+            if twoColumns {
+                HStack(alignment: .top, spacing: 28) {
+                    VStack(alignment: .leading, spacing: 24) { roomGroups }.frame(maxWidth: .infinity)
+                    VStack(alignment: .leading, spacing: 24) { generalGroup }.frame(maxWidth: .infinity)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 24) { roomGroups; generalGroup }
             }
-        } else {
-            VStack(alignment: .leading, spacing: 24) { roomGroups; generalGroup }
         }
+    }
+
+    /// Owner, 29 Nov 2026: moving the old app's export «ما أدري وين أرفعها». The move is a clear card at the top of «خصّص», not a row folded under «متقدم».
+    private var legacyMoveCard: some View {
+        NavigationLink { LegacyMoveView(app: session) } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "tray.and.arrow.down.fill").font(.system(size: 22)).foregroundStyle(theme.onAccent)
+                    .frame(width: 48, height: 48).background(theme.accentFill, in: .rect(cornerRadius: 14))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("انقل بياناتك من ماي دريم").font(MadarTypography.section())
+                    Text("اختر ملف التصدير: المذكرات والعادات والمال وغيرها. ترى ما فيه قبل أن يُكتب شيء، ولا يتكرر ما عندك.")
+                        .font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 6)
+                Image(systemName: "chevron.left").font(.footnote.bold()).foregroundStyle(theme.secondaryInk)
+            }
+            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            .background(theme.surface, in: .rect(cornerRadius: 22))
+            .overlay { RoundedRectangle(cornerRadius: 22).stroke(theme.accent.opacity(0.35), lineWidth: 1) }
+            .contentShape(.rect(cornerRadius: 22))
+        }.buttonStyle(.madarPlain).accessibilityIdentifier("legacy-move-link")
     }
 
     @ViewBuilder private var roomGroups: some View {
@@ -75,13 +99,10 @@ struct SettingsHome: View {
                     }.madarTourAnchor(.settingsBackup)
                 }
                 RejectedActionsRow(session: session)
-                // B2-18 (owner, 10 Nov 2026): a one-time move from the old Madar sits folded under «متقدم».
                 if !session.bool("core.essentials") { DisclosureGroup {
                     link("ضبط التقويم والمواقيت", "حساب الهجري وإزاحات المواقيت", "calendar.badge.clock") {
                         sectionsPage("ضبط التقويم والمواقيت", ["متقدم"], excluding: ["core.spotlightIndex"])
                     }
-                    NavigationLink { LegacyMoveView(app: session) } label: { rowLabel("انقل من مدار القديم", "استيراد بياناتك السابقة", "square.and.arrow.down") }
-                        .buttonStyle(.madarPlain).accessibilityIdentifier("legacy-move-link")
                 } label: { Text("متقدم").font(MadarTypography.body().bold()).frame(minHeight: 44, alignment: .leading).accessibilityIdentifier("settings-advanced") }
                     .padding(.horizontal, 16) }
                 door("أعِد الإعدادات المتفق عليها", changes, "arrow.counterclockwise", resetAll)

@@ -29,8 +29,8 @@ struct LegacyMoveView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("من مدار القديم").font(.custom("thmanyahserifdisplay-Bold", size: 32, relativeTo: .largeTitle)).accessibilityAddTraits(.isHeader)
-                Text("اختر النسخة الاحتياطية التي صدّرتها من مدار القديم. ترى ما في كل غرفة قبل أن يُكتب شيء، وما عندك هنا يبقى كما هو ولا يتكرر.")
+                Text("من ماي دريم").font(.custom("thmanyahserifdisplay-Bold", size: 32, relativeTo: .largeTitle)).accessibilityAddTraits(.isHeader)
+                Text("اختر النسخة الاحتياطية التي صدّرتها من ماي دريم. ترى ما في كل غرفة قبل أن يُكتب شيء، وما عندك هنا يبقى كما هو ولا يتكرر.")
                     .font(MadarTypography.body()).foregroundStyle(theme.secondaryInk).lineSpacing(6).fixedSize(horizontal: false, vertical: true)
                 if moving != nil { EmptyView() }
                 else if let undone { undoneCard(undone) }
@@ -85,7 +85,7 @@ struct LegacyMoveView: View {
             HStack(spacing: 14) {
                 Image(systemName: "doc.badge.arrow.up").font(.system(size: 20)).frame(width: 28)
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("اختر نسخة مدار القديم").font(MadarTypography.section())
+                    Text("اختر ملف ماي دريم").font(MadarTypography.section())
                     Text("madar-backup.json").font(MadarTypography.caption()).foregroundStyle(theme.color("ink3Text")).environment(\.layoutDirection, .leftToRight)
                 }
                 Spacer(minLength: 0)
@@ -202,7 +202,7 @@ struct LegacyMoveView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("مذكراتك").font(MadarTypography.section())
                     Text(fromBackup ? "مذكراتك من هذا الملف: " + service.counted(diaryEntries, ["مدخلة واحدة", "مدخلتان", "مدخلات", "مدخلة"]) + " بصورها؛ تراجعها قبل أن تُنقل."
-                         : "انقلها من ملف داي ون، أو افتح نسخة مدار القديم أولًا لتنتقل مذكراتها من هنا.")
+                         : "انقلها من ملف داي ون، أو افتح ملف ماي دريم أولًا لتنتقل مذكراتها من هنا.")
                         .font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
@@ -254,7 +254,7 @@ struct LegacyMoveView: View {
     }
     private func read(_ url: URL) {
         do { preview = try service.open(url); receipt = nil; undone = nil }
-        catch { failure = (error as? LocalizedError)?.errorDescription ?? "لم يُقرأ الملف. تأكد أنه نسخة مدار القديم كما صدّرها." }
+        catch { failure = (error as? LocalizedError)?.errorDescription ?? "لم يُقرأ الملف. تأكد أنه ملف ماي دريم كما صدّرته." }
     }
     private func openDiary(_ fromBackup: Bool) {
         guard fromBackup, let data = preview?.data else { diaryFile = nil; diaryOpen = true; return }

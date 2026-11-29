@@ -29,11 +29,10 @@ import XCTest
                                  "MADAR_UI_HABIT_FIXTURE": "empty", "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light"]
         app.launch()
         tap(app, "tab-customize", timeout: 20)
-        let advanced = app.descendants(matching: .any)["settings-advanced"].firstMatch
-        for _ in 0..<14 where !advanced.isHittable { app.swipeUp(velocity: .fast) }
-        advanced.tap()
+        // 29 Nov 2026: the move is a card at the top of «خصّص»; wait for it before scrolling.
         let link = app.buttons["legacy-move-link"]
-        for _ in 0..<14 where !link.isHittable { app.swipeUp(velocity: .fast) }
+        XCTAssertTrue(link.waitForExistence(timeout: 15), app.debugDescription)
+        for _ in 0..<14 where !link.isHittable { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(link.isHittable); link.tap()
         tap(app, "legacy-move-choose")
         XCTAssertTrue(app.descendants(matching: .any)["legacy-move-room-habits"].waitForExistence(timeout: 20))
@@ -59,11 +58,10 @@ import XCTest
                                  "MADAR_UI_HABIT_FIXTURE": "empty", "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light"]
         app.launch()
         tap(app, "tab-customize", timeout: 20)
-        let advanced = app.descendants(matching: .any)["settings-advanced"].firstMatch
-        for _ in 0..<14 where !advanced.isHittable { app.swipeUp(velocity: .fast) }
-        advanced.tap()
+        // 29 Nov 2026: the move is a card at the top of «خصّص»; wait for it before scrolling.
         let link = app.buttons["legacy-move-link"]
-        for _ in 0..<14 where !link.isHittable { app.swipeUp(velocity: .fast) }
+        XCTAssertTrue(link.waitForExistence(timeout: 15), app.debugDescription)
+        for _ in 0..<14 where !link.isHittable { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(link.isHittable); link.tap()
         tap(app, "legacy-move-choose")
         XCTAssertTrue(app.descendants(matching: .any)["legacy-move-room-habits"].waitForExistence(timeout: 20))
@@ -88,11 +86,10 @@ import XCTest
         app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_LEGACY_BACKUP": file.path,
                                  "MADAR_UI_HABIT_FIXTURE": "empty", "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light"]
         app.launch(); tap(app, "tab-customize", timeout: 20)
-        let advanced = app.descendants(matching: .any)["settings-advanced"].firstMatch
-        for _ in 0..<14 where !advanced.isHittable { app.swipeUp(velocity: .fast) }
-        advanced.tap()
+        // 29 Nov 2026: the move is a card at the top of «خصّص»; wait for it before scrolling.
         let link = app.buttons["legacy-move-link"]
-        for _ in 0..<14 where !link.isHittable { app.swipeUp(velocity: .fast) }
+        XCTAssertTrue(link.waitForExistence(timeout: 15), app.debugDescription)
+        for _ in 0..<14 where !link.isHittable { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(link.isHittable); link.tap(); tap(app, "legacy-move-choose")
         XCTAssertEqual(move(app), "انتقل ما أمكن؛ بعض البيانات لم تُنقل.")
         let money = app.descendants(matching: .any)["legacy-move-outcome-money"]
@@ -110,11 +107,10 @@ import XCTest
         let start = app.buttons["first-run-continue"]
         if start.waitForExistence(timeout: 5) { for _ in 0..<4 where start.exists && start.isHittable { start.tap(); Thread.sleep(forTimeInterval: 1) } }
         tap(app, "tab-customize", timeout: 20)
-        let advanced = app.descendants(matching: .any)["settings-advanced"].firstMatch
-        for _ in 0..<14 where !advanced.isHittable { app.swipeUp(velocity: .fast) }
-        advanced.tap()
+        // 29 Nov 2026: the move is a card at the top of «خصّص»; wait for it before scrolling.
         let link = app.buttons["legacy-move-link"]
-        for _ in 0..<14 where !link.isHittable { app.swipeUp(velocity: .fast) }
+        XCTAssertTrue(link.waitForExistence(timeout: 15), app.debugDescription)
+        for _ in 0..<14 where !link.isHittable { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(link.isHittable, "No «انقل من مدار القديم» in settings"); link.tap()
         shot(app, "L01-move-start-L")
 
