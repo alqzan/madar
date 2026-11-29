@@ -153,6 +153,10 @@ final class AppSession {
     var tabBarHeight: CGFloat = 0
     /// Raised by a lobby suggestion to open the «شيء ينتظرك» sheet instead of a room.
     var attentionRequest = 0
+    /// Owner, 29 Nov 2026: unsorted bank and Shortcut messages pop up over any room; a bump asks the root to show them now.
+    var messagesPopupRequest = 0
+    /// True while that pop-up is up, so the lobby's own sheet waits instead of colliding with it.
+    var messagesPopupShowing = false
     /// Bumped by every reload that may have changed data: the lobby, the widget maker and the diary (which shows every room's
     /// day) read it. A room's own pages read their room's counter instead, so a write in one room does not reload the others.
     private(set) var prayerRevision = 0
@@ -210,7 +214,6 @@ final class AppSession {
     @ObservationIgnored var failFirstNotebookSave = false
     @ObservationIgnored private var failFirstGoodreadsImport = false
     @ObservationIgnored private var failFirstQuranLevelWrite = false
-    @ObservationIgnored private var failFirstMoneyVisitMark = false
     @ObservationIgnored private var remainingMihbaraLocatorFailures = 0
     @ObservationIgnored private var failMihbaraLocatorOnReaderClose = false
     @ObservationIgnored private var failFirstMihbaraSessionSave = false
@@ -276,8 +279,6 @@ final class AppSession {
         failFirstQuranLevelWrite = notebookTest["MADAR_UI_QURAN_LEVEL_WRITE_FAIL_ONCE"] == "1"
             && notebookTest["MADAR_UI_STORE_ID"] == group.lastPathComponent
             && group.deletingLastPathComponent().lastPathComponent == "UITestStores"
-        failFirstMoneyVisitMark = notebookTest["MADAR_UI_MONEY_VISIT_BUSY_ONCE"] == "1"
-            && notebookTest["MADAR_UI_MONEY_FIXTURE"] == "since"
             && notebookTest["MADAR_UI_STORE_ID"] == group.lastPathComponent
             && group.deletingLastPathComponent().lastPathComponent == "UITestStores"
         if notebookTest["MADAR_UI_STORE_ID"] == group.lastPathComponent,
@@ -1022,13 +1023,6 @@ final class AppSession {
 
     func executeMoneyCommand(_ name: String, payload: [String: MadarCore.JSONValue] = [:], id: UUID = UUID()) async throws {
         guard protectedDataAuthorized else { throw DataError.authenticationFailed }
-#if DEBUG
-        if name == "money.markVisit", failFirstMoneyVisitMark {
-            failFirstMoneyVisitMark = false
-            errorMessage = Self.maintenanceBusyMessage
-            throw BackupOperationError.busy
-        }
-#endif
         guard beginWrite() else { throw BackupOperationError.busy }
         defer { endWrite(); moneyPayloadEpoch &+= 1 }
 #if DEBUG

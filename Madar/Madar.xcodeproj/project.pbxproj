@@ -216,7 +216,6 @@
 		419E4C9703324C96BA932215 /* MihbaraShelves.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DD54737118688501ED01815 /* MihbaraShelves.swift */; };
 		41A7643B253AFF8A7C6F7417 /* MadarWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = E9A234078D9BE6530E46FC1E /* MadarWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		41EEAAF9CBDDCA43DE9F7EEF /* MoneyTravelUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1AEB93E6F1D18E3D52A9ED5 /* MoneyTravelUITests.swift */; };
-		423964B1866E1DA81AE72505 /* MoneySinceUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 582EDF51736DCDF5F9D06E86 /* MoneySinceUITests.swift */; };
 		426A98B3F16AF13682080B56 /* MadarQuran in Frameworks */ = {isa = PBXBuildFile; productRef = 0A7A781426FCB0E78AFCDE6F /* MadarQuran */; };
 		42891AC896C217AA125577AC /* QuranUIModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6808E6AD5E96444CBF214FE /* QuranUIModels.swift */; };
 		433B3A47FD29D2A8496DB89D /* MoneyCashbackIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 586A38914534D9DBCBC3BBE8 /* MoneyCashbackIntegrationTests.swift */; };
@@ -332,7 +331,6 @@
 		65E08B0B2BF267BCB22BD380 /* TemporaryFilesCleanup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B854664447BB1FB97EFFE1A /* TemporaryFilesCleanup.swift */; };
 		66357671931A19C264BEBF44 /* HabitFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCC3742CED8746688EB29C55 /* HabitFixture.swift */; };
 		665908926E4DDD6E0D94598D /* BahwTravel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A72B0FE15906C103E27D3787 /* BahwTravel.swift */; };
-		66BA05A2959E8C1134A2299D /* MoneySinceModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C8A74CBCB87ACA6082DDA80 /* MoneySinceModels.swift */; };
 		66CDA8DBAD49EF28AF47136E /* QuranHomeFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBFFF71C3E962BAE2E738136 /* QuranHomeFixture.swift */; };
 		66FAF63FF291E616105D2231 /* TapCrawlUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C9A92BA15E9DD05DF1BA621 /* TapCrawlUITests.swift */; };
 		6719E30E96A27275B6352121 /* MadarSnapshots in Frameworks */ = {isa = PBXBuildFile; productRef = 8536634CB7C0A26F02B922D9 /* MadarSnapshots */; };
@@ -528,7 +526,6 @@
 		A75A360EA85369E6E39DF335 /* MihbaraLibrarySearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0514284EE54900EABAB79CAC /* MihbaraLibrarySearch.swift */; };
 		A7D446DB23DAEEF4660F9D14 /* MoneyEnvelopeDrawings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DB07EF6EBB7A860FCC0F6A1 /* MoneyEnvelopeDrawings.swift */; };
 		A81A110BF37E74E698F4C1BB /* SyncSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AAF9DA5CBAEE9C391B62E8A /* SyncSettingsView.swift */; };
-		A87950780296F5EAFFE96D75 /* MoneySinceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 879052028821BACC596E8E40 /* MoneySinceView.swift */; };
 		A94A80930BC7158AAB0BB4D1 /* MoneyBudgetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38B8E9177702E585B368740E /* MoneyBudgetView.swift */; };
 		A94ECEF5C8A2A8E880A8C5A0 /* MoneyZakatModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00625CA27F7107AFB4D7DB59 /* MoneyZakatModels.swift */; };
 		A98930FF3FA0BF8BA1CB3A44 /* AppDiaryImportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 018FFAFD0D740954AD88C24C /* AppDiaryImportService.swift */; };
@@ -631,7 +628,6 @@
 		CB041883E2AE41499279ACEC /* DiaryTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 477A34F749ABE12188697A4D /* DiaryTestSupport.swift */; };
 		CB0CF0560F46CCAAE3A42A4A /* HabitHealthStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01163278AE7300C6CD959552 /* HabitHealthStore.swift */; };
 		CB479E534B2B1426DD94753F /* QuranCoachPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 848E0B1430BCC4BD0E8645AE /* QuranCoachPage.swift */; };
-		CB6867563BF7496080C5326D /* MoneySinceModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C8A74CBCB87ACA6082DDA80 /* MoneySinceModels.swift */; };
 		CBCF910E19B394FBA85560E9 /* MoneyBudgetModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75E63BABAB8BBCAC42F231C8 /* MoneyBudgetModels.swift */; };
 		CC016523289DC8ED355808DD /* AppQuranService+Sessions.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD37167C8A2CCDCFFFDDDA94 /* AppQuranService+Sessions.swift */; };
 		CC6174D89D00811DF07C746E /* MihbaraFinishPrompt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22DA2A4B369CB0EA9B77C259 /* MihbaraFinishPrompt.swift */; };
@@ -652,7 +648,6 @@
 		D1948DDDF58BC56BA0B13C71 /* MoneySettingsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7CAD3AB7CF6B4B9DEF56071 /* MoneySettingsUITests.swift */; };
 		D19C52DC969FBE7ADF6AFF8C /* AppQuranService+Outside.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8ED79E1BF1FE7815F8AD5BE /* AppQuranService+Outside.swift */; };
 		D2110583298615E31B2522B4 /* QuranPlanUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7F9377CE9EE94387459ADAC /* QuranPlanUITests.swift */; };
-		D26325D1CD5AD6BD2A2ACE84 /* MoneySinceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 879052028821BACC596E8E40 /* MoneySinceView.swift */; };
 		D2B11018CDDE1ABA359F71A7 /* MoneyBasisModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96828DDC4F17BF0CCC3349FC /* MoneyBasisModels.swift */; };
 		D368F59501A24EEC8D475168 /* CustomizationCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68E6E87340ED90E80146719D /* CustomizationCopy.swift */; };
 		D3ECDCC4985EE35691FB5ACF /* MoneyAccountSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 188FF264A10C74C606DA9049 /* MoneyAccountSheet.swift */; };
@@ -1046,7 +1041,6 @@
 		566844F2238653E3802E5D22 /* RoomGlyphTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomGlyphTests.swift; sourceTree = "<group>"; };
 		567CDB50E861F4A2AEA4E5B8 /* MoneyCashbackUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyCashbackUITests.swift; sourceTree = "<group>"; };
 		569CDB63CF5C9A6B8C736149 /* MihbaraHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MihbaraHomeView.swift; sourceTree = "<group>"; };
-		582EDF51736DCDF5F9D06E86 /* MoneySinceUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneySinceUITests.swift; sourceTree = "<group>"; };
 		58338A7059FF0DC17500887D /* Literata-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Literata-OFL.txt"; sourceTree = "<group>"; };
 		586A38914534D9DBCBC3BBE8 /* MoneyCashbackIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyCashbackIntegrationTests.swift; sourceTree = "<group>"; };
 		5893BD1AF0CBA0B89DC7FBE2 /* QuranOutsideView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuranOutsideView.swift; sourceTree = "<group>"; };
@@ -1098,7 +1092,6 @@
 		6AE413B952BDD91C8CFEB30A /* DiaryVoiceController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiaryVoiceController.swift; sourceTree = "<group>"; };
 		6B854664447BB1FB97EFFE1A /* TemporaryFilesCleanup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TemporaryFilesCleanup.swift; sourceTree = "<group>"; };
 		6C7A076695904E8109A22623 /* MoneyOwnerTrialUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyOwnerTrialUITests.swift; sourceTree = "<group>"; };
-		6C8A74CBCB87ACA6082DDA80 /* MoneySinceModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneySinceModels.swift; sourceTree = "<group>"; };
 		6C9F3310DE33902199BFE97A /* DiaryEditorUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiaryEditorUITests.swift; sourceTree = "<group>"; };
 		6DB07EF6EBB7A860FCC0F6A1 /* MoneyEnvelopeDrawings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyEnvelopeDrawings.swift; sourceTree = "<group>"; };
 		6E5E5EDA5A9E080C9BF0CE9E /* AppDiaryTravelService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDiaryTravelService.swift; sourceTree = "<group>"; };
@@ -1142,7 +1135,6 @@
 		86377C72BA91AAD12F0EFD41 /* FirstRunView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstRunView.swift; sourceTree = "<group>"; };
 		86391EE9C941ABCFD5B6E767 /* MoneyFirstRunUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyFirstRunUITests.swift; sourceTree = "<group>"; };
 		863A4A54342817F175DA4371 /* MadarSync */ = {isa = PBXFileReference; lastKnownFileType = folder; name = MadarSync; path = Packages/MadarSync; sourceTree = SOURCE_ROOT; };
-		879052028821BACC596E8E40 /* MoneySinceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneySinceView.swift; sourceTree = "<group>"; };
 		87D4D84AF94A6F66CBAD1384 /* MihbaraReadingGoalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MihbaraReadingGoalTests.swift; sourceTree = "<group>"; };
 		896679F4C7AE5B3F333F22E9 /* BahwPrayerIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BahwPrayerIntegrationTests.swift; sourceTree = "<group>"; };
 		898CA02CE00E58C1CB81BD5F /* DiaryIntentionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiaryIntentionsView.swift; sourceTree = "<group>"; };
@@ -1705,8 +1697,6 @@
 				78152069652A30BD77AC199E /* MoneySalaryView.swift */,
 				AFAB96769C16FEC83ED77031 /* MoneySettingsView.swift */,
 				E60EDAF37DD7E2B5644226AF /* MoneyShortcutGuideView.swift */,
-				6C8A74CBCB87ACA6082DDA80 /* MoneySinceModels.swift */,
-				879052028821BACC596E8E40 /* MoneySinceView.swift */,
 				E859FF2B9191FF06009B2D69 /* MoneyTravelModels.swift */,
 				DBE5C27BA15849E4C802EBAC /* MoneyTravelView.swift */,
 				22009EDA3EF09A49926268E5 /* MoneyTripSheets.swift */,
@@ -1855,7 +1845,6 @@
 				0ADCA88400F37F2BE67A373A /* MoneyRulesUITests.swift */,
 				B09F1AC4E2AEAF53A9E117C4 /* MoneySalaryUITests.swift */,
 				E7CAD3AB7CF6B4B9DEF56071 /* MoneySettingsUITests.swift */,
-				582EDF51736DCDF5F9D06E86 /* MoneySinceUITests.swift */,
 				C1AEB93E6F1D18E3D52A9ED5 /* MoneyTravelUITests.swift */,
 				6640B9C0CA04FCD70A0907D5 /* MoneyZakatUITests.swift */,
 				494AE5362D18939324D2B30E /* NotificationBudgetUITests.swift */,
@@ -2590,7 +2579,6 @@
 				72A3BA6D3EEBEC5B9ABBDEF7 /* MoneyRulesUITests.swift in Sources */,
 				35E2EDFE08C339E235795EDE /* MoneySalaryUITests.swift in Sources */,
 				D1948DDDF58BC56BA0B13C71 /* MoneySettingsUITests.swift in Sources */,
-				423964B1866E1DA81AE72505 /* MoneySinceUITests.swift in Sources */,
 				41EEAAF9CBDDCA43DE9F7EEF /* MoneyTravelUITests.swift in Sources */,
 				B7FA778ED0749618554BF1FE /* MoneyZakatUITests.swift in Sources */,
 				4C900DA83BF234D1DCEFC51E /* NotificationBudgetUITests.swift in Sources */,
@@ -2836,8 +2824,6 @@
 				ECC2237A9E20BA5D45782E01 /* MoneySalaryView.swift in Sources */,
 				FCAE782A8E5677A253946B05 /* MoneySettingsView.swift in Sources */,
 				53B195FC72A7D5D98711439F /* MoneyShortcutGuideView.swift in Sources */,
-				66BA05A2959E8C1134A2299D /* MoneySinceModels.swift in Sources */,
-				A87950780296F5EAFFE96D75 /* MoneySinceView.swift in Sources */,
 				5693BA759B11A64C4C096857 /* MoneyTravelModels.swift in Sources */,
 				9C2E146A8DC0ACE27DE446F7 /* MoneyTravelView.swift in Sources */,
 				DA51C055D42CF8BB47422092 /* MoneyTripSheets.swift in Sources */,
@@ -3103,8 +3089,6 @@
 				7DFEBD9307003DAFF54FE186 /* MoneySalaryView.swift in Sources */,
 				246D3C575535825EF88C1508 /* MoneySettingsView.swift in Sources */,
 				E7BD4683F38009A8A13FB9EB /* MoneyShortcutGuideView.swift in Sources */,
-				CB6867563BF7496080C5326D /* MoneySinceModels.swift in Sources */,
-				D26325D1CD5AD6BD2A2ACE84 /* MoneySinceView.swift in Sources */,
 				580859DBA08E39F40830B01F /* MoneyTravelModels.swift in Sources */,
 				009585AD9F1CD6C65381F9BF /* MoneyTravelView.swift in Sources */,
 				D9825E00150A3591A4BBA371 /* MoneyTripSheets.swift in Sources */,

@@ -38,6 +38,11 @@
  },
  "removedKeys": [
   {
+   "key": "mal.sinceLastVisit",
+   "movedTo": "removed — «صحيفة مالك» was deleted and money opens directly (owner, 29 Nov 2026); a stored value is ignored and left untouched",
+   "finding": "owner 29 Nov 2026"
+  },
+  {
    "key": "quran.plan",
    "movedTo": "HifzPlan model (§11) — the only owner of direction/unit/amount/rhythm; hifz days = week minus quran.restDay",
    "finding": "C04"
@@ -2198,17 +2203,6 @@
    "storage": "Setting (synced)",
    "preset": false,
    "note": "M5-V22: one amount-free annual notice before the user-selected hawl date. Off by default; month = 30 civil days."
-  },
-  {
-   "key": "mal.sinceLastVisit",
-   "owner": "mal",
-   "section": "التنبيهات",
-   "title": "«منذ آخر زيارة»",
-   "type": "bool",
-   "default": true,
-   "scope": "sync",
-   "storage": "Setting (synced)",
-   "preset": false
   },
   {
    "key": "notes.homeShape",

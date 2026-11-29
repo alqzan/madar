@@ -247,7 +247,10 @@ struct BahwLobbyView: View {
         let environment = ProcessInfo.processInfo.environment
         if !force, environment["MADAR_UI_STORE_ID"] != nil && environment["MADAR_UI_ATTENTION"] != "1" { return }
         #endif
-        let value = service.attention(includeReconcile: true, ignoringThrottle: force)
+        // Unsorted messages have their own pop-up over every room (MadarRootView) and go first; the lobby sheet keeps balance checks only.
+        guard !session.messagesPopupShowing, force || service.pendingBankDecisions() == 0 else { return }
+        var value = service.attention(includeReconcile: true, ignoringThrottle: force)
+        value.moneyCount = 0
         guard !value.isEmpty, force || BahwAttentionMemory.isNew(value) else { return }
         attention = value
     }
@@ -518,7 +521,7 @@ private struct BahwSuggestionsView: View {
         case .diary:
             if let url = URL(string: "madar://notes/write") { session.open(url) }
         case .money:
-            if AppBahwService(session: session).attention().moneyCount > 0 { session.attentionRequest += 1 } else { session.open(URL(string: "madar://mal/messages")!) }
+            if AppBahwService(session: session).attention().moneyCount > 0 { session.messagesPopupRequest += 1 } else { session.open(URL(string: "madar://mal/messages")!) }
         // The suggestion names a book, so it opens that book (a stale id falls back to the room's own alert).
         case .mihbara(let book): if let book { session.openSpotlightBook(book) } else { session.selectedTab = "mihbara" }
         }

@@ -116,10 +116,26 @@ import XCTest
         for _ in 0..<8 where !suggestion.isHittable { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(suggestion.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(suggestion.isHittable, app.debugDescription); suggestion.tap()
-        // The suggestion raises «شيء ينتظرك», where «افرزها» opens the bank messages.
-        let sort = app.buttons["bahw-attention-money"]
-        XCTAssertTrue(sort.waitForExistence(timeout: 8), app.debugDescription); sort.tap()
+        // Owner, 29 Nov 2026: the suggestion opens the messages pop-up itself, where they are sorted without visiting the money room.
         XCTAssertTrue(app.staticTexts["money-messages-title"].waitForExistence(timeout: 15), app.debugDescription)
+        app.buttons["money-messages-close"].tap()
+        XCTAssertTrue(app.staticTexts["money-messages-title"].waitForNonExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.buttons["tab-foundation"].isSelected, "Closing the pop-up leaves the owner where they were")
+    }
+    /// Owner, 29 Nov 2026: unsorted messages pop up over any room when Madar opens, and every time it comes back while any wait.
+    func testUnsortedMessagesPopUpOverAnyRoomOnEveryOpen() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_MONEY_FIXTURE": "showcase", "MADAR_UI_MESSAGES_POPUP": "1", "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light"]
+        app.launch(); finishOnboarding(app)
+        let title = app.staticTexts["money-messages-title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 15), app.debugDescription)
+        app.buttons["money-messages-close"].tap()
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5), app.debugDescription)
+        app.buttons["tab-quran"].tap()
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(title.waitForExistence(timeout: 15), "Still unsorted: the pop-up returns on the next open, over the Quran room. " + app.debugDescription)
     }
     func testHabitWideAndSmallBlocksShowAtRisk() throws {
         continueAfterFailure = false

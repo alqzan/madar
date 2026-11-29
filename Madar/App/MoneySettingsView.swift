@@ -32,7 +32,7 @@ struct MoneySettingsView: View {
             case .daily: ["mal.dailyAllowance"]
             case .cycle: ["mal.salaryDay", "mal.cycleCalendar", "mal.salarySchedule"]
             case .deficit: ["mal.autoOffset", "mal.offsetCapDailies", "mal.salaryRemainder", "mal.cashWithdrawalAsSpend"]
-            case .messages: ["mal.merchantLearnAfter", "mal.alert80", "mal.sinceLastVisit", "mal.cardDue", "mal.zakatReminder"]
+            case .messages: ["mal.merchantLearnAfter", "mal.alert80", "mal.cardDue", "mal.zakatReminder"]
             case .travel: ["mal.travelPausesDaily"]
             case .room: ["core.hideMoneyOutside", "core.hideMoneyUntilTouch", "mal.figureStyle", "mal.hawlStyle",
                          "mal.bigExpenseRule", "mal.bigExpenseDays", "mal.bigExpenseSalaryBp", "mal.bigExpenseMinor"]
@@ -433,7 +433,6 @@ struct MoneySettingsView: View {
             .accessibilityIdentifier("money-settings-merchant-learn-after")
             note("كل عملية تحتفظ بتصنيفها. يقتصر الاقتراح على مصروفات مؤكدة اخترت تصنيفها يدويًا، ويمكنك تغييره كل مرة.")
             toggle("تنبيه حدود التصنيف", "mal.alert80")
-            toggle("افتح منذ آخر زيارة بعد الغياب", "mal.sinceLastVisit")
             Picker("تذكير سداد البطاقة والفواتير", selection: stringBinding("mal.cardDue")) {
                 Text("قبل ثلاثة أيام").tag("3days"); Text("قبل يوم").tag("1day"); Text("بلا تذكير").tag("off")
             }

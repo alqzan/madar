@@ -312,6 +312,8 @@ struct MadarRootView: View {
     @Environment(\.dynamicTypeSize) private var dynamicType
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var messagesPopup = false
+    @State private var messagesRevealed = false
     #if DEBUG
     @State private var testPadSizeClass: UserInterfaceSizeClass?
     private var testsPadSizeChanges: Bool {
@@ -349,6 +351,23 @@ struct MadarRootView: View {
         // so saving a note closed the whole room. Hosted here at the root it stays up until the reader leaves.
         .fullScreenCover(isPresented: $session.mihbaraOpen) { MihbaraHomeView(app: session).environment(\.roomTheme, theme).madarSheetErrorAlert(session) }
         .fullScreenCover(item: $session.moneyExpenseSeed, onDismiss: { session.presentNextMoneyExpenseSeed() }) { seed in MoneyQuickExpense(app: session, seed: seed) }
+        // Owner, 29 Nov 2026: unsorted bank and Shortcut messages come to the owner in any room, every time Madar opens, and are sorted
+        // right in this sheet, so they never pile up waiting for a visit to the money room.
+        .sheet(isPresented: $messagesPopup) {
+            NavigationStack { MoneyMessagesView(app: session, revealed: $messagesRevealed) }
+                .environment(\.roomTheme, RoomTheme(room: "mal", dark: dark)).madarSheetErrorAlert(session)
+                .presentationDragIndicator(.visible)
+        }
+        .onChange(of: session.messagesPopupRequest) { _, _ in presentPendingMessages(force: true) }
+        .onChange(of: messagesPopup) { _, shown in session.messagesPopupShowing = shown }
+        // The last message sorted: the pop-up closes itself instead of leaving «لا شيء ينتظر» on screen (after a beat, so a follow-up sheet can open).
+        .onChange(of: session.moneyRevision) { _, _ in
+            guard messagesPopup else { return }
+            Task {
+                try? await Task.sleep(for: .seconds(1.2))
+                if messagesPopup, AppBahwService(session: session).pendingBankDecisions() == 0 { messagesPopup = false }
+            }
+        }
         .sheet(item: $session.pendingIntro) { block in RoomIntroSheet(session: session, block: block).environment(\.roomTheme, RoomTheme(room: block.themeRoom, dark: dark)) }
         .onChange(of: session.selectedTab) { _, tab in
             if session.madarTour.step == nil { session.prepareRoomTab(tab) }
@@ -375,6 +394,8 @@ struct MadarRootView: View {
             } catch BackupOperationError.busy { }
             catch { session.errorMessage = "لم يكتمل تحديث البيانات. \(madarUserMessage(error))" }
             session.requestPrayerNotificationRefresh()
+            try? await Task.sleep(for: .seconds(1.2))
+            presentPendingMessages(force: false)
         }
         .overlay { AnchoredUndo(session: session) }
         .overlay(alignment: .top) { RecordingBadge(session: session) }
@@ -409,6 +430,8 @@ struct MadarRootView: View {
         .onChange(of: scenePhase) { _, phase in
             // The crash log from the owner's iPhone (3 Nov, termination 0xDEAD10CC) shows the app suspended while a SwiftData read
             // held the store's file lock. Asking the system for a few seconds when the app leaves the screen lets that work finish first.
+            // A pop-up that could not appear (a room's own sheet was up) must not stay "shown" and block the next open.
+            if phase == .background { messagesPopup = false }
             if phase != .active {
                 let task = StoreSettleBackgroundTask()
                 let identifier = UIApplication.shared.beginBackgroundTask(withName: "madar.store.settle") {
@@ -445,9 +468,25 @@ struct MadarRootView: View {
                     catch BackupOperationError.busy { }
                     catch { session.errorMessage = "لم تكتمل النسخة التلقائية. \(madarUserMessage(error))" }
                     session.requestPrayerNotificationRefresh()
+                    // After the inbox drain, so a message the Shortcut queued while Madar was closed is counted too.
+                    presentPendingMessages(force: false)
                 }
             }
         }
+    }
+    /// Shows the unsorted messages over whatever room is in front, each time Madar opens while any wait; never during first run,
+    /// the tour, a room's intro, the reader or a quick expense, and only once the device is unlocked.
+    private func presentPendingMessages(force: Bool) {
+        guard scenePhase == .active, !messagesPopup, session.onboardingComplete, session.pendingIntro == nil,
+              !session.madarTour.pending, session.madarTour.step == nil, !session.mihbaraOpen, session.moneyExpenseSeed == nil,
+              session.protectedDataAuthorized, session.roomEnabled(.mal) else { return }
+        #if DEBUG
+        // UI tests run on fixed fixtures; the pop-up appears there only on request.
+        let environment = ProcessInfo.processInfo.environment
+        if !force, environment["MADAR_UI_STORE_ID"] != nil && environment["MADAR_UI_MESSAGES_POPUP"] != "1" { return }
+        #endif
+        guard AppBahwService(session: session).pendingBankDecisions() > 0 else { return }
+        messagesPopup = true
     }
     private var themeAnimation: Animation? {
         // RA8: motion is fixed at its agreed default (full); Reduce Motion is still honoured.

@@ -30,7 +30,6 @@ struct MoneyHomeView: View {
     @State private var pendingRootRequest = false
     @State private var envelopesOpen = false
     @State private var messagesOpen = false
-    @State private var sinceOpen = false
     @State private var obligationsOpen = false
     @State private var categoriesOpen = false
     @State private var cardsOpen = false
@@ -44,9 +43,6 @@ struct MoneyHomeView: View {
     @State private var zakatOpen = false
     @State private var goalOpen = false
     @State private var guideOpen = false
-    @State private var visitChecked = false
-    /// The visit check found no reading yet (a newer load superseded the awaited one); it runs once the reading arrives.
-    @State private var visitWaitsForReading = false
     @State private var routedCardID: UUID?
     @State private var routedCardTab: String?
     @State private var routedCardRequestID: UUID?
@@ -144,9 +140,6 @@ struct MoneyHomeView: View {
         .navigationDestination(isPresented: $reconcileOpen) { MoneyReconcileView(app: app, revealed: $revealed) }
         .onChange(of: reconcileOpen) { if !reconcileOpen { load() } }
         .navigationDestination(isPresented: $cashbackOpen) { MoneyCashbackView(app: app, revealed: $revealed) }
-        .navigationDestination(isPresented: $sinceOpen) {
-            if let reading { MoneySinceView(app: app, home: reading, revealed: $revealed) { sinceOpen = false; messagesOpen = true } }
-        }
         .navigationDestination(isPresented: $guideOpen) { MoneyShortcutGuideView(app: app) }
         .navigationDestination(isPresented: $goalOpen) { MoneyGoalView(app: app, revealed: $revealed) }
         .onChange(of: goalOpen) { if !goalOpen { load() } }
@@ -186,19 +179,10 @@ struct MoneyHomeView: View {
                 await loadAndWait()
                 guard !Task.isCancelled else { return }
             }
-            if app.moneyOpensMessages { app.moneyOpensMessages = false; messagesOpen = true; return }
-            // §7.5 «بعد غياب»: «منذ آخر زيارة» opens first; otherwise this visit is the new mark.
-            guard !visitChecked else { return }
-            guard reading != nil else { visitWaitsForReading = true; return }
-            await checkVisit()
+            // Owner, 29 Nov 2026: «صحيفة مالك» is gone; the room opens on its home, and unsorted messages reach the owner from anywhere.
+            if app.moneyOpensMessages { app.moneyOpensMessages = false; messagesOpen = true }
         }
-        // A revision bump during opening (defaults, accrual) restarts the load and drops the awaited one, so the check above
-        // could find no reading and «منذ آخر زيارة» never opened; it now waits for the reading.
-        .onChange(of: reading == nil) { _, missing in
-            guard !missing, visitWaitsForReading else { return }
-            visitWaitsForReading = false
-            Task { await checkVisit() }
-        }.onChange(of: app.moneyRevision) { if isFrontRoom { load() } }
+        .onChange(of: app.moneyRevision) { if isFrontRoom { load() } }
         .onChange(of: app.moneyRoute, initial: true) { _, route in if let route { openMoneyRoute(route) } }
         .onChange(of: app.moneyRootRequestID) { _, requestID in
             guard requestID != nil else { return }
@@ -209,7 +193,6 @@ struct MoneyHomeView: View {
         .onChange(of: app.searchRoute, initial: true) { _, route in
             guard let route, route.parameters["room"] == "mal" else { return }
             app.searchRoute = nil
-            visitChecked = true
             routedTransactionID = nil
             routedLogQuery = route.parameters["q"] ?? ""
             routedLogRequestID = UUID()
@@ -564,17 +547,10 @@ struct MoneyHomeView: View {
         readingLoadTask?.cancel()
         readingLoadTask = nil
     }
-    /// §7.5 «بعد غياب»: «منذ آخر زيارة» opens first; otherwise this visit is the new mark.
-    private func checkVisit() async {
-        guard !visitChecked, let reading else { return }
-        visitChecked = true
-        if service.sinceDue(today: reading.cycle?.today ?? GregorianDay.containing(app.prayerNow(), in: app.activePlace.timeZone)) { sinceOpen = true }
-        else { try? await app.executeMoneyCommand("money.markVisit") }
-    }
     private func closeForMoneyRootIfSafe() {
         guard pendingRootRequest, app.moneyRootDraftBlockers.isEmpty else { return }
         pendingRootRequest = false
-        basisOpen = false; envelopesOpen = false; messagesOpen = false; sinceOpen = false; obligationsOpen = false
+        basisOpen = false; envelopesOpen = false; messagesOpen = false; obligationsOpen = false
         categoriesOpen = false; cardsOpen = false; logOpen = false; analysisOpen = false; reconcileOpen = false
         cashbackOpen = false; settingsOpen = false; accountsOpen = false; expenseOpen = false; zakatOpen = false
         goalOpen = false; guideOpen = false
