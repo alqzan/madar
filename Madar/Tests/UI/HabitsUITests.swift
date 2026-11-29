@@ -10,6 +10,14 @@ import UIKit
         if readFailureOnce { environment["MADAR_UI_HABIT_READ_FAILURE_ONCE"] = "1" }
         app.launchEnvironment=environment;app.launch();return app
     }
+    /// Scroll until the row is on screen, from either side: under iOS 27's toolbar layer `isHittable` never turns
+    /// true, so a loop on it overshot the row by a whole page (checklist row 29).
+    private func reachRow(_ app: XCUIApplication, _ row: XCUIElement) {
+        for _ in 0..<10 {
+            if row.isOnScreen(in: app) && row.frame.maxY < app.frame.maxY - 120 { return }
+            if row.exists && row.frame.minY < 50 { app.swipeDown(velocity: .slow) } else { app.swipeUp(velocity: .slow) }
+        }
+    }
     /// Owner, 17 Nov 2026: habits is a tab of its own, no longer a lobby sub-room.
     /// A row now chooses the habit and opens its story; «التفاصيل» on the story opens the sheet.
     private func openDetail(_ app:XCUIApplication,_ row:XCUIElement){let d=app.buttons["habit-story-details"].firstMatch;if !d.exists{row.tapCentre()};XCTAssertTrue(d.waitForExistence(timeout:5),app.debugDescription);d.tap()}
@@ -500,7 +508,7 @@ import UIKit
     func testSinceLastTimeAndPastDay() throws {
         continueAfterFailure=false;let app=app("since");open(app)
         let gift=app.buttons.matching(NSPredicate(format:"label BEGINSWITH %@","إهداء من تحب")).firstMatch
-        for _ in 0..<4 where !gift.isHittable { app.swipeUp(velocity:.slow) }
+        reachRow(app, gift); XCTAssertTrue(gift.isOnScreen(in: app), app.debugDescription)
         openDetail(app,gift)
         let since=app.staticTexts["habit-since"];XCTAssertTrue(since.waitForExistence(timeout:5));XCTAssertEqual(since.label,"منذ ٧ أشهر")
         XCTAssertTrue(app.staticTexts["أهديت أمي عطرها الذي تحبه، وفرحت به كثيرًا."].waitForExistence(timeout: 5))
@@ -558,8 +566,8 @@ import UIKit
         for (calendar, firstMarker) in [("hijri", "هـ"), ("gregorian", "م")] {
             let app = app("since", firstCalendar: calendar); open(app)
             let gift = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "إهداء من تحب")).firstMatch
-            for _ in 0..<8 where !gift.isHittable { app.swipeUp(velocity: .slow) }
-            XCTAssertTrue(gift.isHittable, app.debugDescription); openDetail(app,gift)
+            reachRow(app, gift)
+            XCTAssertTrue(gift.isOnScreen(in: app), app.debugDescription); openDetail(app,gift)
             let hijri = app.staticTexts["١٤٤٦ هـ – ١٤٤٧ هـ"]
             let gregorian = app.staticTexts["٢٠٢٥ م"]
             XCTAssertTrue(hijri.waitForExistence(timeout: 5), app.debugDescription)

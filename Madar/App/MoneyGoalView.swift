@@ -96,7 +96,7 @@ struct MoneyGoalView: View {
                             VStack(alignment: .leading) {
                                 Text(name.isEmpty ? "ما الذي تستعد له؟" : name).font(MadarTypography.cardTitle())
                                     .foregroundStyle(theme.color("reserveText"));
-                                Text(shown(minor(amount))).font(
+                                Text(figure: shown(minor(amount))).font(
                                     .custom("thmanyahserifdisplay-Bold", size: 40, relativeTo: .largeTitle))
                             }; Spacer();
                             Image(systemName: "pencil").frame(width: 44, height: 44).overlay {
@@ -124,7 +124,7 @@ struct MoneyGoalView: View {
                             } label: {
                                 VStack(spacing: 7) {
                                     Text(["خفيف", "متوازن", "سريع"][index]).font(MadarTypography.cardTitle());
-                                    Text(shown(suggestions[index].dailyMinor) + "/ يوم").font(MadarTypography.body());
+                                    Text(figure: shown(suggestions[index].dailyMinor) + "/ يوم").font(MadarTypography.body());
                                     Text(
                                         !visible
                                             ? "•••"
@@ -176,13 +176,13 @@ struct MoneyGoalView: View {
                         // Micro-interactions (owner, 23 Nov): the upfront share glides as the amount changes.
                         .animation(reduceMotion ? nil : .smooth(duration: 0.4), value: minor(upfront))
                         HStack {
-                            Text("من " + (source == "surplus" ? "الفائض " : "الاحتياطي ") + shown(minor(upfront)));
-                            Spacer(); Text("من يومك " + shown(rest))
+                            Text(figure: "من " + (source == "surplus" ? "الفائض " : "الاحتياطي ") + shown(minor(upfront)));
+                            Spacer(); Text(figure: "من يومك " + shown(rest))
                         }.font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk)
                         HStack {
                             Text("يومك");
-                            Text(shown(max(0, reading.dailyMinor - minor(daily)))).frame(maxWidth: .infinity);
-                            Text("+ " + shown(minor(daily))).foregroundStyle(theme.color("surplusText"))
+                            Text(figure: shown(max(0, reading.dailyMinor - minor(daily)))).frame(maxWidth: .infinity);
+                            Text(figure: "+ " + shown(minor(daily))).foregroundStyle(theme.color("surplusText"))
                         }.font(MadarTypography.body()).padding(8).overlay {
                             Capsule().stroke(theme.color("reserveText").opacity(0.25))
                         }
@@ -195,7 +195,7 @@ struct MoneyGoalView: View {
                     ).contentShape(Rectangle()) }.disabled(!visible).accessibilityIdentifier("money-goal-year")
                     Button {
                         paidOpen = true
-                    } label: { Text("دفعت منه شيئًا من قبل؟ " + (paid.isEmpty ? "اختر من مصروفاتك" : shown(already))).font(MadarTypography.caption()).frame(minHeight: 44).contentShape(Rectangle()) }.disabled(!visible).accessibilityIdentifier(
+                    } label: { Text(figure: "دفعت منه شيئًا من قبل؟ " + (paid.isEmpty ? "اختر من مصروفاتك" : shown(already))).font(MadarTypography.caption()).frame(minHeight: 44).contentShape(Rectangle()) }.disabled(!visible).accessibilityIdentifier(
                         "money-goal-paid")
                     if let failure { Text(failure).font(MadarTypography.caption()) }
                     if failure == nil, let blocked {
@@ -213,7 +213,8 @@ struct MoneyGoalView: View {
                 } else {
                     ProgressView()
                 }
-            }.padding(20).frame(maxWidth: 620).frame(maxWidth: .infinity)
+            // Room under the floating tab bar: «أنشئ المظروف» sat beneath it at the end of the page (owner 29 Nov pass).
+            }.padding(20).padding(.bottom, 72).frame(maxWidth: 620).frame(maxWidth: .infinity)
         }
         .background(theme.background.ignoresSafeArea()).foregroundStyle(theme.ink).environment(\.roomTheme, theme)
         .buttonStyle(.madarPlain).toolbarVisibility(.hidden, for: .navigationBar)
@@ -340,7 +341,7 @@ struct MoneyGoalView: View {
                                         app.dateLabels(day), primaryFont: MadarTypography.fine(),
                                         secondaryFont: MadarTypography.fine())
                                 }
-                            }; Spacer(); Text(shown(item.amountMinor))
+                            }; Spacer(); Text(figure: shown(item.amountMinor))
                         }.frame(minHeight: 50).contentShape(.rect)
                     }.accessibilityIdentifier("money-goal-paid-" + item.id.uuidString)
                 }
@@ -354,7 +355,7 @@ struct MoneyGoalView: View {
     private var confirmation: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("قبل إنشاء المظروف").font(MadarTypography.cardTitle()); Text(name).font(MadarTypography.body());
-            Text(
+            Text(figure:
                 "المتبقي " + shown(target) + "؛ تنقل الآن " + shown(minor(upfront)) + " من "
                     + (source == "surplus" ? "الفائض" : "الاحتياطي") + "، ومن الغد " + shown(minor(daily)) + " يوميًا."
             ).font(MadarTypography.body())

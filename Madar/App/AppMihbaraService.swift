@@ -77,6 +77,12 @@ struct MihbaraHomeReading {
         return Self.filterConvertedPDFs(in: reading, links: links)
     }
 
+    /// The shelf for the widget snapshot: cached conversion links only, never hashing an EPUB on the main actor
+    /// (that runs on the app-switch path). An unverified conversion may show its original until the room next opens.
+    func loadForSnapshot(at instant: Date? = nil) throws -> MihbaraHomeReading {
+        Self.filterConvertedPDFs(in: try loadHome(at: instant), links: MihbaraConversions.links(app))
+    }
+
     /// Builds the same shelf while verifying uncached EPUBs away from the UI actor.
     /// Only small identifiers cross into the detached file check; the book bytes stay there.
     func loadOffMain(at instant: Date? = nil) async throws -> MihbaraHomeReading {
@@ -201,8 +207,9 @@ struct MihbaraHomeReading {
     /// with the exact bytes recorded by its checksum and size.
     func bookRestorableFromFile(sha256: String, sizeBytes: Int, formats: Set<String>) throws -> MihbaraBook? {
         let context = ModelContext(app.container)
-        let books = try context.fetch(FetchDescriptor<Book>())
-        let matches = books.filter { $0.fileHash == sha256 && $0.mergedInto == nil }
+        let hash: String? = sha256
+        let matches = try context.fetch(FetchDescriptor<Book>(predicate: #Predicate { $0.fileHash == hash }))
+            .filter { $0.mergedInto == nil }
         guard !matches.isEmpty else { return nil }
         guard matches.count == 1, let row = matches.first, row.deletedAt == nil,
               row.kind == "file", formats.contains(row.format ?? ""), let mediaID = row.mediaID else {
@@ -225,8 +232,9 @@ struct MihbaraHomeReading {
     /// M6-V08: the book's live paragraph highlights, oldest first so a later one draws on top.
     func highlights(for bookID: UUID) throws -> [MihbaraHighlight] {
         guard app.protectedDataAuthorized else { throw DataError.authenticationFailed }
-        return try ModelContext(app.container).fetch(FetchDescriptor<Highlight>())
-            .filter { $0.bookID == bookID && $0.deletedAt == nil && $0.mergedInto == nil && MihbaraHighlight.colors.contains($0.color) }
+        let book: UUID? = bookID
+        return try ModelContext(app.container).fetch(FetchDescriptor<Highlight>(predicate: #Predicate { $0.bookID == book }))
+            .filter { $0.deletedAt == nil && $0.mergedInto == nil && MihbaraHighlight.colors.contains($0.color) }
             .sorted { $0.createdAt == $1.createdAt ? $0.id.uuidString < $1.id.uuidString : $0.createdAt < $1.createdAt }
             .map { MihbaraHighlight(id: $0.id, locatorJSON: $0.locatorJSON, color: $0.color, pageLabel: $0.pageLabel) }
     }

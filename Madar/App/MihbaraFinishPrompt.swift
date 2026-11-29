@@ -5,6 +5,7 @@ import MadarDesign
 /// FB-45 (§7.6): near the end of a book (98% or the last page) the reader asks «أنهيته؟» once, in place. A touch puts the
 /// book on «أنهيتها» after the reading position is saved, then closes the reader. A finished book is not asked again.
 struct MihbaraFinishPrompt: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let app: AppSession
     let book: MihbaraBook
     let tint: Color
@@ -34,7 +35,7 @@ struct MihbaraFinishPrompt: View {
         .buttonStyle(.glass).tint(tint)
         .disabled(working)
         .accessibilityIdentifier("mihbara-reader-finish")
-        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
     }
 
     /// The one write behind «أنهيته؟»; the readers call it too when a retried save completes a finish the user already asked for.

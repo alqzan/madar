@@ -119,7 +119,9 @@ import XCTest
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 32) + "1.234")
         let invalid = app.staticTexts["money-limit-invalid-input"]
         XCTAssertTrue(invalid.waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertTrue(invalid.isHittable, "The warning must remain visible above the amount keypad: \(app.debugDescription)")
+        // iOS 27's toolbar layer makes `isHittable` false on visible text (checklist row 26): check the geometry itself.
+        let keypadTop = app.keyboards.firstMatch.exists ? app.keyboards.firstMatch.frame.minY : app.frame.maxY
+        XCTAssertTrue(invalid.isOnScreen(in: app) && invalid.frame.maxY <= keypadTop, "The warning must remain visible above the amount keypad: \(app.debugDescription)")
         XCTAssertFalse(app.buttons["money-limit-save"].isEnabled)
         XCTAssertEqual(app.staticTexts["money-limit-value"].label, "—", "An invalid input must not leave the previous limit looking active.")
         XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "money-limit-percent-summary").firstMatch.exists, "The percentage summary must not reuse the previous amount.")

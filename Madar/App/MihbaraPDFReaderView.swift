@@ -9,6 +9,7 @@ import MadarPrayer
 /// A PDF page is a file coordinate. Its label is shown separately because it is
 /// not evidence that the same number is printed on the photographed page.
 struct MihbaraPDFReaderView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let app: AppSession
     let book: MihbaraBook
     /// Opens on this page (0-based) instead of the saved place: the original of a converted book, at the same page.
@@ -416,7 +417,7 @@ struct MihbaraPDFReaderView: View {
     @MainActor private func setInking(_ on: Bool) {
         if !on { inkLayer?.flushAll() }
         inkLayer?.drawing = on
-        withAnimation(.snappy) { inking = on }
+        withAnimation(reduceMotion ? nil : .snappy) { inking = on }
     }
 
     @MainActor private func prepareToFinish() async -> Bool {

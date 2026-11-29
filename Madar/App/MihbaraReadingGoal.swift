@@ -62,9 +62,11 @@ extension AppMihbaraService {
     func readingGoal(today: GregorianDay, at instant: Date? = nil, book: MihbaraBook? = nil) throws -> MihbaraReadingGoal {
         let context = ModelContext(app.container), now = instant ?? app.prayerNow()
         let habit = try HabitRepository(context: context).readings(at: now).first { $0.source == "reading" && !$0.archived }
-        let sessions = try context.fetch(FetchDescriptor<ReadingSession>()).filter { $0.deletedAt == nil && $0.mergedInto == nil && $0.activeSeconds >= 60 }
+        // Only what the week strip (7 days) and the pace window (30 days) can use; a year of sessions stays on disk.
+        let cutoff = now.addingTimeInterval(-Double(ReadingPace.paceWindowDays + 1) * 86_400)
+        let sessions = try context.fetch(FetchDescriptor<ReadingSession>(predicate: #Predicate { $0.start > cutoff && $0.deletedAt == nil && $0.mergedInto == nil && $0.activeSeconds >= 60 }))
         var seconds: [String: Int] = [:], pages: [String: Int] = [:], chapters: [String: Double] = [:]
-        let outlines = Dictionary(try context.fetch(FetchDescriptor<Book>()).filter { $0.deletedAt == nil && $0.mergedInto == nil }.map { ($0.id, ($0.pages, ReadingChapters.chapterCount(tocJSON: $0.tocJSON))) }, uniquingKeysWith: { first, _ in first })
+        let outlines = Dictionary(try context.fetch(FetchDescriptor<Book>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil })).map { ($0.id, ($0.pages, ReadingChapters.chapterCount(tocJSON: $0.tocJSON))) }, uniquingKeysWith: { first, _ in first })
         for row in sessions {
             seconds[row.dayKey, default: 0] += row.activeSeconds; pages[row.dayKey, default: 0] += max(0, row.pagesCounted)
             if let id = row.bookID, let outline = outlines[id], let share = ReadingChapters.chapters(pagesRead: row.pagesCounted, bookPages: outline.0, chapterCount: outline.1) { chapters[row.dayKey, default: 0] += share }

@@ -283,13 +283,19 @@ struct BahwUpcomingItem: Identifiable, Equatable {
         default: return a.2 < b.2
         }
     }
+    /// Owner 29 Nov (whole-app pass): a big number over «يومان» reads «٢ يومان». Zero, one and two days are a word
+    /// on their own, shown large instead of a digit: «اليوم»، «غدًا»، «بعد غد»، «منذ أمس»، «منذ يومين».
+    func countWord(daysLeft: Int, elapsed: Int?) -> String? {
+        if let elapsed { return elapsed <= 0 ? "اليوم" : elapsed == 1 ? "منذ أمس" : elapsed == 2 ? "منذ يومين" : nil }
+        return daysLeft <= 0 ? "اليوم" : daysLeft == 1 ? "غدًا" : daysLeft == 2 ? "بعد غد" : nil
+    }
     /// «مضى» wording under a count-up number, agreeing with the count.
     func sinceCount(_ n: Int) -> String {
-        n == 1 ? "يوم مضى" : n == 2 ? "يومان مضيا" : dayCount(n) + ((3...10).contains(n % 100) ? " مضت" : " مضى")
+        n <= 0 ? "اليوم" : n == 1 ? "يوم مضى" : n == 2 ? "يومان مضيا" : dayCount(n) + ((3...10).contains(n % 100) ? " مضت" : " مضى")
     }
     /// «مضى يوم»، «مضى يومان»، «مضت ٥ أيام»، «مضى ٤٠ يومًا»: no digit beside the singular or dual word.
     func sincePhrase(_ n: Int) -> String {
-        n == 1 ? "مضى يوم" : n == 2 ? "مضى يومان" : ((3...10).contains(n % 100) ? "مضت " : "مضى ") + digits.string(n) + " " + dayCount(n)
+        n <= 0 ? "اليوم" : n == 1 ? "مضى يوم" : n == 2 ? "مضى يومان" : ((3...10).contains(n % 100) ? "مضت " : "مضى ") + digits.string(n) + " " + dayCount(n)
     }
     /// One line for a day: «بعد ٥ أيام» ahead, «اليوم» on it, «مضى ٤٠ يومًا» after it when it keeps counting.
     func countPhrase(daysLeft: Int, elapsed: Int?) -> String {

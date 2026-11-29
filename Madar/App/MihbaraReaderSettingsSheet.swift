@@ -6,6 +6,7 @@ import MadarDesign
 
 /// «عرض الصفحة»: every choice is saved to `mihbara.readerAr` at once and applied live.
 struct MihbaraReaderSettingsSheet: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
     let app: AppSession
     let paper: SwiftUI.Color
@@ -34,7 +35,7 @@ struct MihbaraReaderSettingsSheet: View {
                 modeRow
                 themeRow
                 if options.mode == "scroll" { autoScrollRow }
-                Button { withAnimation(.smooth(duration: 0.25)) { more.toggle() } } label: {
+                Button { withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { more.toggle() } } label: {
                     Text(more ? "خيارات أقل" : "خيارات أكثر").font(MadarTypography.caption().weight(.semibold))
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .glassEffect(.regular.interactive(), in: Capsule())

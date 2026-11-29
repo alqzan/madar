@@ -174,8 +174,11 @@ struct MihbaraPaperIndexEditor: View {
                 }
 
                 VStack(spacing: 0) {
-                    ForEach(chapters.indices, id: \.self) { index in
-                        chapterRow(index: index)
+                    // Rows follow the chapter's id, not its position: deleting a chapter must not leave a row
+                    // reading past the end of the shortened list (owner 29 Nov, whole-app pass).
+                    ForEach(chapters) { chapter in
+                        let index = chapters.firstIndex { $0.id == chapter.id } ?? 0
+                        chapterRow(id: chapter.id, index: index)
                         if index < chapters.count - 1 { Divider().overlay(theme.line).padding(.horizontal, 2) }
                     }
                     Button {
@@ -310,36 +313,42 @@ struct MihbaraPaperIndexEditor: View {
         .accessibilityIdentifier(id)
     }
 
-    private func chapterRow(index: Int) -> some View {
-        HStack(alignment: .top, spacing: 12) {
+    private func chapterBinding(_ id: UUID) -> Binding<PaperChapterDraft> {
+        Binding(get: { chapters.first { $0.id == id } ?? .init(id: id) },
+                set: { value in if let i = chapters.firstIndex(where: { $0.id == id }) { chapters[i] = value } })
+    }
+
+    private func chapterRow(id: UUID, index: Int) -> some View {
+        let chapter = chapterBinding(id)
+        return HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
-                TextField("عنوان الفصل", text: $chapters[index].title, axis: .vertical)
+                TextField("عنوان الفصل", text: chapter.title, axis: .vertical)
                     .font(MadarTypography.section())
                     .multilineTextAlignment(.trailing)
                     .accessibilityIdentifier("mihbara-paper-chapter-title-\(index)")
             }
             Spacer(minLength: 0)
             VStack(spacing: 4) {
-                TextField("ص", text: $chapters[index].page)
+                TextField("ص", text: chapter.page)
                     .font(MadarTypography.section())
                     .multilineTextAlignment(.leading)
                     .keyboardType(.numberPad)
                     .frame(width: 58)
                     .accessibilityIdentifier("mihbara-paper-chapter-page-\(index)")
-                    .onChange(of: chapters[index].page) { _, value in
-                        if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { chapters[index].source = .unknown }
-                        else if chapters[index].source == .unknown { chapters[index].source = .entered }
+                    .onChange(of: chapter.wrappedValue.page) { _, value in
+                        if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { chapter.wrappedValue.source = .unknown }
+                        else if chapter.wrappedValue.source == .unknown { chapter.wrappedValue.source = .entered }
                         if index == 0 { firstPage = value }
                     }
                 Menu {
-                    Button("أدخلتها") { chapters[index].source = .entered }
-                    Button("تقديري") { chapters[index].source = .estimated }
-                    Button("لم أحدد الصفحة") { chapters[index].source = .unknown; chapters[index].page = "" }
+                    Button("أدخلتها") { chapter.wrappedValue.source = .entered }
+                    Button("تقديري") { chapter.wrappedValue.source = .estimated }
+                    Button("لم أحدد الصفحة") { chapter.wrappedValue.source = .unknown; chapter.wrappedValue.page = "" }
                     if chapters.count > 1 {
-                        Button("احذف الفصل", role: .destructive) { chapters.remove(at: index) }
+                        Button("احذف الفصل", role: .destructive) { chapters.removeAll { $0.id == id } }
                     }
                 } label: {
-                    Text(pageSourceLabel(chapters[index]))
+                    Text(pageSourceLabel(chapter.wrappedValue))
                         .font(MadarTypography.fine())
                         .foregroundStyle(theme.secondaryInk)
                 }

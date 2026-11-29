@@ -568,7 +568,9 @@ struct MoneySettingsView: View {
         Button {
             if mode == "fixed" {
                 var scale = 1; for _ in 0..<homeExponent { scale *= 10 };
-                rawAmount = input(max(0, (amountMinor ?? 0) + delta * 10 * scale), exponent: homeExponent)
+                // A typed amount near Int.max must not trap on «+»: keep it as it is when the step would overflow.
+                let (next, overflow) = (amountMinor ?? 0).addingReportingOverflow(delta * 10 * scale)
+                if !overflow { rawAmount = input(max(0, next), exponent: homeExponent) }
             } else {
                 rawPercent = input(min(10000, max(0, (percentBp ?? 0) + delta * 100)), exponent: 2)
             }

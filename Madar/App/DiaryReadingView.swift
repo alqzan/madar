@@ -155,6 +155,9 @@ private struct DiaryReadingPage: View {
                     Button("حاول مرة أخرى") { readAttempt += 1 }
                         .font(DiaryType.label).frame(minHeight: 44)
                         .accessibilityIdentifier("diary-reading-retry")
+                } else if !app.protectedDataAuthorized {
+                    // Opened from a link while the device is locked: say why instead of an endless spinner.
+                    Text("تُتاح المذكرات عند فتح الجهاز.").font(body19).foregroundStyle(theme.color("ink3Text"))
                 } else {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
                 }

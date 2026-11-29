@@ -4,6 +4,7 @@ import Translation
 import MadarDesign
 
 struct MihbaraWordCard: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let state: MihbaraWordCardState
     let palette: MihbaraReaderPalette
     let swatches: [String]
@@ -130,7 +131,7 @@ struct MihbaraWordCard: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mihbara-word-card")
         .mihbaraWordMeaning(active: translatesWord, word: state.word) { result in
-            withAnimation(.easeOut(duration: 0.2)) { meaning = result }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { meaning = result }
         }
     }
 

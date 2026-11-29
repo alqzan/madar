@@ -819,10 +819,10 @@ struct MihbaraReaderView: View {
     @ViewBuilder private var readerOverlay: some View {
         if let footnote {
             MihbaraFootnoteCard(note: footnote, palette: palette, number: digits.localized(footnote.number)) {
-                withAnimation(.easeOut(duration: 0.2)) { self.footnote = nil }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { self.footnote = nil }
             }
             .padding(.horizontal, 12).padding(.bottom, 10)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
         } else if let wordCard {
             MihbaraWordCard(
                 state: wordCard, palette: palette, swatches: palette.hex.highlight, copied: copiedAt != nil,
@@ -837,7 +837,7 @@ struct MihbaraReaderView: View {
                 close: closeWordCard
             )
             .padding(.horizontal, 12).padding(.bottom, 10)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
         } else if speechController.isActive {
             listeningPlayer
         } else if shouldShowAutoScrollPlayer {
@@ -1103,12 +1103,12 @@ struct MihbaraReaderView: View {
             try? await Task.sleep(for: .milliseconds(300))
             guard lastDecorationTap < tapped.addingTimeInterval(-0.05) else { return }
             if wordCard != nil { closeWordCard() }
-            if footnote != nil { withAnimation(.easeOut(duration: 0.2)) { footnote = nil } }
+            if footnote != nil { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { footnote = nil } }
         }
     }
 
     @MainActor private func closeWordCard() {
-        withAnimation(.easeOut(duration: 0.2)) { wordCard = nil }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { wordCard = nil }
         copiedAt = nil
         navigatorController?.clearSelection()
         // The page lets go of text focus too, so the next long press starts a new word instead of growing the last one.

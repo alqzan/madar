@@ -734,6 +734,7 @@ final class MadarApplicationDelegate: NSObject, UIApplicationDelegate, UNUserNot
         runtime.backgroundBackups = backgroundBackups
         backgroundBackups.register()
         prayerNotifications.install(delegate: self)
+        NumberFieldSelection.install()
         return true
     }
 
@@ -792,4 +793,24 @@ private final class ResponseCompletion: @unchecked Sendable {
     private let handler: () -> Void
     init(_ handler: @escaping () -> Void) { self.handler = handler }
     @MainActor func call() { handler() }
+}
+
+/// Owner 29 Nov (stability pass): a number field that gains focus with a value selects all of it, so the first digit
+/// replaces the old amount. Before, the caret started at the head of the right-to-left text and new digits were
+/// inserted in front of the old amount («1.234٤٬٠٠٠٫٠٠»), across every amount, rate, count and page field.
+@MainActor enum NumberFieldSelection {
+    private static var observer: NSObjectProtocol?
+    static func install() {
+        guard observer == nil else { return }
+        observer = NotificationCenter.default.addObserver(forName: UITextField.textDidBeginEditingNotification, object: nil, queue: .main) { note in
+            nonisolated(unsafe) let object = note.object
+            MainActor.assumeIsolated {
+                guard let field = object as? UITextField,
+                      [.decimalPad, .numberPad, .asciiCapableNumberPad].contains(field.keyboardType),
+                      !(field.text ?? "").isEmpty else { return }
+                // After SwiftUI places the caret for the tap.
+                DispatchQueue.main.async { field.selectAll(nil) }
+            }
+        }
+    }
 }

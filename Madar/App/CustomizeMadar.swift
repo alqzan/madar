@@ -4,6 +4,7 @@ import MadarCore
 import MadarDesign
 
 struct CustomizeMadar: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private enum RoomSettingsRoute: Hashable {
         case money(String?)
         case diary(String)
@@ -248,7 +249,7 @@ struct CustomizeMadar: View {
         Task { @MainActor in
             await Task.yield()
             guard highlightedSettingKey == key else { return }
-            withAnimation(.easeInOut(duration: 0.25)) {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
                 proxy.scrollTo("settings-route-\(key)", anchor: .center)
             }
         }
@@ -383,6 +384,7 @@ struct SettingsSection: View {
 }
 
 struct SettingControl: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let definition: SettingDefinition
     @Bindable var session: AppSession
     var highlighted = false
@@ -488,10 +490,11 @@ struct SettingControl: View {
         .overlay {
             if highlighted { RoundedRectangle(cornerRadius: 16).stroke(theme.accent, lineWidth: 2) }
         }
-        .animation(.easeInOut(duration: 0.2), value: highlighted)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: highlighted)
     }
     private var offsetRange: ClosedRange<Int> {
         let limits = definition.contract?["range"]?.array?.compactMap(\.number) ?? [-60, 60]
+        guard limits.count >= 2, limits[0] <= limits[1] else { return -60...60 }
         return Int(limits[0])...Int(limits[1])
     }
     private func offset(_ prayer: Prayer) -> Int { Int(session.values[definition.key]?.object?[prayer.rawValue]?.number ?? 0) }

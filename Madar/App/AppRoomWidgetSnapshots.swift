@@ -62,7 +62,7 @@ extension AppSession {
         guard !locked else { return .init() }
         let now=instant ?? prayerNow()
         do {
-            let reading=try AppMihbaraService(app:self).load(at:now)
+            let reading=try AppMihbaraService(app:self).loadForSnapshot(at:now)
             let current=MihbaraStand.pick(from:reading.books)
             let book=current.map { MihbaraSnapshot.BookSummary(id:$0.id,title:$0.title,author:$0.author,currentPage:(($0.isReadableEPUB || $0.isReadablePDF) ? MihbaraCopy.pagesRead($0) : $0.page).flatMap{$0>0 ? $0 : nil},pages:$0.pages) }
             // FB-39: hadith of the day and the notebook have no entry point in the room any more, so the widget no longer shows them.

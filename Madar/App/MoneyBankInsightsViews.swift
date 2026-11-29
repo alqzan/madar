@@ -5,6 +5,7 @@ import MadarMoney
 
 /// Home of the money room: «مستحقات قادمة» and the quiet balance-difference rows. Hidden entirely when there is nothing to say.
 struct MoneyBankInsightsSection: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let app: AppSession
     let insights: MoneyBankInsights
     let visible: Bool
@@ -69,7 +70,7 @@ struct MoneyBankInsightsSection: View {
                 .frame(minHeight: 36)
             ForEach(shown) { line in RecurringLine(app: app, line: line, visible: visible) }
             if lines.count > 5 {
-                Button { withAnimation(.smooth(duration: 0.2)) { recurringExpanded.toggle() } } label: {
+                Button { withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) { recurringExpanded.toggle() } } label: {
                     Text(recurringExpanded ? "أقل" : "الكل").font(MadarTypography.caption()).foregroundStyle(theme.color("accentText")).frame(minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(.madarPlain).accessibilityIdentifier("money-recurring-all")
             }

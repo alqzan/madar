@@ -98,6 +98,10 @@ import MadarSnapshots
 
         XCTAssertNil(store.read(WidgetCatalogSnapshot.valuesName, as: WidgetCatalogSnapshot.self, now: now)?.payload.configs[0].rows[0].habitID)
         XCTAssertEqual(try PendingInbox(directory: root.appending(path: "PendingInbox", directoryHint: .isDirectory)).unacknowledgedHabitIDs(), [habitID])
+
+        // Siri or an automation running again before Madar opens must not record the step twice.
+        XCTAssertThrowsError(try CompleteHabitIntent.enqueue(item: item, day: day, root: root, now: now))
+        XCTAssertEqual(try PendingInbox(directory: root.appending(path: "PendingInbox", directoryHint: .isDirectory)).unacknowledgedHabitIDs(), [habitID])
     }
 
 

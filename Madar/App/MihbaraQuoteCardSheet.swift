@@ -2,6 +2,7 @@ import SwiftUI
 import MadarDesign
 
 struct MihbaraQuoteCardSheet: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var app: AppSession
     let card: MihbaraQuoteCardContent
     @Environment(\.dismiss) private var dismiss
@@ -104,7 +105,7 @@ struct MihbaraQuoteCardSheet: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(accessibilityDescription)
                 .accessibilityIdentifier("mihbara-quote-card-preview")
-                .animation(.easeInOut(duration: 0.2), value: extras)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: extras)
         }
         .aspectRatio(MihbaraQuoteCardArtwork.size.width / MihbaraQuoteCardArtwork.size.height, contentMode: .fit)
         .frame(maxWidth: 300)

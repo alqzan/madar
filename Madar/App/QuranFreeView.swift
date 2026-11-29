@@ -116,8 +116,17 @@ struct QuranFreeView: View {
         guard let last = indexed.filter(\.memorized).map(\.firstPage).max() else { error = "لا شيء في صدرك بعد؛ اختر سورة أو نطاقًا للقراءة"; return }
         error = nil; through = last; from = max(1, last - 4)
     }
-    private func selectSurah(_ id: Int) { guard let ayahs = try? QuranResources.catalog().ayahs.filter({ $0.surahID == id }),let first=ayahs.first,let last=ayahs.last else { return };from=first.page;through=last.page;userSelectedRange = true;selectLastAfterIndex = false }
-    private func selectJuz(_ n: Int) { guard let ayahs = try? QuranResources.catalog().ayahs.filter({ $0.juz == n }),let first=ayahs.first,let last=ayahs.last else { return };from=first.page;through=last.page;userSelectedRange = true;selectLastAfterIndex = false }
+    /// Page ranges computed once (6,236 ayahs) instead of filtering the whole catalog on every tap.
+    private static let ranges: (surah: [Int: ClosedRange<Int>], juz: [Int: ClosedRange<Int>]) = {
+        guard let catalog = try? QuranResources.catalog() else { return ([:], [:]) }
+        var surah: [Int: ClosedRange<Int>] = [:], juz: [Int: ClosedRange<Int>] = [:]
+        func widen(_ map: inout [Int: ClosedRange<Int>], _ key: Int, _ page: Int) { map[key] = map[key].map { min($0.lowerBound, page)...max($0.upperBound, page) } ?? page...page }
+        for ayah in catalog.ayahs { widen(&surah, ayah.surahID, ayah.page); widen(&juz, ayah.juz, ayah.page) }
+        return (surah, juz)
+    }()
+    private func select(_ range: ClosedRange<Int>?) { guard let range else { return }; from = range.lowerBound; through = range.upperBound; userSelectedRange = true; selectLastAfterIndex = false }
+    private func selectSurah(_ id: Int) { select(Self.ranges.surah[id]) }
+    private func selectJuz(_ n: Int) { select(Self.ranges.juz[n]) }
     private func beginReading(_ selectedRange: ClosedRange<Int>) {
         guard !busy else { return }
         error = nil; busy = true

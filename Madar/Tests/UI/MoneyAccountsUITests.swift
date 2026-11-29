@@ -160,9 +160,9 @@ import XCTest
         continueAfterFailure = false
         let app = open("hidden")
         let account = app.buttons["money-account-الحساب الجاري"]
-        for _ in 0..<8 where !account.isHittable { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(account.isHittable, app.debugDescription)
-        account.tap()
+        for _ in 0..<8 where !account.isOnScreen(in: app) || account.frame.maxY > app.frame.maxY - 120 { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(account.isOnScreen(in: app), app.debugDescription)
+        account.tapCentre()
         XCTAssertTrue(app.staticTexts["رصيد البداية محفوظ ومخفي حتى تُظهر الأرقام."].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(app.textFields["money-account-opening"].exists, app.debugDescription)
         shot(app, "M5-V19-account-editor-redacted-L")

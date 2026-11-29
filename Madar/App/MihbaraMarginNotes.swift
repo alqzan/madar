@@ -21,8 +21,11 @@ struct MihbaraMarginNote: Identifiable, Equatable {
     static let bookLocator = #"{"href":"book","type":"text/plain"}"#
 
     @MainActor static func load(_ app: AppSession, bookID: UUID) throws -> [MihbaraMarginNote] {
-        try ModelContext(app.container).fetch(FetchDescriptor<NotebookNote>())
-            .filter { $0.targetID == bookID && $0.link == "page" && !$0.isPrivate && $0.deletedAt == nil && $0.mergedInto == nil && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let target: UUID? = bookID
+        let onBook = #Predicate<NotebookNote> { note in note.targetID == target && note.link == "page" }
+        return try ModelContext(app.container).fetch(FetchDescriptor<NotebookNote>(predicate: onBook))
+            .filter { !$0.isPrivate && $0.deletedAt == nil && $0.mergedInto == nil }
+            .filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             .compactMap { row in
                 guard let data = row.locatorJSON, let locator = String(data: data, encoding: .utf8) else { return nil }
                 return .init(id: row.id, bookID: bookID, text: row.text, locator: locator, page: row.page, updatedAt: row.updatedAt)

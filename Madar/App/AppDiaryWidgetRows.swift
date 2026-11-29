@@ -13,7 +13,9 @@ extension AppSession {
             let line = text.split(whereSeparator: \.isNewline).first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""
             return line.count > 140 ? String(line.prefix(139)) + "…" : line
         }
-        let moneyEntries = bool("core.hideMoneyOutside") ? Set(((try? context.fetch(FetchDescriptor<Entry>())) ?? []).filter { $0.pinnedEventKind == "mal" }.map { $0.id.uuidString }) : []
+        // Only the money-pinned lines, not every diary line ever written, on each widget publish.
+        let mal: String? = "mal"
+        let moneyEntries = bool("core.hideMoneyOutside") ? Set(((try? context.fetch(FetchDescriptor<Entry>(predicate: #Predicate { $0.pinnedEventKind == mal }))) ?? []).map { $0.id.uuidString }) : []
         var rows: [RoomWidgetSnapshot.Row] = []
         let key = today.description
         if let niyya = (try? context.fetch(FetchDescriptor<Niyya>(predicate: #Predicate { $0.dayKey == key && $0.deletedAt == nil && $0.mergedInto == nil }, sortBy: [SortDescriptor(\.order), SortDescriptor(\.createdAt)])))?.first(where: { !excerpt($0.text).isEmpty }) {

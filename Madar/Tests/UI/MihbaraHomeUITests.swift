@@ -1207,6 +1207,21 @@ import UIKit
         XCTAssertTrue(app.staticTexts["دفتر البدايات"].waitForExistence(timeout: 8))
         noUndo(app)
     }
+    /// Owner 29 Nov (whole-app pass): rows used to follow their position, so deleting a chapter could leave the last row
+    /// reading past the end of the list. Deleting one keeps the editor and moves the later chapters up in order.
+    func testDeletingAChapterKeepsTheEditorAndTheOrder() {
+        continueAfterFailure = false; let app = app("empty", paperIndex: true); app.launch(); open(app)
+        app.buttons["mihbara-add-paper"].tap()
+        app.descendants(matching: .any)["mihbara-add-source-paper"].tap()
+        XCTAssertTrue(app.textFields["mihbara-paper-chapter-title-1"].waitForExistence(timeout: 8), app.debugDescription)
+        let source = app.buttons["mihbara-paper-page-source-1"]; reach(app, source); source.tap()
+        let delete = app.buttons["احذف الفصل"]; XCTAssertTrue(delete.waitForExistence(timeout: 5), app.debugDescription); delete.tap()
+        XCTAssertEqual(app.textFields["mihbara-paper-chapter-title-1"].value as? String, "أدوات للتأمل", app.debugDescription)
+        XCTAssertEqual(app.textFields["mihbara-paper-chapter-title-4"].value as? String, "خاتمة الدفتر", app.debugDescription)
+        XCTAssertFalse(app.textFields["mihbara-paper-chapter-title-5"].exists, app.debugDescription)
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
     func testPaperIndexBackConfirmsBeforeDiscardingChanges() throws {
         continueAfterFailure = false
         let app = app("empty", paperIndex: true); app.launch(); open(app)

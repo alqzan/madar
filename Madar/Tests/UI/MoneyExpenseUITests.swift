@@ -4,8 +4,8 @@ import XCTest
     private func shot(_ app: XCUIApplication, _ name: String) { Thread.sleep(forTimeInterval: 0.6); let a = XCTAttachment(screenshot: app.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a) }
     private func openExpense(_ fixture: String = "expense") -> XCUIApplication {
         let app = XCUIApplication(); app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_MONEY_FIXTURE": fixture, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-17T12:00:00+03:00"]
-        app.launch(); let tab = app.buttons["tab-customize"]; XCTAssertTrue(tab.waitForExistence(timeout: 20)); tab.tap()
-        let search = app.textFields["settings-search"]; XCTAssertTrue(search.waitForExistence(timeout: 10)); search.tap(); search.typeText("المال"); app.buttons["money-open"].tap()
+        // The money tab, as people open it (see MoneyGoalUITests).
+        app.launch(); let tab = app.buttons["tab-money"]; XCTAssertTrue(tab.waitForExistence(timeout: 20)); tab.tap()
         let tripExpense = app.buttons["money-travel-expense"]
         if tripExpense.waitForExistence(timeout: 3) {
             // The screen's centre sits on the horizontal day strip; drag the page from below it (checklist row 29).
@@ -15,7 +15,7 @@ import XCTest
         } else {
             let door = app.buttons["money-expense-open"]; XCTAssertTrue(door.waitForExistence(timeout: 10)); for _ in 0..<8 where !door.isHittable { app.swipeUp(velocity: .slow) }; door.tap()
         }
-        XCTAssertTrue(app.buttons["money-expense-key-4"].waitForExistence(timeout: 10)); return app
+        XCTAssertTrue(app.buttons["money-expense-key-4"].waitForExistence(timeout: 10), app.debugDescription); return app
     }
     func testDecimalKeyEntersFractionsAndLongPressDeleteClears() {
         continueAfterFailure = false

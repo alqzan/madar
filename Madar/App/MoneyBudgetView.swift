@@ -110,7 +110,7 @@ struct MoneyBudgetView: View {
                 if row.excluded {
                     Text("خارج الميزانية").font(MadarTypography.fine()).foregroundStyle(theme.color("accentText")).padding(.horizontal, 8).padding(.vertical, 5)
                         .background(theme.background).overlay { Capsule().stroke(theme.color("accentText"), lineWidth: 1) }.rotationEffect(.degrees(-5))
-                        .transition(.scale(scale: 0.8).combined(with: .opacity))
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0.8).combined(with: .opacity))
                 }
                 Text(figure: amount(row.netMinor)).font(.custom("thmanyahserifdisplay-Bold", size: 20, relativeTo: .title3)).foregroundStyle(row.excluded ? theme.secondaryInk : theme.ink)
             }.padding(.vertical, 9).frame(minHeight: 52)

@@ -81,7 +81,7 @@ struct MoneyEnvelopesView: View {
                 } else if let failure {
                     Text(failure).font(MadarTypography.body()); Button { load(routeRequestID: initialRouteRequestID) } label: { Text("أعِد المحاولة").frame(minHeight: 44).contentShape(Rectangle()) }
                 } else { ProgressView().frame(maxWidth: .infinity, minHeight: 200) }
-            }.padding(.horizontal, 18).padding(.top, 0).padding(.bottom, 30).frame(maxWidth: 620).frame(maxWidth: .infinity)
+            }.padding(.horizontal, 18).padding(.top, 0).padding(.bottom, 72).frame(maxWidth: 620).frame(maxWidth: .infinity)
         }.madarTopClipped().background(theme.background.ignoresSafeArea()).foregroundStyle(theme.ink)
             .environment(\.roomTheme, theme).toolbarVisibility(.hidden, for: .navigationBar)
             .sensoryFeedback(.selection, trigger: previewMinor)

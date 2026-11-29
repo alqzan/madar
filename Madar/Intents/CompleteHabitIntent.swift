@@ -67,10 +67,14 @@ struct CompleteHabitIntent: AppIntent {
             if let failure = await MadarIntentHandoff.shared.takeFailure(request) { return .result(dialog: "\(failure)") }
             return .result(dialog: applied ? "سُجّلت." : "افتح مدار ليكتمل التسجيل.")
         }
+        // Owner 29 Nov (whole-app pass): like the widget, a step already done or already waiting is not recorded twice
+        // when Siri or an automation runs again before Madar opens.
+        if item.done { return .result(dialog: "سُجّلت مسبقًا.") }
         guard let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.alqzan.madar2") else {
             throw CompleteHabitIntentError.openMadar
         }
         do { try Self.enqueue(item: item, day: day, root: group, now: now) }
+        catch CompleteHabitIntentError.alreadyWaiting { return .result(dialog: "سُجّلت قبل قليل، وتظهر في مدار حين تفتحه.") }
         catch { throw CompleteHabitIntentError.openMadar }
         await MainActor.run { NotificationCenter.default.post(name: .madarInboxChanged, object: nil) }
         WidgetCenter.shared.reloadAllTimelines()
@@ -81,6 +85,7 @@ struct CompleteHabitIntent: AppIntent {
         let store = SnapshotStore(directory: root.appending(path: "Snapshots", directoryHint: .isDirectory))
         let inbox = PendingInbox(directory: root.appending(path: "PendingInbox", directoryHint: .isDirectory))
         try store.withExclusiveAccess(for: WidgetCatalogSnapshot.valuesName) {
+            if (try? inbox.unacknowledgedHabitIDs())?.contains(item.id) == true { throw CompleteHabitIntentError.alreadyWaiting }
             let previous = store.read(WidgetCatalogSnapshot.valuesName, as: WidgetCatalogSnapshot.self, now: now)
             if let previous {
                 var claimed = previous
@@ -105,9 +110,10 @@ struct CompleteHabitIntent: AppIntent {
 }
 
 private enum CompleteHabitIntentError: LocalizedError {
-    case notAvailable, openMadar
+    case notAvailable, openMadar, alreadyWaiting
     var errorDescription: String? {
         switch self {
+        case .alreadyWaiting: "سُجّلت قبل قليل، وتظهر في مدار حين تفتحه."
         case .notAvailable: "هذه العادة غير متاحة الآن؛ افتح العادات في مدار."
         case .openMadar: "افتح مدار أولًا ثم أعد المحاولة."
         }

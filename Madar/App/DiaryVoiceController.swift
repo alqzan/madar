@@ -408,7 +408,11 @@ import MadarCore
                 }
                 defer { progress.cancel() }
                 try await request.downloadAndInstall(); self.message = "أصبحت لغة الإملاء على الجهاز"
-            } catch { self.message = "لم يكتمل تحميل اللغة. التسجيل والكتابة متاحان." }
+            } catch {
+                // The user cancelled: no failure line, and a download started since keeps its own state.
+                if Task.isCancelled { return }
+                self.message = "لم يكتمل تحميل اللغة. التسجيل والكتابة متاحان."
+            }
             self.download = nil; self.downloadProgress = nil; self.installation = nil; await self.refreshLanguage()
         }
     }

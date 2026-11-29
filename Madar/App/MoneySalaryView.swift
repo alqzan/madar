@@ -8,6 +8,7 @@ import MadarCommands
 /// «نزل الراتب» (`mal/10-Z-R19-sal2`): the cycle report as a ledger. Every figure comes from `SalaryOpening.plan`, the same
 /// plan `money.confirmSalary` writes; nothing is written until «اعتمد الراتب وافتح الدورة».
 struct MoneySalaryView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let app: AppSession
     let salaryID: UUID
     @Environment(\.colorScheme) private var colorScheme
@@ -165,7 +166,7 @@ struct MoneySalaryView: View {
                 Text("الرصيد بعد كل قيد").font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
             }
             ForEach(r.entries) { entry in
-                Button { withAnimation(.easeOut(duration: 0.2)) { selected = selected == entry.id ? nil : entry.id } } label: { ledgerRow(entry, salary: salary) }
+                Button { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { selected = selected == entry.id ? nil : entry.id } } label: { ledgerRow(entry, salary: salary) }
                     .buttonStyle(.madarPlain).accessibilityIdentifier("money-salary-entry-" + entry.id)
                 if selected == entry.id {
                     Text(entry.explanation).font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk).padding(10).frame(maxWidth: .infinity, alignment: .leading)

@@ -4,10 +4,8 @@ import XCTest
     private func open(_ fixture: String = "goal", writeHoldMS: Int? = nil) -> XCUIApplication {
         let app = XCUIApplication(); app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_MONEY_FIXTURE": fixture, "MADAR_UI_SIZE":"L", "MADAR_UI_THEME":"light", "MADAR_UI_NOW":"2026-10-17T12:00:00+03:00"]
         if let writeHoldMS { app.launchEnvironment["MADAR_UI_MONEY_WRITE_HOLD_MS"] = String(writeHoldMS) }
-        app.launch(); let tab = app.buttons["tab-customize"]; XCTAssertTrue(tab.waitForExistence(timeout: 20)); tab.tap()
-        // The settings home lists rooms by their doors now; the search still offers the money room itself (as MoneyAccountsUITests).
-        let search = app.textFields["settings-search"]; XCTAssertTrue(search.waitForExistence(timeout: 10)); search.tap(); search.typeText("المال")
-        let money = app.buttons["money-open"]; XCTAssertTrue(money.waitForExistence(timeout: 10)); money.tap()
+        // The money tab, as people open it: a sheet presented over the room opened from the settings search closed the room in the test runner.
+        app.launch(); let tab = app.buttons["tab-money"]; XCTAssertTrue(tab.waitForExistence(timeout: 20)); tab.tap()
         let door = app.buttons["money-goal-open"]; XCTAssertTrue(door.waitForExistence(timeout: 10)); for _ in 0..<8 where !door.isHittable { app.swipeUp(velocity: .slow) }; door.tap()
         XCTAssertTrue(app.buttons["money-goal-plan-0"].waitForExistence(timeout: 10)); return app
     }
@@ -15,11 +13,12 @@ import XCTest
         continueAfterFailure = false
         let app = open(writeHoldMS: 5000)
         let create = app.buttons["money-goal-create"]
-        for _ in 0..<8 where !create.isHittable { app.swipeUp(velocity: .slow) }
+        for _ in 0..<8 where !create.isOnScreen(in: app) || create.frame.maxY > app.frame.maxY - 120 { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(create.isOnScreen(in: app), app.debugDescription)
         XCTAssertTrue(create.isEnabled, app.debugDescription)
-        create.tap()
+        create.tapCentre()
         let confirm = app.buttons["money-goal-confirm"], back = app.buttons["money-goal-back"]
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5)); XCTAssertTrue(back.exists); XCTAssertTrue(back.isEnabled)
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), app.debugDescription); XCTAssertTrue(back.exists); XCTAssertTrue(back.isEnabled)
         shot(app, "M5-V23-confirm-idle-L")
         confirm.tap()
         XCTAssertFalse(confirm.isEnabled); XCTAssertFalse(back.isEnabled)
@@ -37,8 +36,8 @@ import XCTest
         let adjust = app.buttons["money-goal-adjust"]; for _ in 0..<4 where !adjust.isHittable { app.swipeUp(velocity: .slow) }; shot(app,"M5-V23-medium-s1-L"); adjust.tap()
         let daily = app.textFields["money-goal-daily"]; XCTAssertTrue(daily.waitForExistence(timeout: 5)); shot(app, "M5-V23-editor-L"); daily.tap(); daily.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 14) + "75")
         let done = app.buttons["money-goal-editor-done"]; if !done.isHittable { app.swipeUp() }; done.tap()
-        let create = app.buttons["money-goal-create"]; for _ in 0..<4 where !create.isHittable { app.swipeUp(velocity: .slow) }; create.tap()
-        let confirm = app.buttons["money-goal-confirm"]; XCTAssertTrue(confirm.waitForExistence(timeout: 5)); shot(app,"M5-V23-preview-L"); confirm.tap()
+        let create = app.buttons["money-goal-create"]; for _ in 0..<6 where !create.isOnScreen(in: app) || create.frame.maxY > app.frame.maxY - 120 { app.swipeUp(velocity: .slow) }; XCTAssertTrue(create.isOnScreen(in: app), app.debugDescription); create.tapCentre()
+        let confirm = app.buttons["money-goal-confirm"]; XCTAssertTrue(confirm.waitForExistence(timeout: 5), app.debugDescription); shot(app,"M5-V23-preview-L"); confirm.tap()
         // FB-32 (owner, 5 Nov 2026): a save is simply done, with no «تراجع»; the goal is corrected where it was made.
         XCTAssertTrue(app.buttons["money-goal-open"].waitForExistence(timeout: 12), app.debugDescription)
         XCTAssertFalse(app.buttons["undo-button"].exists, "A goal save offers no undo")

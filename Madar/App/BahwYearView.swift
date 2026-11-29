@@ -347,8 +347,12 @@ struct BahwYearView: View {
     @ViewBuilder private func matterRow(_ item: BahwMatter) -> some View {
         let content = HStack(alignment: .center, spacing: 14) {
             VStack(spacing: 0) {
-                Text(digits.string(item.count)).font(.custom("thmanyahserifdisplay-Bold", size: 38, relativeTo: .largeTitle)).foregroundStyle(lobby.color(item.tone)).lineLimit(1).minimumScaleFactor(0.6)
-                Text(item.elapsedDays.map(service.sinceCount) ?? (item.daysLeft == 0 ? "اليوم" : service.dayCount(item.daysLeft))).font(MadarTypography.caption()).foregroundStyle(lobby.secondaryInk)
+                if let word = service.countWord(daysLeft: item.daysLeft, elapsed: item.elapsedDays) {
+                    Text(word).font(.custom("thmanyahserifdisplay-Bold", size: 22, relativeTo: .title2)).foregroundStyle(lobby.color(item.tone)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.6)
+                } else {
+                    Text(digits.string(item.count)).font(.custom("thmanyahserifdisplay-Bold", size: 38, relativeTo: .largeTitle)).foregroundStyle(lobby.color(item.tone)).lineLimit(1).minimumScaleFactor(0.6)
+                    Text(item.elapsedDays.map(service.sinceCount) ?? service.dayCount(item.daysLeft)).font(MadarTypography.caption()).foregroundStyle(lobby.secondaryInk)
+                }
             }.frame(width: 70)
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {

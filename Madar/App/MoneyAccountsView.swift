@@ -109,7 +109,7 @@ struct MoneyAccountsView: View {
                 displayFigure(r.basis.flatMap { b in r.rows.contains { $0.side == .cash && $0.amountMinor == nil } && !r.rows.contains { $0.side == .cash && $0.amountMinor != nil } ? nil : amount(b.netMinor) } ?? "—", "thmanyahserifdisplay-Black", size: 42, relativeTo: .largeTitle).foregroundStyle(theme.color("surplusText")).accessibilityIdentifier("money-accounts-net")
                 // The two real totals behind the net, instead of a metaphor.
                 if let b = r.basis, r.rows.contains(where: { $0.side == .cash && $0.amountMinor != nil }) || !r.rows.contains(where: { $0.side == .cash }) {
-                    Text(b.owedMinor == 0 ? "في حساباتك " + amount(b.inAccountMinor) + "، ولا دين عليك" : "في حساباتك " + amount(b.inAccountMinor) + "، وعليك " + amount(b.owedMinor))
+                    Text(figure: b.owedMinor == 0 ? "في حساباتك " + amount(b.inAccountMinor) + "، ولا دين عليك" : "في حساباتك " + amount(b.inAccountMinor) + "، وعليك " + amount(b.owedMinor))
                         .font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("money-accounts-net-parts")
                 }
