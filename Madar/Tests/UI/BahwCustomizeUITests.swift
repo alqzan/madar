@@ -338,7 +338,8 @@ import XCTest
         XCTAssertTrue(app.descendants(matching: .any)["health-verdict"].firstMatch.waitForExistence(timeout: 15), app.debugDescription)
         let backup = app.descendants(matching: .any)["health-backup"].firstMatch
         XCTAssertTrue(backup.exists, app.debugDescription)
-        XCTAssertTrue(backup.label.contains("لا توجد نسخة بعد"), backup.label)
+        // 29 Nov 2026: no password to set up, so the first automatic backup may already have run when the page opens.
+        XCTAssertTrue(backup.label.contains("لا توجد نسخة بعد") || backup.label.contains("نُسخت بياناتك"), backup.label)
     }
 
     func testMadarHealthSeparatesAnUnreadableBackupFromNoBackupAndRetries() {
@@ -367,7 +368,8 @@ import XCTest
         retry.tap()
         XCTAssertTrue(verdict.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertFalse(retry.exists)
-        XCTAssertTrue(backup.label.contains("لا توجد نسخة بعد"), backup.label)
+        // 29 Nov 2026: no password to set up, so the first automatic backup may already have run when the page opens.
+        XCTAssertTrue(backup.label.contains("لا توجد نسخة بعد") || backup.label.contains("نُسخت بياناتك"), backup.label)
     }
 
     func testHabitWidgetScopeLabelsUndoAndRelaunch() {

@@ -19,6 +19,11 @@ import Darwin
         self.store = store; self.backupDirectory = backupDirectory; self.keyStore = keyStore; self.lifecycle = lifecycle; self.localOnly = localOnly; self.deriveCredential = deriveCredential
     }
     public func hasConfiguredKey() throws -> Bool { try keyStore.exists() }
+    /// Owner, 29 Nov 2026: backups need no password. The first time, a random key is made and kept in iCloud Keychain.
+    @discardableResult public func ensureKey() throws -> Bool {
+        guard try keyStore.load() == nil else { return false }
+        try keyStore.save(.random()); return true
+    }
     public func configurePassphrase(_ passphrase: String, validation: @MainActor () throws -> Void = {}) async throws {
         let credential = try await deriveCredential(passphrase)
         try Task.checkCancellation(); try validation()
@@ -92,12 +97,20 @@ import Darwin
     }
     public func preview(file: URL, passphrase: String? = nil, progress: @escaping @Sendable (BackupProgress) -> Void = { _ in }, cancellation: BackupCancellation = BackupCancellation()) async throws -> RestorePreview {
         // T04: without a typed passphrase the key kept on this device (Keychain, this device only) opens this device's backups.
-        let storedCredential = passphrase == nil ? try keyStore.load() : nil
-        guard passphrase != nil || storedCredential != nil else { throw BackupOperationError.backupNotConfigured }
+        // 29 Nov 2026: every key this phone knows (its own and those synced from the owner's other iPhones) is tried in turn.
+        let candidates: [BackupCredential?] = passphrase == nil ? try keyStore.candidates() : [nil]
+        guard !candidates.isEmpty else { throw BackupOperationError.backupNotConfigured }
         let value = try await background(cancellation) {
-            try cancellation.check()
-            let validated = try BackupArtifact.validateContents(file: file, passphrase: passphrase, credential: storedCredential, cancellation: cancellation, progress: progress)
-            return (validated, try BackupArtifact.fingerprint(file: file))
+            var lastError: any Error = BackupOperationError.backupNotConfigured
+            for storedCredential in candidates {
+                try cancellation.check()
+                do {
+                    let validated = try BackupArtifact.validateContents(file: file, passphrase: passphrase, credential: storedCredential, cancellation: cancellation, progress: progress)
+                    return (validated, try BackupArtifact.fingerprint(file: file))
+                } catch let error as BackupOperationError where error == .cancelled { throw error }
+                catch { lastError = error }
+            }
+            throw lastError
         }
         try cancellation.check(); try BackupCodec.validateTypedRows(value.0.records)
         let lease = StoreLease(lockURL:store.commandLockURL); try lease.acquire(); defer { lease.release() }

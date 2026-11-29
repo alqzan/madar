@@ -330,77 +330,6 @@ import UIKit
         }
     }
 
-    func test_fixPrevious_M0T13_BackupCountsHonorSelectedNumerals() throws {
-        continueAfterFailure = false
-        for (style, expected) in [("hindi", "النسخ المحفوظة: ٠ نسخ تلقائية، ٠ نسخ يدوية."), ("western", "النسخ المحفوظة: 0 نسخ تلقائية، 0 نسخ يدوية.")] {
-            let app = XCUIApplication()
-            app.launchEnvironment["MADAR_UI_STORE_ID"] = UUID().uuidString
-            app.launch(); finishOnboarding(app)
-            if style == "western" {
-                app.buttons["tab-customize"].tap()
-                let search = app.textFields["settings-search"]
-                scrollTo(search, in: app); search.tap(); search.typeText("core.numerals\n")
-                let option = app.buttons["option-core.numerals-western"]
-                XCTAssertTrue(option.waitForExistence(timeout: 10))
-                scrollTo(option, in: app); option.tap()
-                expectation(for: NSPredicate(format: "selected == true"), evaluatedWith: option)
-                waitForExpectations(timeout: 10)
-                app.terminate(); app.launch()
-            }
-            openBackupSettings(app)
-            let counts = app.staticTexts["backup-saved-counts"]
-            scrollBackupForm(to: counts, in: app, towardsTop: true)
-            XCTAssertEqual(counts.label.filter { $0 != "\u{2068}" && $0 != "\u{2069}" }, expected)
-            attachScreenshot(app, named: "M0-backup-count-numerals-\(style)")
-            app.terminate()
-        }
-    }
-
-    func test_M0T08_PlainExportNativeShareAtDefaultAndDark() throws {
-        continueAfterFailure = false
-        for (size, theme) in [("L", "light"), ("L", "dark")] {
-            let app = XCUIApplication()
-            app.launchEnvironment["MADAR_UI_STORE_ID"] = UUID().uuidString
-            app.launchEnvironment["MADAR_UI_SIZE"] = size
-            app.launchEnvironment["MADAR_UI_THEME"] = theme
-            app.launch(); openPlainExportSettings(app)
-            let export = app.buttons["plain-export-now"]
-            XCTAssertTrue(export.waitForExistence(timeout: 10), app.debugDescription)
-            scrollTo(export, in: app)
-            attachScreenshot(app, named: "M0-plain-export-before-\(theme)-\(size)")
-            XCTAssertTrue(export.isEnabled)
-            export.tap()
-            let share = app.buttons["plain-export-share"]
-            XCTAssertTrue(share.waitForExistence(timeout: 20), app.debugDescription)
-            scrollTo(share, in: app)
-            attachScreenshot(app, named: "M0-plain-export-ready-\(theme)-\(size)")
-            share.tap()
-            print("M0 plain export native share \(theme)/\(size):\n\(app.debugDescription)")
-            // BackupCoordinator names the portable archive Madar-<date>-plain.zip.
-            // Native sharing may omit the extension from the displayed item title.
-            let file = app.descendants(matching: .any).matching(NSPredicate(
-                format: "label BEGINSWITH %@ AND label CONTAINS %@", "Madar-", "-plain"
-            )).firstMatch
-            XCTAssertTrue(file.waitForExistence(timeout: 10), app.debugDescription)
-            let saveToFiles = app.descendants(matching: .any).matching(NSPredicate(
-                format: "label CONTAINS[c] %@ OR label CONTAINS %@", "Save to Files", "الملفات"
-            )).firstMatch
-            XCTAssertTrue(saveToFiles.waitForExistence(timeout: 10), app.debugDescription)
-            attachScreenshot(app, named: "M0-plain-export-native-share-\(theme)-\(size)")
-            let dismiss = app.buttons.matching(NSPredicate(
-                format: "label IN %@", ["Close", "Cancel", "إغلاق", "إلغاء"]
-            )).firstMatch
-            if dismiss.exists && dismiss.isHittable { dismiss.tap() }
-            else { app.swipeDown() }
-            expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: file)
-            waitForExpectations(timeout: 10)
-            scrollTo(share, in: app)
-            attachScreenshot(app, named: "M0-plain-export-dismissed-\(theme)-\(size)")
-            // Sharing/dismissal does not establish a successful write to a Files destination.
-            app.terminate()
-        }
-    }
-
     func test_M0S2_RU3_CustomizationPlurals() throws {
         continueAfterFailure = false
         for size in ["L"] {
@@ -542,155 +471,33 @@ import UIKit
         XCTAssertFalse(app.buttons["quran-plan-quran.reviewSchedule"].exists)
     }
 
-    func testBackupFolderPickerCancellationKeepsLocalBackupSettings() throws {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light"]
-        app.launch(); openBackupSettings(app)
-        let policy = app.staticTexts["backup-background-policy"]
-        XCTAssertTrue(policy.waitForExistence(timeout: 10))
-        scrollBackupForm(to: policy, in: app, towardsTop: true)
-        XCTAssertTrue(elementIsOnscreenAndHittable(policy, in: app))
-        attachScreenshot(app, named: "B01-background-policy-L")
-        let choose = app.buttons["backup-folder-choose"]
-        scrollBackupForm(to: choose, in: app, towardsTop: true)
-        XCTAssertTrue(choose.isHittable, app.debugDescription)
-        attachScreenshot(app, named: "B01-backup-folder-choice-L")
-        choose.tap()
-        let cancel = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["Cancel", "إلغاء"])).firstMatch
-        XCTAssertTrue(cancel.waitForExistence(timeout: 10), app.debugDescription)
-        cancel.tap()
-        XCTAssertTrue(choose.waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertFalse(app.descendants(matching: .any)["backup-folder-name"].exists)
-        XCTAssertFalse(app.descendants(matching: .any)["backup-folder-uploaded"].exists)
-        attachScreenshot(app, named: "B01-backup-folder-cancelled-L")
-    }
-
-    func testBackupProgressAndCancellationStayVisibleFromTheBottomOfThePage() throws {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_BACKUP_HOLD": "1"]
-        app.launch(); openBackupSettings(app)
-        let location = app.staticTexts.matching(identifier: "backup-storage-location").firstMatch
-        scrollBackupForm(to: location, in: app, towardsTop: true)
-        XCTAssertTrue(location.label.contains("ستُحفظ"))
-        let export = app.buttons["plain-export-now"]
-        // B2-18: the unencrypted export sits folded under «متقدم».
-        let advanced = app.descendants(matching: .any)["backup-advanced"].firstMatch
-        scrollBackupForm(to: advanced, in: app); advanced.tap()
-        scrollBackupForm(to: export, in: app); XCTAssertTrue(export.isHittable); export.tap()
-        let cancel = app.buttons["backup-cancel"]
-        XCTAssertTrue(cancel.waitForExistence(timeout: 10)); XCTAssertTrue(elementIsOnscreenAndHittable(cancel, in: app))
-        attachScreenshot(app, named: "B01-visible-progress-L")
-        cancel.tap()
-        let result = app.staticTexts["backup-result"]
-        XCTAssertTrue(result.waitForExistence(timeout: 10)); XCTAssertTrue(result.label.contains("أُلغي"))
-        XCTAssertTrue(elementIsOnscreenAndHittable(result, in: app)); attachScreenshot(app, named: "B01-visible-cancel-result-L")
-        app.buttons["backup-result-dismiss"].tap(); XCTAssertTrue(result.waitForNonExistence(timeout: 5))
-    }
-
-    func testBackupRestorePickerAcceptsFileAndPackageTypesAndCancellationKeepsData() throws {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light"]
-        app.launch(); openBackupSettings(app)
-        let select = app.buttons["restore-select-file"]
-        scrollBackupForm(to: select, in: app)
-        XCTAssertTrue(elementIsOnscreenAndHittable(select, in: app)); select.tap()
-        let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "إلغاء"])).firstMatch
-        XCTAssertTrue(cancel.waitForExistence(timeout: 10)); attachScreenshot(app, named: "B01-restore-picker-L")
-        cancel.tap()
-        XCTAssertTrue(select.waitForExistence(timeout: 10))
-        XCTAssertFalse(app.buttons["restore-confirm"].exists)
-        XCTAssertFalse(app.alerts.firstMatch.exists)
-        attachScreenshot(app, named: "B01-restore-picker-cancelled-L")
-    }
-
-    func test_M0S2_SecurePasswordTypingTransport() throws {
+    /// Owner, 29 Nov 2026 («بسّطها لزرين»): no password, no folder, no preview. «انسخ الآن» saves a backup with nothing to type,
+    /// and «استعد نسخة» lists it with its date.
+    func testBackupPageHasTwoButtonsAndBackupNowNeedsNoPassword() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["MADAR_UI_STORE_ID"] = UUID().uuidString
-        app.launchEnvironment["MADAR_UI_SIZE"] = "L"
-        app.launch(); openBackupSettings(app)
-        let password = app.secureTextFields["backup-password"]
-        let keyboardDone = app.buttons["backup-keyboard-done"]
-        let roomBar = app.tabBars["fixed-tab-bar"]
-        let checksRoomBar = UIDevice.current.userInterfaceIdiom == .phone
-        if checksRoomBar { XCTAssertTrue(roomBar.exists) }
-        scrollBackupForm(to: password, in: app)
-        password.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(keyboardDone.waitForExistence(timeout: 5), app.debugDescription)
-        if checksRoomBar { XCTAssertTrue(roomBar.waitForNonExistence(timeout: 5)) }
-        // XCTest's secure input is limited to characters in the active Arabic keyboard layout.
-        for (index, character) in "تجربةنسخةمدار".enumerated() {
-            password.typeText(String(character))
-            let expected = "passphrase-count=\(index + 1);confirmation-count=0;matches=false;busy=false;can-export=false"
-            let update = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: keyboardDone)
-            XCTAssertEqual(XCTWaiter.wait(for: [update], timeout: 3), .completed, "Keyboard state: \(keyboardDone.value ?? "unavailable")")
-        }
-        attachScreenshot(app, named: "M0-backup-character-transport-L")
-        keyboardDone.tap()
-        if checksRoomBar { XCTAssertTrue(roomBar.waitForExistence(timeout: 5)) }
+        app.launch(); finishOnboarding(app)
+        app.buttons["tab-customize"].tap()
+        let link = app.buttons["settings-link-النسخ والاستعادة"]
+        scrollTo(link, in: app); link.tap()
+        let now = app.buttons["backup-now"]
+        XCTAssertTrue(now.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.buttons["backup-restore"].exists)
+        XCTAssertEqual(app.secureTextFields.count, 0, "No password anywhere")
+        XCTAssertFalse(app.buttons["backup-schedule"].exists || app.buttons["backup-folder-choose"].exists)
+        attachScreenshot(app, named: "OWNER-backup-two-buttons-L")
+        now.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["backup-result"].waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(app.descendants(matching: .any)["backup-status"].label.contains("آخر نسخة"), app.descendants(matching: .any)["backup-status"].label)
+        app.buttons["backup-restore"].tap()
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "backup-file-")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
+        attachScreenshot(app, named: "OWNER-backup-restore-list-L")
+        app.buttons["backup-restore-close"].tap()
         app.terminate()
     }
-    func test_M0S2_BackupPasswordConfirmationAndFixtureIsolation() throws {
-        continueAfterFailure = false
-        // A second fresh fixture must not inherit the first fixture's configured Keychain key.
-        for size in ["L"] {
-            let app = XCUIApplication()
-            app.launchEnvironment["MADAR_UI_STORE_ID"] = UUID().uuidString
-            app.launchEnvironment["MADAR_UI_SIZE"] = size
-            app.launch(); openBackupSettings(app)
-            let keySetup = app.staticTexts["backup-key-setup"]
-            scrollBackupForm(to: keySetup, in: app)
-            XCTAssertTrue(keySetup.exists, "A fresh fixture must not inherit a configured backup key.")
-            // The approved simulator uses an Arabic keyboard. Secure entry
-            // cannot insert characters that are absent from the active layout.
-            let passphrase = "تجربةنسخةمدارطويلة"
-            let export = app.buttons["backup-now"]
-            let password = app.secureTextFields["backup-password"]
-            scrollBackupForm(to: password, in: app, towardsTop: true)
-            password.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            let keyboardDone = app.buttons["backup-keyboard-done"]
-            XCTAssertTrue(keyboardDone.waitForExistence(timeout: 10), app.debugDescription)
-            password.typeText(passphrase)
-            attachScreenshot(app, named: "M0-backup-before-confirmation-\(size)")
-            XCTAssertEqual(keyboardDone.value as? String, "passphrase-count=\(passphrase.count);confirmation-count=0;matches=false;busy=false;can-export=false", "Validate first-field input before submitting or changing focus.")
-            // Exercise native Next while the keyboard changes the visible area,
-            // instead of tapping a row whose frame may be outside that area.
-            password.typeText("\n")
-            let confirmation = app.secureTextFields["backup-password-confirmation"]
-            let mismatch = passphrase + "ب"
-            confirmation.typeText(mismatch)
-            // The toolbar mirrors the predicate driving the virtualized export
-            // button's disabled state. Do not change focus just to query that row.
-            XCTAssertEqual(keyboardDone.value as? String, "passphrase-count=\(passphrase.count);confirmation-count=\(mismatch.count);matches=false;busy=false;can-export=false", "A mismatched confirmation must not permit export.")
-            // The insertion point is still at the end; remove only the extra mismatching
-            // character. Re-tapping a populated secure field can move the insertion point.
-            confirmation.typeText(XCUIKeyboardKey.delete.rawValue)
-            XCTAssertEqual(keyboardDone.value as? String, "passphrase-count=\(passphrase.count);confirmation-count=\(passphrase.count);matches=true;busy=false;can-export=true")
-            keyboardDone.tap()
-            scrollTo(export, in: app)
-            XCTAssertTrue(export.isEnabled, app.debugDescription); export.tap()
-            let share = app.buttons["backup-export"]
-            XCTAssertTrue(share.waitForExistence(timeout: 20), app.debugDescription)
-            scrollTo(share, in: app)
-            attachScreenshot(app, named: "M0-backup-native-export-\(size)")
 
-            app.terminate(); app.launch(); openBackupSettings(app)
-            // Bring the export card into view before checking that its setup notice is absent.
-            scrollBackupForm(to: app.buttons["backup-now"], in: app)
-            XCTAssertFalse(keySetup.exists, "The same fixture must retain its configured key after relaunch.")
-            app.terminate()
-            app.launchEnvironment["MADAR_UI_STORE_ID"] = UUID().uuidString
-            app.launch(); openBackupSettings(app)
-            scrollBackupForm(to: keySetup, in: app)
-            XCTAssertTrue(keySetup.exists, "A separate fixture must have its own backup key.")
-            app.terminate()
-        }
-    }
-
-    /// The host script supplies a real simctl URL after this test terminates the app.
     func testColdSettingsLinkOpenedByOS() throws {
         guard ProcessInfo.processInfo.environment["MADAR_TEST_EXTERNAL_LINK"] == "1" else {
             throw XCTSkip("Run scripts/deep-link-test.py for the external URL orchestration.")
@@ -896,59 +703,6 @@ import UIKit
         let frame = element.frame
         guard frame.width > 0 && frame.height > 0 && app.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return false }
         return element.isHittable
-    }
-    private func openBackupSettings(_ app: XCUIApplication) {
-        finishOnboarding(app)
-        app.buttons["tab-customize"].tap()
-        let link = app.buttons["settings-link-النسخ والاستعادة"]
-        scrollTo(link, in: app)
-        link.tap()
-        XCTAssertTrue(app.navigationBars["النسخ والاستعادة"].waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertTrue(app.buttons["backup-schedule"].waitForExistence(timeout: 10), app.debugDescription)
-    }
-    private func scrollBackupForm(to element: XCUIElement, in app: XCUIApplication, towardsTop: Bool = false) {
-        let navigation = app.navigationBars["النسخ والاستعادة"].frame
-        let roomBar = app.tabBars["fixed-tab-bar"]
-        let top = navigation.maxY
-        let bottom = roomBar.exists ? roomBar.frame.minY : app.frame.maxY
-        let midpoint = (top + bottom) / 2
-        for _ in 0..<8 {
-            let frame = element.exists ? element.frame : .null
-            // Secure fields can have an invalid XCTest activation point while visible.
-            // The callers tap the rendered field and assert that the keyboard opened.
-            if !frame.isEmpty, frame.minY >= top, frame.maxY <= bottom { return }
-            let maxDrag = (bottom - top) / 2
-            let distance = frame.isNull ? (towardsTop ? maxDrag : -maxDrag)
-                : min(maxDrag, max(-maxDrag, midpoint - frame.midY))
-            let start = app.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: app.frame.width / 2, dy: midpoint - distance / 2))
-            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: distance)),
-                        withVelocity: .slow, thenHoldForDuration: 0)
-        }
-        XCTFail("Could not bring \(element) into the backup viewport. \(app.debugDescription)")
-    }
-    private func openPlainExportSettings(_ app: XCUIApplication) {
-        finishOnboarding(app)
-        app.buttons["tab-customize"].tap()
-        let link = app.buttons["settings-link-النسخ والاستعادة"]
-        scrollTo(link, in: app)
-        link.tap()
-        XCTAssertTrue(app.navigationBars["النسخ والاستعادة"].waitForExistence(timeout: 10), app.debugDescription)
-        // Form is a CollectionView in the captured AX3 hierarchy. Its offscreen cells
-        // are virtualized, so scroll before requiring the export button to exist.
-        let form = app.scrollViews.firstMatch // The backup screen is a Madar paper scroll view, not a grouped Form.
-        XCTAssertTrue(form.waitForExistence(timeout: 10), app.debugDescription)
-        let export = app.buttons["plain-export-now"]
-        // B2-18: the unencrypted export sits folded under «متقدم».
-        let advanced = app.descendants(matching: .any)["backup-advanced"].firstMatch
-        for _ in 0..<12 where !(advanced.exists && advanced.isHittable) { form.swipeUp() }
-        if !export.exists { advanced.tap() }
-        for _ in 0..<12 {
-            if export.exists && export.isHittable { return }
-            form.swipeUp()
-        }
-        XCTAssertTrue(export.exists, app.debugDescription)
-        XCTAssertTrue(export.isHittable, app.debugDescription)
     }
     private func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
         for _ in 0..<12 {

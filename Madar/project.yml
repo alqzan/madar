@@ -98,6 +98,12 @@ targets:
         NSSpeechRecognitionUsageDescription: حوّل التسجيل الذي تختاره إلى نص. لا يُرسل الصوت إلى Apple دون موافقتك داخل مدار.
         NSSupportsLiveActivities: true
         BGTaskSchedulerPermittedIdentifiers: [com.alqzan.madar2.backup]
+        # Owner, 29 Nov 2026: weekly backups land in the app's iCloud Drive folder («مدار» in Files), no folder to choose.
+        NSUbiquitousContainers:
+          iCloud.com.alqzan.madar2:
+            NSUbiquitousContainerIsDocumentScopePublic: true
+            NSUbiquitousContainerName: مدار
+            NSUbiquitousContainerSupportedFolderLevels: Any
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: com.alqzan.madar2.backupset
             UTTypeDescription: نسخة مدار التلقائية

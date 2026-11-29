@@ -84,16 +84,6 @@ import MadarData
         let file = try await importedBackupFile()
         return try await fixture.backup.previewRestore(file: file, passphrase: "test-only-passphrase", progress: { _ in })
     }
-    private func modelWithRestorePreview(_ fixture: Fixture) async throws -> BackupSettingsModel {
-        let model = BackupSettingsModel(service: fixture.backup)
-        model.selectedFile = try await importedBackupFile()
-        model.restorePassphrase = "test-only-passphrase"
-        model.inspect()
-        try await waitUntil { !model.busy }
-        XCTAssertNotNil(model.preview)
-        return model
-    }
-
     func testPlainExportCarriesPrivateNotesAndTombstonesWithoutAnyPrompt() async throws {
         for privateRow in [false, true] {
             let fixture = try fixture(privateRow: privateRow, tombstone: privateRow)
@@ -136,86 +126,5 @@ import MadarData
         XCTAssertNotEqual(fixture.store.binding.generationID, generation)
         XCTAssertEqual(try fixture.backup.coordinator.catalog().filter { $0.kind == .automatic }.count, 1)
         XCTAssertFalse(fixture.session.maintenanceInProgress)
-    }
-
-    func test_M0P1b_02_settingsConfiguredStatusDoesNotLoadOrSaveCredential() async throws {
-        let fixture = try fixture()
-        let model = BackupSettingsModel(service: fixture.backup)
-        await model.refresh()
-        XCTAssertEqual(model.status?.keyConfigured, false)
-        let credential = try await Task.detached { try BackupCredential.derive(passphrase: "test-only-passphrase") }.value
-        try fixture.keys.seed(credential)
-        await model.refresh()
-        XCTAssertEqual(model.status?.keyConfigured, true)
-        XCTAssertEqual(fixture.keys.reads, 0); XCTAssertEqual(fixture.keys.writes, 0)
-        // Unattended automatic backup still loads the configured credential.
-        try await fixture.backup.runScheduledBackup()
-        XCTAssertEqual(fixture.keys.reads, 1); XCTAssertEqual(fixture.keys.writes, 1)
-        XCTAssertEqual(try fixture.backup.coordinator.catalog().filter { $0.kind == .automatic }.count, 1)
-        model.close()
-    }
-
-    func testClosingTheScreenDeletesThePlainExport() async throws {
-        let fixture = try fixture()
-        let model = BackupSettingsModel(service: fixture.backup)
-        model.exportPlain(); try await waitUntil { model.plainExportedURL != nil && !model.busy }
-        let file = try XCTUnwrap(model.plainExportedURL)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
-        model.close()
-        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
-    }
-
-    func testCancellingRestoreClearsPreviewAndAllowsReinspection() async throws {
-        let fixture = try fixture()
-        let generation = fixture.store.binding.generationID
-        let model = try await modelWithRestorePreview(fixture)
-        let previous = try XCTUnwrap(model.preview).id
-        model.restore()
-        model.cancel()
-        XCTAssertNil(model.preview)
-        try await waitUntil { !model.busy }
-        XCTAssertNil(model.errorMessage)
-        XCTAssertNotNil(model.resultMessage)
-        XCTAssertEqual(fixture.store.binding.generationID, generation)
-        XCTAssertTrue(model.canInspect)
-        model.inspect()
-        try await waitUntil { !model.busy }
-        XCTAssertNotEqual(try XCTUnwrap(model.preview).id, previous)
-        model.close()
-    }
-
-    func testStaleRestorePreviewClearsAndAsksForReinspection() async throws {
-        let fixture = try fixture()
-        let generation = fixture.store.binding.generationID
-        let model = try await modelWithRestorePreview(fixture)
-        try await fixture.session.applySettingsAndWait(["core.firstCalendar": .string("hijri")])
-
-        model.restore()
-        try await waitUntil { !model.busy }
-        XCTAssertNil(model.preview)
-        XCTAssertTrue(model.errorMessage?.contains("افحص النسخة مرة أخرى") == true)
-        XCTAssertEqual(fixture.store.binding.generationID, generation)
-        XCTAssertTrue(model.canInspect)
-        model.inspect()
-        try await waitUntil { !model.busy }
-        XCTAssertNotNil(model.preview)
-        model.close()
-    }
-
-    func testCancellingActiveExportShowsCancellationInsteadOfError() async throws {
-        let gate = PlainExportGate()
-        gate.pauseOnReturn = true
-        let fixture = try fixture(plainExportGate: gate)
-        let model = BackupSettingsModel(service: fixture.backup)
-        model.exportPlain()
-        try await waitUntil { gate.continuation != nil }
-        let file = try XCTUnwrap(gate.fileURL)
-        model.cancel()
-        gate.resume()
-        try await waitUntil { !model.busy }
-        XCTAssertNil(model.errorMessage)
-        XCTAssertEqual(model.resultMessage, "أُلغي الإجراء. النسخ السابقة محفوظة.")
-        XCTAssertNil(model.plainExportedURL)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
     }
 }

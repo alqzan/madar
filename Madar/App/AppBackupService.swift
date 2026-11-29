@@ -22,7 +22,7 @@ import WidgetKit
     private struct FolderUndo { let configuration: BackupFolderConfiguration? }
     private var folderUndo: FolderUndo?
     private let presentShare: @MainActor (URL) throws -> Void
-    init(session: AppSession, store: ManagedDataStore, backupDirectory: URL, keyStore: any BackupKeyStore = KeychainBackupKeyStore(service: "com.alqzan.madar2.backup"),
+    init(session: AppSession, store: ManagedDataStore, backupDirectory: URL, keyStore: any BackupKeyStore = SyncedBackupKeyStore(service: "com.alqzan.madar2.backup.v2"),
          scheduledProgress: @escaping @Sendable (BackupProgress) -> Void = { _ in },
          sharePresentation: (@MainActor (URL) throws -> Void)? = nil,
          didCreatePlainExport: @escaping @MainActor (URL) async -> Void = { _ in },
@@ -150,7 +150,7 @@ import WidgetKit
     func previewRestore(file: URL, passphrase: String?, progress: @escaping @MainActor @Sendable (BackupUIProgress) -> Void) async throws -> BackupRestorePreview {
         clearPreviews()
         cancellation = BackupCancellation()
-        let cache = FileManager.default.temporaryDirectory.appending(path: "MadarImport-\(UUID().uuidString).madarbackup")
+        let cache = FileManager.default.temporaryDirectory.appending(path: "MadarImport-\(UUID().uuidString).\(file.pathExtension == "madarbackupset" ? "madarbackupset" : "madarbackup")")
         do {
             try await Task.detached(priority: .utility) { try FileManager.default.copyItem(at: file, to: cache) }.value
             let preview = try await coordinator.preview(file: cache, passphrase: passphrase, progress: reporter(progress), cancellation: cancellation)
@@ -192,6 +192,97 @@ import WidgetKit
         try? FileManager.default.removeItem(at: preview.fileURL)
         return BackupRestoreResult(restoredCount: result.restoredCount, skippedCount: result.skippedCount, warnings: result.warnings)
     }
+    // MARK: Simple backups (owner, 29 Nov 2026: «بسّطها لزرين»، «iCloud Drive تلقائيًا»، «لا يهمني القديم»)
+
+    nonisolated static let iCloudContainer = "iCloud.com.alqzan.madar2"
+    private(set) var iCloudFolder: URL?
+    nonisolated private static func iCloudBackupsFolder() -> URL? {
+        guard let root = FileManager.default.url(forUbiquityContainerIdentifier: iCloudContainer) else { return nil }
+        let folder = root.appending(path: "Documents/Backups", directoryHint: .isDirectory)
+        do { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) } catch { return nil }
+        return folder
+    }
+    /// No password and no folder to choose: a random key kept in iCloud Keychain, and copies in the app's own iCloud Drive folder.
+    /// Without iCloud (signed out, or a test build) backups stay on this phone and the page says so.
+    func prepareAutomaticBackups() async {
+        _ = try? coordinator.ensureKey()
+        let folder = await Task.detached(priority: .utility) { Self.iCloudBackupsFolder() }.value
+        iCloudFolder = folder
+        guard let folder else { return }
+        var stale = false
+        let current = try? folderConfiguration()
+        let resolved = current.flatMap { try? URL(resolvingBookmarkData: $0.bookmark, options: .withoutUI, bookmarkDataIsStale: &stale) }
+        guard resolved?.resolvingSymlinksInPath().path != folder.resolvingSymlinksInPath().path,
+              let configuration = try? BackupFolderDelivery.select(folder) else { return }
+        try? saveFolderConfiguration(configuration)
+    }
+    /// «انسخ الآن»: the same rotating backup the week makes on its own (the newest four are kept here and in iCloud Drive).
+    func backupNow(progress: @escaping @MainActor @Sendable (BackupUIProgress) -> Void) async throws {
+        await prepareAutomaticBackups()
+        guard exportID == nil else { throw BackupOperationError.busy }
+        let id = UUID(), token = BackupCancellation()
+        exportID = id; exportCancellation = token
+        defer { if exportID == id { exportID = nil; exportCancellation = nil } }
+        let guarded: @MainActor @Sendable (BackupUIProgress) -> Void = { [weak self] update in
+            guard let self, exportID == id else { return }
+            progress(update)
+        }
+        _ = try await coordinator.export(kind: .automatic, progress: reporter(guarded), cancellation: token)
+        try token.check()
+        try? await retryFolderDelivery()
+        await refreshBackgroundSchedule()
+    }
+    /// Every backup that can be restored: this phone's, and those in iCloud Drive from any of the owner's iPhones (not yet downloaded too).
+    func restorableBackups() async throws -> [BackupUIFile] {
+        await prepareAutomaticBackups()
+        var files = try coordinator.catalog().map { BackupUIFile(id: $0.fileURL.lastPathComponent, url: $0.fileURL, createdAt: $0.createdAt, exactTime: true, inICloud: false) }
+        if let folder = iCloudFolder {
+            let cloud = await Task.detached(priority: .utility) { Self.cloudFiles(in: folder) }.value
+            for file in cloud where !files.contains(where: { $0.id == file.id }) { files.append(file) }
+        }
+        return files.sorted { $0.createdAt > $1.createdAt }
+    }
+    nonisolated private static func cloudFiles(in folder: URL) -> [BackupUIFile] {
+        let manager = FileManager.default
+        guard let owners = try? manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return [] }
+        var found: [BackupUIFile] = []
+        for owner in owners where owner.lastPathComponent.hasPrefix("Madar-") {
+            guard let items = try? manager.contentsOfDirectory(at: owner, includingPropertiesForKeys: [.contentModificationDateKey]) else { continue }
+            for item in items {
+                var name = item.lastPathComponent
+                // A file iCloud has not downloaded to this phone yet appears as «.name.icloud».
+                if name.hasPrefix("."), name.hasSuffix(".icloud") { name = String(name.dropFirst().dropLast(".icloud".count)) }
+                guard name.hasPrefix("Madar-"), name.hasSuffix(".madarbackup") || name.hasSuffix(".madarbackupset") else { continue }
+                let modified = (try? item.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+                let formatter = ISO8601DateFormatter(); formatter.formatOptions = [.withFullDate]
+                let named = formatter.date(from: String(name.dropFirst("Madar-".count).prefix(10)))
+                guard let date = modified ?? named else { continue }
+                found.append(BackupUIFile(id: name, url: owner.appendingPathComponent(name), createdAt: date, exactTime: modified != nil, inICloud: true))
+            }
+        }
+        return found
+    }
+    /// «استعد نسخة»: download it if it is still in iCloud only, then add what it holds; nothing on this phone is deleted (merge).
+    func restore(file: BackupUIFile, progress: @escaping @MainActor @Sendable (BackupUIProgress) -> Void) async throws -> BackupRestoreResult {
+        _ = try? coordinator.ensureKey()
+        if file.inICloud {
+            progress(.init(message: "يُنزّل النسخة من iCloud…"))
+            try await Self.download(file.url)
+        }
+        let preview = try await previewRestore(file: file.url, passphrase: nil, progress: progress)
+        return try await restore(previewID: preview.id, mode: .merge, progress: progress)
+    }
+    nonisolated private static func download(_ url: URL) async throws {
+        try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+        for _ in 0..<600 {
+            try Task.checkCancellation()
+            let status = try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]).ubiquitousItemDownloadingStatus
+            if status == .current || (status == nil && FileManager.default.fileExists(atPath: url.path)) { return }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        throw DataError.invalidValue("لم يكتمل تنزيل النسخة من iCloud؛ تأكد من الاتصال وحاول مرة أخرى.")
+    }
+
     func cancel() async {
         folderTask?.cancel()
         exportCancellation?.cancel(); cancellation.cancel(); restoreID = nil; clearPreviews()
@@ -214,6 +305,7 @@ import WidgetKit
     func runScheduledBackup(cancellation token: BackupCancellation = BackupCancellation()) async throws {
         guard let session else { return }
         try token.check()
+        await prepareAutomaticBackups()
         guard try coordinator.hasConfiguredKey() else { await refreshBackgroundSchedule(); return }
         let schedule = BackupSchedule(rawValue: session.string("core.backup")) ?? .off
         do {

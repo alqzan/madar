@@ -106,7 +106,7 @@ struct MadarLaunchPlaceholder: View {
 #if DEBUG
             await opened.resumeNotificationBudgetRecoveryUITestIfRequested()
 #endif
-            let backup = AppBackupService(session: opened, store: managed, backupDirectory: group.appending(path: "Backups", directoryHint: .isDirectory), keyStore: KeychainBackupKeyStore(service: backupKeyService))
+            let backup = AppBackupService(session: opened, store: managed, backupDirectory: group.appending(path: "Backups", directoryHint: .isDirectory), keyStore: SyncedBackupKeyStore(service: backupKeyService + ".v2"))
             backup.backgroundTasks = backgroundBackups
             opened.backupService = backup
             opened.syncService = AppSyncService(session: opened, store: managed, backup: backup)

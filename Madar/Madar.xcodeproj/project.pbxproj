@@ -73,6 +73,7 @@
 		1568A1568FDC897B19DC9694 /* MadarData in Frameworks */ = {isa = PBXBuildFile; productRef = 9596E50BAF7470B464E4BDF0 /* MadarData */; };
 		1587492980BBAFA2E1854D04 /* MihbaraQuoteFlowRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = 103AF2A7E044A34C910A3A86 /* MihbaraQuoteFlowRows.swift */; };
 		1605D362D63024955CE18774 /* MadarAIMoneySnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C91FC7B3A193DE8DAE5BE3E5 /* MadarAIMoneySnapshotTests.swift */; };
+		161355287E13638E841D71AC /* SimpleBackupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 223EA94CBEFA37D055A7B16A /* SimpleBackupTests.swift */; };
 		166C37A0F90A0C94846B1FDE /* AppSpotlightIndexing.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB49BB50D4B33AA654F898AE /* AppSpotlightIndexing.swift */; };
 		1696EFC63E82D4D32AD91261 /* CommandIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E84CCAE8F551CE20CBE2B23 /* CommandIntegrationTests.swift */; };
 		16A1717B36C0799E38DF6D4B /* MoneyEnvelopesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B824AE40F77475D638431FF6 /* MoneyEnvelopesView.swift */; };
@@ -930,6 +931,7 @@
 		21EC9D062BEF92CC0282CAFE /* MadarAIMoneyNumberGuardTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MadarAIMoneyNumberGuardTests.swift; sourceTree = "<group>"; };
 		22009EDA3EF09A49926268E5 /* MoneyTripSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyTripSheets.swift; sourceTree = "<group>"; };
 		2234F4C1215CD275CE96CFAD /* DiaryCustomizeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiaryCustomizeView.swift; sourceTree = "<group>"; };
+		223EA94CBEFA37D055A7B16A /* SimpleBackupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimpleBackupTests.swift; sourceTree = "<group>"; };
 		22667A11D78A7887B0C70B39 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		2293299667730AD8A0496EBC /* MadarCommands */ = {isa = PBXFileReference; lastKnownFileType = folder; name = MadarCommands; path = Packages/MadarCommands; sourceTree = SOURCE_ROOT; };
 		22DA2A4B369CB0EA9B77C259 /* MihbaraFinishPrompt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MihbaraFinishPrompt.swift; sourceTree = "<group>"; };
@@ -2035,6 +2037,7 @@
 				566844F2238653E3802E5D22 /* RoomGlyphTests.swift */,
 				9CE395D307D64336BF294A06 /* RoomNotificationsIntegrationTests.swift */,
 				0F345B5258C1438D3032EFB3 /* RoomWidgetSnapshotTests.swift */,
+				223EA94CBEFA37D055A7B16A /* SimpleBackupTests.swift */,
 				9D57817C27C5E5ECAFCC00A2 /* WidgetMakerSnapshotTests.swift */,
 			);
 			path = Integration;
@@ -2520,6 +2523,7 @@
 				844E078C6513B6447D91C071 /* RoomGlyphTests.swift in Sources */,
 				AC06A61EC033C36DD8EF19D5 /* RoomNotificationsIntegrationTests.swift in Sources */,
 				864809E96C596835E35BC9E6 /* RoomWidgetSnapshotTests.swift in Sources */,
+				161355287E13638E841D71AC /* SimpleBackupTests.swift in Sources */,
 				44A973DC1384F85CE6854836 /* WidgetMakerSnapshotTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

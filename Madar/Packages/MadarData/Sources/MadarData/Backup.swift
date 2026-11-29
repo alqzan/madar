@@ -13,6 +13,14 @@ struct BackupHeader: Codable {
     let magic: String; let formatVersion: Int; let appVersion: String; let storeSchemaVersion: Int; let createdAt: Date
     struct KDF: Codable { let alg: String; let iterations: Int; let salt: Data }
     let kdf: KDF; let cipher: String; let chunkSize: Int; let chunkCount: Int; let noncePrefix: Data
+    /// 29 Nov 2026 (focused review): a random 32-byte salt per file. The file is sealed under HKDF-SHA256(key, fileSalt), so a nonce
+    /// counter that went back (a phone restored from its own device backup, the synced key kept) never repeats a nonce under the same key.
+    /// Absent in older files, which are sealed under the key itself.
+    var fileSalt: Data? = nil
+    static func fileKey(_ key: SymmetricKey, salt: Data?) -> SymmetricKey {
+        guard let salt else { return key }
+        return HKDF<SHA256>.deriveKey(inputKeyMaterial: key, salt: salt, info: Data("MADARBK file key v1".utf8), outputByteCount: 32)
+    }
 }
 public struct ValidatedBackup: Sendable { public let manifest: BackupManifest; public let records: [DataRecord] }
 /// Authenticated Apple Archive, staged and validated before a destination context is changed.
@@ -28,9 +36,9 @@ public enum BackupCodec {
     static func seal(archive: Data, credential: BackupCredential, noncePrefix: Data, appVersion: String = "0.1", now: Date = Date(), formatVersion: Int = 1, cancellation: BackupCancellation = BackupCancellation(), progress: @Sendable (BackupProgress) -> Void = { _ in }) throws -> Data {
         guard archive.count <= maximumBytes, credential.salt.count == 16, credential.keyData.count == 32, noncePrefix.count == 4 else { throw DataError.invalidBackup }
         let count = max(1,(archive.count+chunkSize-1)/chunkSize)
-        let header = BackupHeader(magic:"MADARBK",formatVersion:formatVersion,appVersion:appVersion,storeSchemaVersion:MadarSchema.version,createdAt:now,kdf:.init(alg:"PBKDF2-HMAC-SHA256",iterations:600000,salt:credential.salt),cipher:"AES-256-GCM",chunkSize:chunkSize,chunkCount:count,noncePrefix:noncePrefix)
+        let header = BackupHeader(magic:"MADARBK",formatVersion:formatVersion,appVersion:appVersion,storeSchemaVersion:MadarSchema.version,createdAt:now,kdf:.init(alg:"PBKDF2-HMAC-SHA256",iterations:600000,salt:credential.salt),cipher:"AES-256-GCM",chunkSize:chunkSize,chunkCount:count,noncePrefix:noncePrefix,fileSalt:random(count:32))
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]; let headerBytes = try encoder.encode(header)
-        let key = SymmetricKey(data:credential.keyData)
+        let key = BackupHeader.fileKey(SymmetricKey(data:credential.keyData), salt: header.fileSalt)
         var output = integer(UInt64(headerBytes.count),bytes:4); output.append(headerBytes)
         for index in 0..<count {
             try cancellation.check()
@@ -97,12 +105,13 @@ public enum BackupCodec {
         func size() throws -> Int { Int(try take(4).reduce(UInt64(0)) { ($0<<8)|UInt64($1) }) }
         let headerLength = try size(); guard (1...65536).contains(headerLength) else { throw DataError.invalidBackup }
         let headerBytes = try take(headerLength); let header = try JSONDecoder().decode(BackupHeader.self,from:headerBytes)
-        guard header.magic == "MADARBK", header.formatVersion == formatVersion, header.cipher == "AES-256-GCM", header.kdf.alg == "PBKDF2-HMAC-SHA256", header.kdf.iterations == 600000, header.kdf.salt.count == 16, header.noncePrefix.count == 4, header.chunkSize == chunkSize, (1...512).contains(header.chunkCount) else { throw DataError.unsupportedBackup }
+        guard header.magic == "MADARBK", header.formatVersion == formatVersion, header.cipher == "AES-256-GCM", header.kdf.alg == "PBKDF2-HMAC-SHA256", header.kdf.iterations == 600000, header.kdf.salt.count == 16, header.noncePrefix.count == 4, header.fileSalt == nil || header.fileSalt?.count == 32, header.chunkSize == chunkSize, (1...512).contains(header.chunkCount) else { throw DataError.unsupportedBackup }
         guard header.storeSchemaVersion <= MadarSchema.version else { throw DataError.newerStore }
         let key: SymmetricKey
         if let passphrase { key = try derive(passphrase:passphrase,salt:header.kdf.salt,iterations:header.kdf.iterations) }
         else if let credential, credential.salt == header.kdf.salt, credential.keyData.count == 32 { key = SymmetricKey(data:credential.keyData) }
         else { throw BackupOperationError.backupNotConfigured }
+        let sealingKey = BackupHeader.fileKey(key, salt: header.fileSalt)
         var archive = Data()
         for index in 0..<header.chunkCount {
             try cancellation.check()
@@ -110,7 +119,7 @@ public enum BackupCodec {
             let payload = try take(length); let nonce = try AES.GCM.Nonce(data:header.noncePrefix+integer(UInt64(index),bytes:8))
             let box = try AES.GCM.SealedBox(nonce:nonce,ciphertext:payload.dropLast(16),tag:payload.suffix(16))
             let aad = headerBytes+integer(UInt64(index),bytes:8)+Data([index == header.chunkCount-1 ? 1 : 0])
-            do { archive.append(try AES.GCM.open(box,using:key,authenticating:aad)) } catch { throw DataError.authenticationFailed }
+            do { archive.append(try AES.GCM.open(box,using:sealingKey,authenticating:aad)) } catch { throw DataError.authenticationFailed }
             progress(.init(phase:.decrypting,completedUnits:Int64(index+1),totalUnits:Int64(header.chunkCount)))
         }
         guard offset == backup.count else { throw DataError.invalidBackup }
