@@ -460,4 +460,3 @@ M7 still needs owner-device/system acceptance, measured real-device Release perf
 - البداية بعد التجدد: ٠٪ من الخمس ساعات و٤١٪ من الأسبوع. قبل الأرشفة: ٢٨٪ و٤٤٪. البناء ٨٠ رُفع ١٩:٤٣ ولم تُنتظر المعالجة. بند ٤١: البناء ٨١ رُفع ٢٩ نوفمبر ١٠:٠١ (المصدر `3bdee398`) ولم تُنتظر المعالجة؛ بعد الرفع ١٥٪ من الخمس ساعات و٤٩٪ من الأسبوع.
 - **امتلأ القرص أثناء أرشفة ٨١:** بإذن المالك حذفت ملفاتي المؤقتة فقط (`Madar/DerivedDataHead`، `Madar/Artifacts/claude-20261128`، وأرشيفي ٧٩ و٨٠ المرفوعين)؛ صار المتاح ٨٫٨ غ.ب. لذلك حُذفت حزم نتائج اختبارات هذا الطلب؛ الأعداد في رسالة الـcommit `3bdee398`.
 - **اختباران تعثرا تحت حمل مرسى ونجحا وحدهما:** `MoneyTravelUITests/testTripRateFundingAndRepriceStayOpenWhileSaving` (١/١) و`MihbaraHomeUITests/testMihbaraPaperIndexRootRouteWaitsForUnsavedChapterUntilDiscard` (مهلة ٥ دقائق، ثم ١/١ في ٣٥ ث). الفشل القديم المعروف `MoneyExpenseUITests/testTripCurrencyDuplicateHintMatchesStoredCurrency` باقٍ.
-
