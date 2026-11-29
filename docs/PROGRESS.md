@@ -48,6 +48,8 @@
 
 ## Verified baseline and delivery
 
+- Build 0.1.0 (83) was archived, signed and uploaded to internal TestFlight on 29 November at 20:03 Riyadh. Source `cf49eb04`. Build 83, minimum OS 27.0. Item 44 (quote search in the library, polish, launch-backup reads). See `Madar/Artifacts/OWNER-TestFlight-83/`.
+- Build 0.1.0 (82) was uploaded on 29 November (backups in two buttons, diary front, money opens directly). See `Madar/Artifacts/OWNER-TestFlight-82/`.
 - Build 0.1.0 (81) was archived, signed and uploaded to internal TestFlight on 29 November at 10:01 Riyadh. Source `3bdee398`. Build 81, minimum OS 27.0. Item 41 (faster page turns, night line, khatma card, paper sound, bank intent while locked, travel button). See `Madar/Artifacts/OWNER-TestFlight-81/`.
 - Build 0.1.0 (80) was archived, signed and uploaded to internal TestFlight on 28 November at 19:43 Riyadh. Source `cecc5760`. Build 80, minimum OS 27.0. Second session batch (motion in twelve screens, UX review fixes, steadier UI tests). See `Madar/Artifacts/OWNER-TestFlight-80/`.
 - Build 0.1.0 (79) was archived, signed and uploaded to internal TestFlight on 28 November at 16:14 Riyadh. Source `7282a443`. The app, widget and Watch app carry build 79 and minimum OS 27.0. Opus review batch (page turns, haptics from AppSession, habit reads off main, motion). See `Madar/Artifacts/OWNER-TestFlight-79/`.
@@ -322,6 +324,45 @@ M7 still needs owner-device/system acceptance, measured real-device Release perf
 
 # Handovers
 
+## Handover — بحث الاقتباسات، التلميع، قراءات وقت النسخ — 2026-11-29 — Claude
+
+### Works now
+
+- «في اقتباساتك» في بحث المحبرة: المقاطع المظللة والحواشي في كل الكتب، تتجاهل التشكيل، الأحدث أولًا، والمطابق ملوّن؛ تراث والخاص والمحذوف خارجها؛ اللمس يفتح المقطع (`MihbaraQuoteSearch.swift`).
+- «ورد اليوم بلمسة» و«أثر التأجيل بالأيام» كانا موجودين، تأكدت منهما ولم يُعادا.
+- نافذة الرسائل: تظهر عند الفتح وعند الرجوع الحقيقي من الخلفية فقط، ولا تعلق «ظاهرة» إذا حجبتها ورقة أخرى.
+- النسخ: «إلغاء» أثناء الاستعادة، وتتوقف إذا أُغلقت الصفحة، والتأكيد بالتقويمين، و«انسخ الآن» يقول صراحة إن تعذّر النسخ إلى iCloud.
+- المذكرات: أسهم الشهر صحيحة، وسطر «يشبه يومًا» بارتفاع ٤٤ وبترتيب تقويم المذكرات، ويزول إذا حُذفت كلماته.
+- النسخة الأسبوعية عند الفتح كانت تُظهر خطأ قراءة في المذكرات والقرآن («انتظر انتهاء العملية الحالية» و«تعذّرت قراءة صفحة القرآن»). الآن تنتظر الغرفة ثم تقرأ من جديد، وبطاقتا القرآن والمذكرات في البهو تبقيان على آخر قيمة.
+
+### Verified
+
+- MadarTests ٣٩/٣٩ (النسخ ١٦، الاقتباسات ٢، بيت المحبرة ٢١). MadarCore ٢٧٦/٢٧٦.
+- UI على البناء الأخير: البهو ٢٠/٢٠، القرآن ٧/٧، المذكرات ٦/٦.
+- UI على بناء سابق في نفس الطلب: المحبرة ٦٤/٦٤، المال ١٣/١٣، صفحة النسخ ١/١.
+- أُضيف صف checklist رقم ٣٣.
+
+### Differences left
+
+- التصدير يحبس قراءات الغرف طوال مدته، والغرف الآن تتعافى وحدها. تحرير الكتابة مبكرًا تغيير في محرك النسخ يحتاج مراجعة مركزة، ولم يُعمل.
+
+### Not verified
+
+- لم أجرّبه على جهاز المالك، ولم يُرفع نسخ حقيقي إلى iCloud.
+- لم أنتظر معالجة Apple للبناء ٨٣.
+
+### Next
+
+- ينتظر ملاحظات المالك على البناء ٨٣.
+
+### Model/effort
+
+- Claude Opus 5.5 (الجهد غير متاح)؛ مساعد للقراءة فقط في البحث عن الأخطاء.
+
+### Usage
+
+- قبل الأرشفة: ٤٧٪ من الخمس ساعات و٦٩٪ من الأسبوع.
+
 ## Handover — صحيفة مالك، واجهة المذكرات، النقل، النسخ بزرين — 2026-11-29 — Claude
 
 ### Works now
@@ -420,44 +461,3 @@ M7 still needs owner-device/system acceptance, measured real-device Release perf
 - **امتلأ القرص أثناء أرشفة ٨١:** بإذن المالك حذفت ملفاتي المؤقتة فقط (`Madar/DerivedDataHead`، `Madar/Artifacts/claude-20261128`، وأرشيفي ٧٩ و٨٠ المرفوعين)؛ صار المتاح ٨٫٨ غ.ب. لذلك حُذفت حزم نتائج اختبارات هذا الطلب؛ الأعداد في رسالة الـcommit `3bdee398`.
 - **اختباران تعثرا تحت حمل مرسى ونجحا وحدهما:** `MoneyTravelUITests/testTripRateFundingAndRepriceStayOpenWhileSaving` (١/١) و`MihbaraHomeUITests/testMihbaraPaperIndexRootRouteWaitsForUnsavedChapterUntilDiscard` (مهلة ٥ دقائق، ثم ١/١ في ٣٥ ث). الفشل القديم المعروف `MoneyExpenseUITests/testTripCurrencyDuplicateHintMatchesStoredCurrency` باقٍ.
 
-## Handover — التحديث لا يفتح، اللمسات، الخفة — 2026-11-28 — Claude
-
-### Works now
-
-- **التحديث يفتح مباشرة.** سجلا انهيار البناء ٧٧ من جوال المالك (٢٧ و٢٨ نوفمبر، `Madar/Artifacts/claude-20261128/crashes/`) يقولان 0x8BADF00D: بلاطة العادات في البهو تنتظر على الخيط الرئيسي قفل `QuranResources.catalog()`، والقفل ممسوك لتجزئة ١١٦ م.ب من ملفات القرآن في أول تشغيل لكل بناء جديد. الكتالوج يُفتح الآن بلا تجزئة، والتحقق مرة لكل بناء في مهمة خلفية بلا قفل تنتظره شاشة (`verifyOncePerBuild`). وفهرس الاقتباسات في المحبرة كان يجزّئ كل الملفات عند أول استعمال في كل تشغيل؛ صار يستعمل الكتالوج نفسه. بند checklist ٢٨.
-- كل حفظ يُحَسّ مرة من مكان واحد (`AppSession.feel` + `TabShell`): الحذف حازم، وما اكتمل (مصروف، دخل، دورة، جلسة قرآن) نجاح، وباقي الحفظ ناعم؛ إتمام العادة لحلقتها فقط.
-- العادات تقرأ الصحة كل دقيقة فقط وهي أمامك، وفورًا حين تعود إليها.
-- تكرار أقل: «٣ من ٨ أكواب» بلا «بقي ٥ أكواب» تحته، «لا عادات تنتظرك»، «لم تبدأ بعد»، «+ ٥ آيات» في ختام اليوم، «مذكرات» بدل «يوميات»، ومحرر فيه مسافات فقط يُغلق بلا سؤال.
-- إصلاحات من فحص الأخطاء: نسخة مدار القديم التي فيها مذكرات فقط لم تعد تُرفض («ليست نسخة من مدار القديم»)؛ تصدير المذكرات يعيد القراءة مرة بهدوء إذا حُفظ شيء أثناءه بدل رسالة فشل؛ قراءة الأرقام لا تنهار مع «⑩».
-- فكرة للمالك: تشغيل إجراء رسائل البنك والجوال مقفل (قسم Ideas).
-- **الدفعة الثانية (البناء ٧٩، بعد استشارة Opus):** تقليب صفحة الكتاب لا يُحَسّ ولا يمسح آخر تراجع (`book.setLocator`)؛ اللمسة تُعزف من `AppSession` نفسه بمولّدات UIKit؛ قراءة العادات لنشر اللقطات واقتراح الإشعارات في مهمة خلفية؛ صانع الودجات يقرأ مدخلاته مرة لكل نشر؛ لقطة القرآن مرة لكل قراءة عادات. لمسات: حلقات العادات تخطو بلمسة ناعمة وتكتمل بلون العادة (العادات الآلية من الصحة صامتة)، لوحة أرقام المصروف تنقر وتهتز عند رفض الرقم (بلا حركة مع تقليل الحركة)، شارة الدرجة في مدرب الحفظ تنزلق، وترتيب البهو يُحسّ عند الرفع والإفلات. لم يُنفّذ: ذاكرة مؤقتة للبهو (خطر قِدم البيانات).
-
-### Verified
-
-- `swift test QuranResourceVerificationTests` ٣/٣ (منها اختبار يمسك التحقق ويثبت أن الكتالوج يفتح).
-- تكامل ٥٤/٥٤ (`int1.xcresult`): CustomizationCopy، RoomWidgetSnapshot، RoomNotificationsIntegration، LegacyMoveFile، DiaryExportIntegration.
-- واجهات (`ui1.xcresult`): ٥٩ نُفّذت، تخطٍّ واحد مقصود، فشلان في العادات. `testBahwRootRoute…` نجح عند الإعادة (isHittable، بند ٢٦). `testAutomaticTheme…LobbyAndHabitSheets` يفشل على HEAD قبل تعديلاتي أيضًا (`ui5-head.xcresult`): لا تظهر «habit-story-details» بعد لمس صف «الماء» القريب من الأعلى. محاولة تمرير في مساعد الاختبار لم تُصلحه وأفشلت `testSinceLastTimeAndPastDay`، فأُرجعت. فشل سابق مسجّل، يحتاج تشخيصًا مستقلًا.
-- الدفعة الثانية: حزمة `HabitWirdTests|HabitPersistenceTests|QuranResourceVerificationTests` ٢٥/٢٥؛ تكامل ٧٣/٧٣ (`b2-int3.xcresult`: MihbaraHome منها اختبار تقليب الصفحة، CustomizationCopy، HabitSuggestion، RoomNotifications، RoomWidgetSnapshot، WidgetMakerSnapshot)؛ واجهات (`b2-ui2.xcresult`) ١١٤ نُفّذت: العادات ٢٩ بفشل `testAutomaticTheme…` السابق وحده، مدرب القرآن والبهو والمحبرة ناجحة؛ MoneyExpense فشل ٤ قبل الوصول للوحة الأرقام، أعيد منفردًا (`b2-money.xcresult`): ٩ نُفّذت بثلاثة فشول ثابتة (`testCalculatorAcceptsArabicDecimal…` لا يصل لحقل المبلغ الدقيق، و`testTripCurrencyDuplicateHint…` الاثنان لا يصلان لزر «مصروف الرحلة»)، وهي نفسها على HEAD قبل الدفعة (`money-head.xcresult`): فشل سابق في تمرير الاختبار داخل صفحة الرحلة، لا من لوحة الأرقام. بناء MadarMac نجح.
-- إعادة كل `HabitsUITests` بعد التعديلات (`ui6.xcresult`): ٢٩ نُفّذت؛ فشل `testAutomaticTheme…` السابق وفشل `testSinceLastTimeAndPastDay` بسبب محاولة التمرير التي أُرجعت (نجح في `ui1`).
-
-### Differences left
-
-- فشول واجهات سابقة تحتاج تشخيصًا مستقلًا: `testAutomaticTheme…HabitSheets` وثلاثة في MoneyExpenseUITests (تمرير صفحة الرحلة وحقل المبلغ الدقيق).
-- `TimelineView` ما زال يلف البهو كله (يتوقف خارج الواجهة، نبضه دقيقة)؛ منخفض الأثر.
-- باقي ملاحظات الصياغة (درجات الخطة في القرآن، تأكيد الزلّة والإنهاء، «ودجة») لم تُنفّذ: بعضها قرارات سابقة للمالك.
-
-### Not verified
-
-- البناء ٧٨ على جوال المالك: أول فتح بعد التحديث هو الاختبار الحقيقي. الإحساس باللمسات لا يظهر على المحاكي.
-
-### Next
-
-- بعد تحديث المالك إلى ٧٨: اقرأ سجلات `Madar-*.ips` الجديدة من جواله (بند ٢٨). تحقق من معالجة ٧٧ و٧٨.
-
-### Model/effort
-
-- Claude Opus 5.5 (الجهد غير متاح). مساعدون Sonnet: خريطة اللمسات، فحص الأخطاء، فحص الصياغة (قراءة فقط)، وتنفيذ محدود في ملفات المذكرات؛ راجعت كل فرق وأعدت الفحوص.
-
-### Usage
-
-- البداية: ٢٪ من الخمس ساعات و٢٩٪ من الأسبوع. قبل الأرشفة: ٣٠٪ و٣٢٪. البناء ٧٨ رُفع ١٣:٤٠، ولم تُنتظر معالجة Apple. قبل البناء ٧٩: ٩٢٪ و٤٠٪؛ رُفع ١٦:١٤ ولم تُنتظر المعالجة. الجلسة التالية بعد تجدد ١٦:٥٠ (بند ٤٠).
