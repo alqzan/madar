@@ -54,8 +54,8 @@ struct DiaryCustomizeView: View {
     }
     private static let groups: [(String, String, String, [String])] = [
         ("calendar", "التقويم", "calendar", ["notes.calendarFirst"]),
-        ("memory", "أي ذكرى تظهر", "clock", ["notes.match", "notes.noMemory", "notes.yearsBack", "notes.includeDayOne"]),
-        ("display", "ما تعرضه الذكرى", "photo", ["notes.memorySize", "notes.showPhoto", "notes.showPlace", "notes.showAutoSections", "notes.sinceMetrics", "notes.autoLines"]),
+        ("memory", "أي ذكرى تظهر", "clock", ["notes.match", "notes.yearsBack", "notes.includeDayOne"]),
+        ("display", "ما تعرضه الذكرى", "photo", ["notes.showPhoto", "notes.showPlace", "notes.showAutoSections", "notes.sinceMetrics", "notes.autoLines"]),
         ("ink", "الكتابة والهامش", "pencil", ["notes.secondInk", "notes.dictationFirst", "notes.serverDictationConsent"]),
         ("seasons", "الجمعة ورمضان", "moon.stars", ["notes.fridayStyle", "notes.ramadanStyle"]),
         ("outside", "خارج التطبيق", "rectangle.on.rectangle", ["notes.widgetContent"])
@@ -64,7 +64,7 @@ struct DiaryCustomizeView: View {
         self.app = app
         self.initialSettingKey = initialSettingKey
         let group = initialSettingKey.flatMap { key in Self.groups.first { $0.3.contains(key) }?.0 }
-        _expanded = State(initialValue: [group ?? "home"])
+        _expanded = State(initialValue: [group ?? "memory"])
     }
 
     private var keys: [String] { ["notes.layout"] + Self.groups.flatMap(\.3) }
@@ -84,7 +84,6 @@ struct DiaryCustomizeView: View {
                     Image(systemName: "magnifyingglass")
                     TextField("ابحث: الهجري، الهامش، الصورة…", text: $query).font(MadarTypography.body()).accessibilityIdentifier("diary-customize-search")
                 }.padding(16).background(theme.surface, in: .capsule).glassEffect(.regular.interactive(), in: .capsule)
-                if matches("الرئيسية ترتيب الواجهة النافذة الأصداء الهامش") { homeCard }
                 ForEach(Self.groups, id: \.0) { group in
                     let definitions = app.schema.settings.filter { group.3.contains($0.key) && matches(group.1 + " " + $0.title) }
                     if !definitions.isEmpty {
@@ -107,7 +106,7 @@ struct DiaryCustomizeView: View {
                         }
                     }
                 }
-                if !query.isEmpty && !matches("الرئيسية ترتيب الواجهة النافذة الأصداء الهامش") && !app.schema.settings.contains(where: { keys.contains($0.key) && matches($0.title) }) {
+                if !query.isEmpty && !app.schema.settings.contains(where: { keys.contains($0.key) && matches($0.title) }) {
                     Text("لا إعداد بهذا الاسم. جرّب كلمة أقصر.").font(MadarTypography.body()).padding(16)
                 }
                 if matches("النقل استيراد داي ون تصدير كتاب السنة") { transferCard }
@@ -155,14 +154,13 @@ struct DiaryCustomizeView: View {
             }
         }.padding(16).background(theme.surface, in: .rect(cornerRadius: 24)).overlay { RoundedRectangle(cornerRadius: 24).stroke(theme.line) }
     }
+    private static let frontParts = ["اكتب", "سطر سريع", "في مثل هذا اليوم", "سؤال اليوم", "الشهر"]
     private var preview: some View {
         HStack(alignment: .top, spacing: 14) {
             VStack(alignment: .leading, spacing: 10) {
                 Label("معاينة حيّة", systemImage: "circle.fill").font(DiaryType.label).foregroundStyle(theme.accent)
                 Text("المذكرات كما ستظهر").font(DiaryType.heading)
-                previewLine("الأجزاء", visiblePartsText).accessibilityElement(children: .combine).accessibilityIdentifier("diary-preview-parts")
                 previewLine("المطابقة", label("notes.match"))
-                previewLine("إذا لا ذكرى", label("notes.noMemory"))
                 Text(CustomizationCopy.changes(count: changed, formattedCount: app.digits(changed))).font(DiaryType.label).foregroundStyle(theme.color("ink3Text"))
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 6) { previewButtons }
@@ -171,12 +169,12 @@ struct DiaryCustomizeView: View {
             }.frame(maxWidth: .infinity, alignment: .leading)
             VStack(spacing: 5) {
                 Capsule().fill(theme.ink.opacity(0.3)).frame(width: 30, height: 4).padding(.vertical, 5)
-                ForEach(visibleOrder, id: \.self) { id in
+                // 29 Nov 2026: the front is fixed (write, quick line, the same day in earlier years, today's question, the month).
+                ForEach(Self.frontParts, id: \.self) { part in
                     RoundedRectangle(cornerRadius: 7)
-                        .fill(id == "memory" ? theme.accentFill : theme.line)
-                        // AU-04 (K-Mudhakkirat): the mini page names its parts, so the order reads at a glance.
-                        .overlay { Text(blockTitle(id)).font(.custom("thmanyahsans-Bold", size: 11, relativeTo: .caption2)).foregroundStyle(id == "memory" ? theme.onAccent : theme.ink).lineLimit(id == "memory" ? 2 : 1).multilineTextAlignment(.center).truncationMode(.tail).padding(.horizontal, 4) }
-                        .frame(height: id == "memory" ? (app.string("notes.memorySize") == "medium" ? 44 : 62) : 22)
+                        .fill(part == "في مثل هذا اليوم" ? theme.accentFill : part == "اكتب" ? theme.ink : theme.line)
+                        .overlay { Text(part).font(.custom("thmanyahsans-Bold", size: 11, relativeTo: .caption2)).foregroundStyle(part == "في مثل هذا اليوم" ? theme.onAccent : part == "اكتب" ? theme.background : theme.ink).lineLimit(2).multilineTextAlignment(.center).padding(.horizontal, 4) }
+                        .frame(height: part == "في مثل هذا اليوم" || part == "الشهر" ? 44 : 22)
                 }
                 Spacer(minLength: 0)
             }.padding(8).frame(width: 108, height: 220).overlay { RoundedRectangle(cornerRadius: 20).stroke(theme.color("ink3Text")) }.accessibilityHidden(true)
@@ -250,5 +248,5 @@ struct DiaryCustomizeView: View {
     }
     private func label(_ key: String) -> String { app.schema.settings.first { $0.key == key }?.options.first { $0.value == app.values[key] }?.label ?? "" }
     private func matches(_ text: String) -> Bool { query.isEmpty || normalized(text).contains(normalized(query)) }
-    private func summary(_ id: String) -> String { switch id { case "calendar": label("notes.calendarFirst") + " أولًا"; case "memory": label("notes.match") + " · " + label("notes.noMemory"); case "ink": label("notes.secondInk"); case "seasons": label("notes.fridayStyle") + "، " + label("notes.ramadanStyle"); case "outside": app.bool("notes.widgetContent") ? "الودجات تعرض النيّة والذكرى وآخر سطر" : "الودجات بلا نص من مذكراتك"; default: app.bool("notes.showPhoto") ? "الصورة والمكان وسطـور مدار" : "سطور الذكرى" } }
+    private func summary(_ id: String) -> String { switch id { case "calendar": label("notes.calendarFirst") + " أولًا"; case "memory": "المطابقة " + label("notes.match"); case "ink": label("notes.secondInk"); case "seasons": label("notes.fridayStyle") + "، " + label("notes.ramadanStyle"); case "outside": app.bool("notes.widgetContent") ? "الودجات تعرض النيّة والذكرى وآخر سطر" : "الودجات بلا نص من مذكراتك"; default: app.bool("notes.showPhoto") ? "الصورة والمكان وسطـور مدار" : "سطور الذكرى" } }
 }

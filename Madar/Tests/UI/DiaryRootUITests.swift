@@ -1,7 +1,7 @@
 import XCTest
 
-/// 14 Nov (T10): the room opens on today's page itself, with the year strip over it, and writing needs no send button.
-/// The legacy suites run with the home-first flag; this suite runs the shipping root (`MADAR_UI_DIARY_ROOT=1`).
+/// Today's page, the one «اكتب مذكرة اليوم» opens: writing needs no send button, drafts stay with their day.
+/// Since 29 Nov 2026 the room opens on its front (`DiaryFrontUITests`); this suite drives the page directly (`MADAR_UI_DIARY_ROOT=1`).
 @MainActor final class DiaryRootUITests: XCTestCase {
     private func launch(_ fixture: String, now: String = "2026-10-15T15:00:00+03:00") -> XCUIApplication {
         let app = XCUIApplication()
@@ -24,15 +24,6 @@ import XCTest
         control.tap()
     }
 
-    func testRoomOpensOnTodaysPageWithNothingPushed() throws {
-        continueAfterFailure = false
-        let app = launch("entryRoute")
-        XCTAssertTrue(app.buttons["diary-day-more"].waitForExistence(timeout: 25), app.debugDescription)
-        XCTAssertTrue(app.staticTexts["السطر الثاني في اليوم نفسه"].waitForExistence(timeout: 10), "Today's lines are on the first screen")
-        XCTAssertFalse(app.buttons["diary-today"].exists, "No home card to tap before the page")
-        XCTAssertFalse(app.staticTexts["diary-home-title"].exists)
-        capture(app, "T10-root-today-L")
-    }
     func testEmptyPageInvitationClearsTheWritingRule() throws {
         continueAfterFailure = false
         let app = launch("empty")
@@ -67,23 +58,6 @@ import XCTest
         app.open(URL(string: "madar://notes/write")!)
         XCTAssertTrue(app.textViews["diary-editor-text"].waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertFalse(app.buttons["diary-day-close"].exists, "Nothing was pushed: there is no page to close")
-    }
-    func testYearStripSitsOverTodayAndOpensThatDay() throws {
-        continueAfterFailure = false
-        let app = launch("home")
-        // 14 Nov: the memories strip under today's date holds one card per past year on this day.
-        let strip = app.buttons["diary-year-2025-10-15"]
-        XCTAssertTrue(strip.waitForExistence(timeout: 25), app.debugDescription)
-        XCTAssertTrue(app.buttons["diary-day-more"].exists, "The strip is over today's page, not instead of it")
-        capture(app, "T10-root-year-strip-L")
-        strip.tap()
-        XCTAssertTrue(app.staticTexts["١٥ أكتوبر ٢٠٢٥"].waitForExistence(timeout: 10), app.debugDescription)
-        let todayQuery = app.buttons.matching(identifier: "diary-day-today")
-        XCTAssertGreaterThan(todayQuery.count, 0, app.debugDescription)
-        let today = todayQuery.element(boundBy: todayQuery.count - 1)
-        XCTAssertTrue(today.waitForExistence(timeout: 10), app.debugDescription)
-        today.tap()
-        XCTAssertTrue(app.staticTexts["١٥ أكتوبر ٢٠٢٦"].waitForExistence(timeout: 10), app.debugDescription)
     }
     func testDaysEntryOpensCalendarAndPastDayReturnsToToday() throws {
         continueAfterFailure = false

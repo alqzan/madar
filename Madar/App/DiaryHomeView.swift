@@ -54,12 +54,15 @@ struct DiaryHomeView: View {
     private var roomWidthReady: Bool { !isPadWide(sizeClass) || roomWidth > 0 }
     private var rootToday: Bool { rootEnabled && snapshot != nil && failure == nil }
     /// Shipping behaviour: the room opens on today's page. The legacy home-first suites run with the flag off; the root has its own suite (`MADAR_UI_DIARY_ROOT=1`).
+    /// Owner, 29 Nov 2026: the room opens on its front (write, quick line, the same day in earlier years, today's question, the month),
+    /// not on today's page; today's page opens from «اكتب مذكرة اليوم».
     private var rootEnabled: Bool {
 #if DEBUG
+        // The today-page suites drive the page «اكتب مذكرة اليوم» opens directly (`MADAR_UI_DIARY_ROOT=1`): same page, same composer.
         let environment = ProcessInfo.processInfo.environment
-        if environment["MADAR_UI_STORE_ID"] != nil { return environment["MADAR_UI_DIARY_ROOT"] == "1" }
+        if environment["MADAR_UI_STORE_ID"] != nil, environment["MADAR_UI_DIARY_ROOT"] == "1" { return true }
 #endif
-        return true
+        return false
     }
     private struct RootParams { var entryID: UUID?; var routeID: UUID?; var focus = false; var prompt: String?; var expand = false; var preset: String?; var token = UUID(); var returnToTodayToken = UUID() }
     @State private var rootParams = RootParams()
@@ -131,16 +134,18 @@ struct DiaryHomeView: View {
                 if let snapshot {
                     if let intentionFollowUp { intentionFollowUpCard(intentionFollowUp) }
                     if wide {
-                        // iPad, wide: today stands on the right, the years strip and the recent days run beside it.
+                        // iPad, wide: writing on the start side, the years and the month beside it.
                         HStack(alignment: .top, spacing: 28) {
-                            todayCard(snapshot).frame(width: 440)
-                            VStack(alignment: .leading, spacing: 14) { homeBlocks(snapshot) }.frame(maxWidth: .infinity, alignment: .leading)
+                            VStack(alignment: .leading, spacing: 14) { frontWriting(snapshot) }.frame(width: 440)
+                            VStack(alignment: .leading, spacing: 16) { frontLooking(snapshot) }.frame(maxWidth: .infinity, alignment: .leading)
                         }
                     } else {
-                        todayCard(snapshot)
-                        homeBlocks(snapshot)
+                        DiaryWriteHero(page: snapshot.todayPage, service: service) { writeToday(snapshot.today) }
+                        DiaryQuickLine(app: app)
+                        if !hidden("memory") { years(snapshot) }
+                        DiaryQuestionsCard(app: app) { question in writeToday(snapshot.today, prompt: question) }
+                        DiaryMonthCalendar(app: app, today: snapshot.today) { day in reader = day }
                     }
-                    DiaryQuestionsCard(app: app) { question in writeToday(snapshot.today, prompt: question) }
                 } else if let failure {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(failure).font(DiaryType.writing)
@@ -155,13 +160,6 @@ struct DiaryHomeView: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { roomWidth = $0 }
         .background(theme.background).foregroundStyle(theme.ink)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            // The write control lives in today's card; the bar only stands in for it once the card has scrolled away (never two on screen).
-            if let snapshot, !todayCardVisible, !wide, !rootToday {
-                todayBar(snapshot.todayPage).ignoresSafeArea(.keyboard, edges: .bottom).transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .madarAnimation(.quick, value: todayCardVisible)
         .scrollDismissesKeyboard(.interactively)
         .toolbarVisibility(rootToday ? .visible : .hidden, for: .navigationBar)
         .task(id: [isFrontRoom ? app.prayerRevision : -1, roomVisit]) {
@@ -331,8 +329,16 @@ struct DiaryHomeView: View {
     private var header: some View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                // Today's date lives in the today card right below; repeating it here said the same thing twice.
                 Text("المذكرات").font(DiaryType.title).accessibilityIdentifier("diary-home-title")
+                // Today's date, both calendars: a tap reads today's page (the write button below opens it with the cursor ready).
+                if let snapshot {
+                    Button { reader = snapshot.today } label: {
+                        HStack(spacing: 4) {
+                            MadarDateLabel(app.dateLabels(snapshot.today, weekday: true), primaryFont: DiaryType.label, secondaryFont: MadarTypography.fine())
+                            Image(systemName: "chevron.backward").font(.system(size: 9, weight: .semibold))
+                        }.foregroundStyle(theme.color("ink3Text")).frame(minHeight: 32).contentShape(Rectangle())
+                    }.buttonStyle(.madarPlain).accessibilityLabel("صفحة اليوم").accessibilityIdentifier("diary-today")
+                }
             }.frame(maxWidth: .infinity, alignment: .leading)
             Button { searchOpen = true } label: { Image(systemName: "magnifyingglass").frame(width: 44, height: 44).glassEffect(.regular.interactive(), in: .circle) }.buttonStyle(.madarPlain).accessibilityLabel("ابحث في مذكراتك").accessibilityIdentifier("diary-search")
             Button { archiveOpen = true } label: { Image(systemName: "calendar").frame(width: 44, height: 44).glassEffect(.regular.interactive(), in: .circle) }.buttonStyle(.madarPlain).accessibilityLabel("أيامك").accessibilityIdentifier("diary-days").madarTourAnchor(.diaryBrowse)
@@ -403,30 +409,40 @@ struct DiaryHomeView: View {
         .onScrollVisibilityChange(threshold: 0.2) { visible in todayCardVisible = visible }
     }
 
-    /// «في مثل هذا اليوم»: one compact strip of year cards, newest year first; a year with neither words nor a photo is skipped; a card opens that day.
+    /// The writing half of the front: the large write button, the quick line and today's question.
+    @ViewBuilder private func frontWriting(_ snapshot: DiaryHomeSnapshot) -> some View {
+        DiaryWriteHero(page: snapshot.todayPage, service: service) { writeToday(snapshot.today) }
+        DiaryQuickLine(app: app)
+        DiaryQuestionsCard(app: app) { question in writeToday(snapshot.today, prompt: question) }
+    }
+    /// The looking-back half: the same day in earlier years and the month.
+    @ViewBuilder private func frontLooking(_ snapshot: DiaryHomeSnapshot) -> some View {
+        if !hidden("memory") { years(snapshot) }
+        DiaryMonthCalendar(app: app, today: snapshot.today) { day in reader = day }
+    }
+    /// «في مثل هذا اليوم» (owner, 29 Nov 2026): only the same date in earlier years, newest first; a week or a month ago is not a memory
+    /// here. A year with neither words nor a photo is skipped; with nothing from earlier years the strip is not shown at all.
     @ViewBuilder private func years(_ snapshot: DiaryHomeSnapshot) -> some View {
-        let pages = snapshot.selection.days.compactMap { day in snapshot.days.first { $0.day == day } }
+        let exact = snapshot.selection.match == .gregorian || snapshot.selection.match == .hijri
+        let pages = !exact ? [] : snapshot.selection.days.compactMap { day in snapshot.days.first { $0.day == day } }
+            .filter { $0.day < snapshot.today }
             .filter { page in page.photo != nil || page.lines.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Text(pages.isEmpty ? "ذكرياتك" : snapshot.selection.match == .echo ? "أقرب ذكرى لهذا اليوم" : "في مثل هذا اليوم")
-                    .font(DiaryType.heading).lineLimit(1).minimumScaleFactor(0.8)
-                Spacer(minLength: 2)
-                memoryMatchMenu
-                Button { openArchive(tab: "timeline") } label: {
-                    Text("كل الذكريات").font(DiaryType.label).foregroundStyle(theme.accent)
-                        .frame(minHeight: 40).contentShape(Rectangle())
-                }.buttonStyle(.madarPlain).accessibilityIdentifier("diary-all-memories")
-            }
-            if pages.isEmpty {
-                Text("لا توجد ذكرى من مثل هذا اليوم.")
-                    .font(DiaryType.label).foregroundStyle(theme.color("ink3Text"))
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
-            } else {
+        if !pages.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: "calendar.badge.clock").foregroundStyle(theme.color("accentText"))
+                    Text("في مثل هذا اليوم").font(DiaryType.heading).lineLimit(1).minimumScaleFactor(0.8)
+                    Spacer(minLength: 2)
+                    Button { openArchive(tab: "timeline") } label: {
+                        Text("كل الذكريات").font(DiaryType.label).foregroundStyle(theme.accent)
+                            .frame(minHeight: 40).contentShape(Rectangle())
+                    }.buttonStyle(.madarPlain).accessibilityIdentifier("diary-all-memories")
+                }
                 ScrollView(.horizontal) {
                     HStack(alignment: .top, spacing: 10) {
                         ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
-                            yearCard(page, snapshot: snapshot)
+                            DiaryAnniversaryCard(page: page, yearsAgo: service.yearsAgo(page.day, from: snapshot.today, hijri: snapshot.selection.match == .hijri),
+                                                 labels: app.dateLabels(page.day), excerpt: excerpt(page), index: index) { reader = page.day }
                                 .rotationEffect(.degrees(memoriesFanned || reduceMotion ? 0 : -5 - Double(index) * 3), anchor: .bottom)
                                 .offset(y: memoriesFanned || reduceMotion ? 0 : 14)
                                 .opacity(memoriesFanned || reduceMotion ? 1 : 0)
@@ -438,26 +454,12 @@ struct DiaryHomeView: View {
             }
         }
     }
-    private var memoryMatchMenu: some View {
-        Menu {
-            ForEach([FirstCalendar.gregorian, .hijri], id: \.rawValue) { calendar in
-                let title = calendar == .gregorian ? "بالتاريخ الميلادي" : "بالتاريخ الهجري"
-                Button {
-                    app.set(.string(calendar.rawValue), key: "notes.match") { Task { await refresh() } }
-                } label: {
-                    if service.preferredMatch == calendar { Label(title, systemImage: "checkmark") }
-                    else { Text(title) }
-                }.accessibilityIdentifier("diary-match-" + calendar.rawValue)
-            }
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "calendar")
-                Text("مطابقة: " + (service.preferredMatch == .gregorian ? "ميلادي" : "هجري"))
-                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
-            }.font(DiaryType.label).foregroundStyle(theme.color("ink3Text"))
-                .frame(minHeight: 40).contentShape(Capsule())
-        }.accessibilityLabel("مطابقة الذكرى حسب التاريخ " + (service.preferredMatch == .gregorian ? "الميلادي" : "الهجري"))
-            .accessibilityIdentifier("diary-match-menu")
+    /// The owner's own words first; a room's line only when nothing was written that day.
+    private func excerpt(_ page: DiaryDisplayDay) -> String? {
+        let roomKinds: Set<String> = ["quran", "mal", "mihbara", "habits", "salah"]
+        let lines = page.lines.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        guard let line = lines.first(where: { $0.kind == "normal" || $0.kind == "late" }) ?? lines.first(where: { !roomKinds.contains($0.kind) }) else { return nil }
+        return line.markdown == true ? DayOneMarkdown.plain(line.text) : line.text
     }
     private func yearCard(_ page: DiaryDisplayDay, snapshot: DiaryHomeSnapshot) -> some View {
         let compact = app.string("notes.memorySize") == "medium" && !typeSize.isAccessibilitySize

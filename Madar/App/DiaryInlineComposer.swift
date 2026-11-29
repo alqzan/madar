@@ -99,6 +99,11 @@ struct DiaryInlineComposer: View {
     @State private var visible = false
     @State private var touchedSinceLoad = false
     @State private var loadedText = ""
+    /// «يوم يشبه هذا اليوم» (owner, 29 Nov 2026): the past day closest to what is being written, found on the device.
+    @State private var similar: DiarySimilarDays.Match?
+    @State private var similarCorpus: [GregorianDay: String]?
+    @State private var similarPlaces: [GregorianDay: [String]] = [:]
+    @State private var similarOpen: DiarySimilarRoute?
 
     private var voice: DiaryVoiceController { app.diaryVoice }
     private var voiceBusy: Bool { voice.recording || voice.savingAudio || voice.converting }
@@ -115,6 +120,46 @@ struct DiaryInlineComposer: View {
     private var formatted: Bool { DiaryRichText.hasFormatting(field.wrappedValue) }
     private var words: Int { field.wrappedValue.split(whereSeparator: { $0.isWhitespace }).count }
     private var chipShown: Bool { edit != nil || (insertAt != nil && anchor != nil) }
+
+    /// One quiet line under the words, never a pop-up: a tap opens that day to read, and the words stay as they are.
+    private func similarLine(_ match: DiarySimilarDays.Match) -> some View {
+        Button { similarOpen = DiarySimilarRoute(day: match.day) } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles").font(.system(size: 12, weight: .semibold))
+                Text("يشبه يومًا كتبته في " + app.dateLabels(match.day).combined)
+                    .font(MadarTypography.fine()).lineLimit(1).minimumScaleFactor(0.85)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.backward").font(.system(size: 10, weight: .semibold))
+            }
+            .foregroundStyle(theme.color("accentText")).frame(minHeight: 32).contentShape(Rectangle())
+        }
+        .buttonStyle(.madarPlain).transition(.opacity)
+        .accessibilityIdentifier("diary-similar-day")
+    }
+
+    /// After a pause in typing; the diary's words are read once per composer, off the main thread, and today and the two days
+    /// before it are never offered (they are the same days, not a memory).
+    private func findSimilar() async {
+        guard edit == nil, margin == nil else { similar = nil; return }
+        let draft = text
+        guard DiarySimilarDays.words(draft).count >= DiarySimilarDays.minimumDraftWords else { similar = nil; return }
+        do { try await Task.sleep(for: .milliseconds(1200)) } catch { return }
+        if similarCorpus == nil {
+            guard let index = try? await service.searchIndexOffMain() else { return }
+            var corpus: [GregorianDay: String] = [:], places: [GregorianDay: [String]] = [:]
+            for document in index.documents where document.kind == "writing" || document.kind == "margin" || document.kind == "tomorrow" {
+                corpus[document.day, default: ""] += "\n" + document.text
+                if let place = document.place, !place.isEmpty { places[document.day, default: []].append(place) }
+            }
+            similarCorpus = corpus; similarPlaces = places
+        }
+        guard let corpus = similarCorpus, let today = try? service.currentDay(), !Task.isCancelled else { return }
+        let excluded: Set<GregorianDay> = [today, today.adding(days: -1), today.adding(days: -2)]
+        let places = similarPlaces
+        let match = await Task.detached(priority: .utility) { DiarySimilarDays.best(for: draft, among: corpus, places: places, excluding: excluded) }.value
+        guard !Task.isCancelled else { return }
+        if reduceMotion { similar = match } else { withAnimation(.easeOut(duration: 0.25)) { similar = match } }
+    }
 
     private func toggle(_ open: Bool) {
         if reduceMotion { expanded = open } else { withAnimation(.snappy(duration: 0.28)) { expanded = open } }
@@ -140,6 +185,7 @@ struct DiaryInlineComposer: View {
             if voiceShown {
                 DiaryVoiceFeedback(controller: voice, showsTranscriptEditor: false).accessibilityIdentifier("diary-inline-voice")
             }
+            if let similar, edit == nil, margin == nil, !trimmedText.isEmpty { similarLine(similar) }
             if expanded {
                 savedContext
                 richField
@@ -173,6 +219,8 @@ struct DiaryInlineComposer: View {
 #if DEBUG
         .task(id: app.diaryBoundaryUITestClockOverride) { currentDay = try? service.currentDay() }
 #endif
+        .task(id: text) { await findSimilar() }
+        .sheet(item: $similarOpen) { route in DiaryReadingView(app: app, start: route.day).environment(\.roomTheme, theme) }
         .onAppear { visible = true }
         .onDisappear {
             visible = false
@@ -453,65 +501,62 @@ struct DiaryInlineComposer: View {
         }
     }
 
-    /// Tools that exist only on the full surface.
+    /// Tools on the full surface (owner, 29 Nov 2026): photo and recording stay in sight beside the words; the camera, a file,
+    /// the recording language and formatting wait behind «المزيد».
     private var toolsRow: some View {
         let dictationFirst = app.bool("notes.dictationFirst")
-        return ScrollView(.horizontal) {
-            HStack(spacing: 6) {
-                if dictationFirst { editorVoiceTools(primary: true) }
-                if margin == nil {
-                    PhotosPicker(selection: $photo, matching: .images, photoLibrary: .shared()) {
-                        Image(systemName: "photo").frame(width: 44, height: 44).contentShape(Rectangle())
-                    }.buttonStyle(.madarPlain).disabled(edit != nil || saving).accessibilityLabel("أضف صورة").accessibilityIdentifier("diary-editor-photo")
-                }
-                if margin == nil, UIImagePickerController.isSourceTypeAvailable(.camera) {
-                    Button { focused = false; cameraOpen = true } label: { Image(systemName: "camera").frame(width: 44, height: 44).contentShape(Rectangle()) }
-                        .buttonStyle(.madarPlain).disabled(edit != nil || saving).accessibilityLabel("التقط صورة").accessibilityIdentifier("diary-editor-camera")
-                }
-                if margin == nil {
-                Button { focused = false; choosingFile = true } label: { Image(systemName: "doc").frame(width: 44, height: 44).contentShape(Rectangle()) }
-                    .buttonStyle(.madarPlain).disabled(edit != nil || saving).accessibilityLabel("أرفق ملفًا").accessibilityIdentifier("diary-editor-file")
-                }
-                if !dictationFirst { editorVoiceTools(primary: false) }
-                if focused {
-                    Button { focused = false } label: { Image(systemName: "keyboard.chevron.compact.down").frame(width: 44, height: 44).contentShape(Rectangle()) }
-                        .buttonStyle(.madarPlain).accessibilityLabel("أخفِ لوحة الكتابة").accessibilityIdentifier("diary-editor-hide-keyboard")
-                }
-                Divider().frame(height: 24)
-                formatButton("bold", "عريض", id: "diary-editor-bold") { toggleEmphasis(bold: true) }
-                formatButton("italic", "مائل", id: "diary-editor-italic") { toggleEmphasis(bold: false) }
-                formatButton("textformat.size", "عنوان", id: "diary-editor-heading") { toggleHeading() }
-                formatButton("clock", "أدرج الوقت", id: "diary-editor-time") { insertAtCursor(service.time(app.prayerNow()) + " ") }
-                formatButton("list.bullet", "سطر في قائمة", id: "diary-editor-list") { insertAtCursor("• ", ownLine: true) }
+        return HStack(spacing: 6) {
+            if dictationFirst { editorRecord(primary: true) }
+            if margin == nil {
+                PhotosPicker(selection: $photo, matching: .images, photoLibrary: .shared()) {
+                    Image(systemName: "photo").frame(width: 44, height: 44).contentShape(Rectangle())
+                }.buttonStyle(.madarPlain).disabled(edit != nil || saving).accessibilityLabel("أضف صورة").accessibilityIdentifier("diary-editor-photo")
             }
-        }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize).foregroundStyle(theme.color("ink3Text"))
+            if !dictationFirst { editorRecord(primary: false) }
+            Spacer(minLength: 0)
+            if focused {
+                Button { focused = false } label: { Image(systemName: "keyboard.chevron.compact.down").frame(width: 44, height: 44).contentShape(Rectangle()) }
+                    .buttonStyle(.madarPlain).accessibilityLabel("أخفِ لوحة الكتابة").accessibilityIdentifier("diary-editor-hide-keyboard")
+            }
+            moreMenu
+        }.foregroundStyle(theme.color("ink3Text"))
     }
 
-    @ViewBuilder private func editorVoiceTools(primary: Bool) -> some View {
+    private var moreMenu: some View {
+        Menu {
+            Section {
+                Button { toggleEmphasis(bold: true) } label: { Label("عريض", systemImage: "bold") }.accessibilityIdentifier("diary-editor-bold")
+                Button { toggleEmphasis(bold: false) } label: { Label("مائل", systemImage: "italic") }.accessibilityIdentifier("diary-editor-italic")
+                Button { toggleHeading() } label: { Label("عنوان", systemImage: "textformat.size") }.accessibilityIdentifier("diary-editor-heading")
+                Button { insertAtCursor("• ", ownLine: true) } label: { Label("سطر في قائمة", systemImage: "list.bullet") }.accessibilityIdentifier("diary-editor-list")
+                Button { insertAtCursor(service.time(app.prayerNow()) + " ") } label: { Label("أدرج الوقت", systemImage: "clock") }.accessibilityIdentifier("diary-editor-time")
+            }
+            if margin == nil, edit == nil, !saving {
+                Section {
+                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                        Button { focused = false; cameraOpen = true } label: { Label("التقط صورة", systemImage: "camera") }.accessibilityIdentifier("diary-editor-camera")
+                    }
+                    Button { focused = false; choosingFile = true } label: { Label("أرفق ملفًا", systemImage: "doc") }.accessibilityIdentifier("diary-editor-file")
+                    Picker(selection: Binding(get: { voice.language }, set: { voice.language = $0 })) {
+                        Text("العربية").tag("ar-SA"); Text("الإنجليزية").tag("en-US")
+                    } label: { Label("لغة التسجيل", systemImage: "globe") }.pickerStyle(.menu).disabled(voice.recording || voice.converting)
+                    if voice.canDownload, voice.downloadProgress == nil { Button { voice.downloadLanguage() } label: { Label("حمّل لغة الإملاء", systemImage: "arrow.down.circle") } }
+                    if voice.downloadProgress != nil { Button { voice.cancelDownload() } label: { Label("ألغِ التحميل", systemImage: "xmark.circle") } }
+                }
+            }
+        } label: {
+            Text("المزيد").font(DiaryType.label).padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
+        }.accessibilityIdentifier("diary-editor-more")
+    }
+
+    @ViewBuilder private func editorRecord(primary: Bool) -> some View {
         if edit == nil, margin == nil {
             Button { Task { await startRecording() } } label: {
                 Image(systemName: "mic").frame(width: 44, height: 44).contentShape(Rectangle())
                     .foregroundStyle(primary ? theme.onAccent : theme.color("ink3Text"))
                     .background(primary ? theme.accentFill : .clear, in: .circle)
             }.buttonStyle(.madarPlain).accessibilityLabel("سجّل صوتًا").accessibilityIdentifier("diary-editor-record")
-            languageMenu
         }
-    }
-
-    private func formatButton(_ symbol: String, _ label: String, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: symbol).frame(width: 44, height: 44).contentShape(Rectangle()) }
-            .buttonStyle(.madarPlain).accessibilityLabel(label).accessibilityIdentifier(id)
-    }
-
-    private var languageMenu: some View {
-        Menu {
-            Picker("لغة التسجيل", selection: Binding(get: { voice.language }, set: { voice.language = $0 })) {
-                Text("العربية").tag("ar-SA"); Text("الإنجليزية").tag("en-US")
-            }
-            if voice.canDownload, voice.downloadProgress == nil { Button { voice.downloadLanguage() } label: { Label("حمّل لغة الإملاء", systemImage: "arrow.down.circle") } }
-            if voice.downloadProgress != nil { Button { voice.cancelDownload() } label: { Label("ألغِ التحميل", systemImage: "xmark.circle") } }
-        } label: { Image(systemName: "globe").frame(width: 44, height: 44).contentShape(Rectangle()) }
-            .disabled(voice.recording || voice.converting).accessibilityLabel("لغة التسجيل").accessibilityIdentifier("diary-voice-language")
     }
 
     // MARK: Formatting (on the formatted text; the Markdown follows through `onChange(of: rich)`)
@@ -750,4 +795,9 @@ struct DiaryPaperPlane: View {
             .padding(.bottom, 30)
         }
     }
+}
+
+struct DiarySimilarRoute: Identifiable, Hashable {
+    let day: GregorianDay
+    var id: String { day.description }
 }

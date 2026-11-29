@@ -1,6 +1,6 @@
 import XCTest
 
-/// 12 Nov: the home opens on today's page (one card with the write control) and the composer grows in place.
+/// 29 Nov: the room opens on its front (one write button, today's date opens today's page); the composer grows in place.
 @MainActor final class DiaryHomeTodayUITests: XCTestCase {
     private func launch(_ fixture: String) -> XCUIApplication {
         let app = XCUIApplication()
@@ -9,14 +9,15 @@ import XCTest
     }
     private func capture(_ app: XCUIApplication, _ name: String) { let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = name; shot.lifetime = .keepAlways; add(shot) }
 
-    func testTodayCardShowsLatestLinesWithOneWriteControl() throws {
+    func testWriteButtonQuotesTheLatestLineAndTheDateOpensToday() throws {
         continueAfterFailure = false
         let app = launch("entryRoute")
-        XCTAssertTrue(app.buttons["diary-today"].waitForExistence(timeout: 25), app.debugDescription)
-        XCTAssertTrue(app.descendants(matching: .any)["diary-today-date"].exists)
-        XCTAssertTrue(app.staticTexts["السطر الثاني في اليوم نفسه"].exists, "The card quotes the latest lines of today")
-        XCTAssertTrue(app.staticTexts["سطر اختبار رابط اليوميات"].exists)
-        XCTAssertEqual(app.buttons.matching(identifier: "diary-write").count, 1, "One write control on screen, not a card and a bar")
+        let write = app.buttons["diary-write"]
+        XCTAssertTrue(write.waitForExistence(timeout: 25), app.debugDescription)
+        // 29 Nov: one write button; it says what is already written today.
+        XCTAssertTrue(write.label.contains("أكمل مذكرة اليوم"), write.label)
+        XCTAssertTrue(write.label.contains("السطر الثاني في اليوم نفسه"), write.label)
+        XCTAssertEqual(app.buttons.matching(identifier: "diary-write").count, 1, "One write control on screen")
         capture(app, "B-home-today-card-L")
         app.buttons["diary-today"].tap()
         XCTAssertTrue(app.staticTexts["diary-day-title"].waitForExistence(timeout: 10))
@@ -29,11 +30,12 @@ import XCTest
         XCTAssertTrue(app.textFields["diary-inline-field"].waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "The cursor is already in the composer")
     }
-    func testEmptyTodayIsAWarmInvitation() throws {
+    func testEmptyTodayInvitesTheFirstLine() throws {
         continueAfterFailure = false
         let app = launch("empty")
-        XCTAssertTrue(app.descendants(matching: .any)["diary-today-invitation"].waitForExistence(timeout: 25), app.debugDescription)
-        XCTAssertTrue(app.buttons["diary-write"].exists)
+        let write = app.buttons["diary-write"]
+        XCTAssertTrue(write.waitForExistence(timeout: 25), app.debugDescription)
+        XCTAssertTrue(write.label.contains("اكتب مذكرة اليوم"), write.label)
     }
     func testYearsStripOpensThatDay() throws {
         continueAfterFailure = false

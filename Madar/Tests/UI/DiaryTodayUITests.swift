@@ -16,7 +16,7 @@ import XCTest
     func testRestoredDiaryOpensWithoutWelcomeAndNamesItsMissingPhoto() throws {
         continueAfterFailure = false
         let app = launch("restored")
-        XCTAssertTrue(app.buttons["diary-days"].waitForExistence(timeout: 25))
+        XCTAssertTrue(app.buttons["diary-write"].waitForExistence(timeout: 25))
         XCTAssertFalse(app.buttons["diary-welcome-next"].exists)
         let excerpt = app.staticTexts.matching(NSPredicate(format: "label == %@", "ذكرى مستوردة بقيت بتاريخها")).firstMatch
         XCTAssertTrue(excerpt.exists)
@@ -53,7 +53,7 @@ import XCTest
         XCTAssertTrue(year.waitForExistence(timeout: 10), app.debugDescription); year.tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "عشاء عند أهلي")).firstMatch.waitForExistence(timeout: 10))
         app.closeDiaryDay()
-        let yesterday = app.buttons["diary-recent-2026-10-14"]
+        let yesterday = app.buttons["diary-front-day-2026-10-14"]
         XCTAssertTrue(yesterday.waitForExistence(timeout: 10), app.debugDescription)
         for _ in 0..<4 where !yesterday.isHittable { app.swipeUp(velocity: .slow) }
         yesterday.tap()

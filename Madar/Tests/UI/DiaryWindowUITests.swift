@@ -381,18 +381,18 @@ import XCTest
         XCTAssertTrue(app.staticTexts["diary-home-title"].exists, app.debugDescription)
         app.terminate()
     }
-    /// OR-13 (12 Nov): heading, bold and italic show formatted while writing and are stored as Markdown; no raw mark is ever visible.
+    /// OR-13 (12 Nov): heading, bold and italic (behind «المزيد» since 29 Nov) show formatted while writing and are stored as Markdown; no raw mark is ever visible.
     func testEditorFormattingNeverShowsRawMarks() throws {
         continueAfterFailure = false
         let app = launch("home")
         app.openDiaryEditorFromHome()
         let editor = app.textViews["diary-editor-text"]; XCTAssertTrue(editor.waitForExistence(timeout: 10))
         editor.tap(); editor.typeText("مساء هادئ")
-        app.buttons["diary-editor-heading"].tap()
+        app.buttons["diary-editor-more"].tap(); app.buttons["عنوان"].firstMatch.tap()
         editor.typeText("\n")
-        app.buttons["diary-editor-heading"].tap()
+        app.buttons["diary-editor-more"].tap(); app.buttons["عنوان"].firstMatch.tap()
         editor.typeText("كان يومًا ")
-        app.buttons["diary-editor-bold"].tap()
+        app.buttons["diary-editor-more"].tap(); app.buttons["عريض"].firstMatch.tap()
         editor.typeText("طويلًا")
         let value = (editor.value as? String) ?? ""
         XCTAssertFalse(value.contains("*") || value.contains("#"), "The writing surface shows formatting, never marks: \(value)")
@@ -407,7 +407,7 @@ import XCTest
     func testFirstDayHasWorkingOneTapKeyboardAndCancelWritesNothing() throws {
         continueAfterFailure = false
         let app = launch("empty")
-        XCTAssertTrue(app.descendants(matching: .any)["diary-today-invitation"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["diary-write"].waitForExistence(timeout: 10))
         capture(app, "M3-V01-first-day-L")
         app.openDiaryEditorFromHome()
         XCTAssertTrue(app.textViews["diary-editor-text"].waitForExistence(timeout: 10))
