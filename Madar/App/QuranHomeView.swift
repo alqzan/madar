@@ -4,6 +4,7 @@ import MadarCommands
 import MadarDesign
 import MadarQuran
 import Combine
+import MadarData
 
 /// R18 Home. RQ9 keeps one line per step and one start action; tools enter only with their screen cards.
 struct QuranHomeView: View {
@@ -24,6 +25,7 @@ struct QuranHomeView: View {
     @State private var wholeStep: QuranUIStep?
     /// A refresh asked for while another operation runs is replayed once it ends, so the home never stays stale.
     @State private var refreshPending = false
+    @State private var refreshAfterMaintenance = false
     @State private var refreshGeneration = UUID()
     @State private var showDayClose = false
     /// The page travels with the presentation: an `isPresented` cover read `readerPage` stale, so links opened page 1.
@@ -190,6 +192,11 @@ struct QuranHomeView: View {
         .environment(\.roomTheme, theme)
         .accessibilityIdentifier("quran-home")
         .task(id: roomVisit) { run(refresh: true) { try await refresh() } }
+        .onChange(of: service.app.maintenanceInProgress) { _, busyStore in
+            guard !busyStore, refreshAfterMaintenance else { return }
+            refreshAfterMaintenance = false
+            run(refresh: true) { try await refresh() }
+        }
         // Back from the lock screen or past midnight, «مسار اليوم» and a missed day reflect the day it is now.
         .onChange(of: scenePhase) { _, phase in if phase == .active, active == nil, isFrontRoom { run(refresh: true) { try await refresh() } } }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in if active == nil { run(refresh: true) { try await refresh() } } }
@@ -747,7 +754,10 @@ struct QuranHomeView: View {
                 if runHold > 0 { try await Task.sleep(for: .milliseconds(Int64(runHold))) }
                 try await operation()
             } catch {
-                if isRefresh {
+                if isRefresh, error as? BackupOperationError == .busy, service.app.maintenanceInProgress {
+                    // A backup holds reads for a moment (the weekly one runs at launch); read again when it ends.
+                    refreshAfterMaintenance = true
+                } else if isRefresh {
                     if !(error is CancellationError) { homeReadFailed = true }
                 } else { self.error = quranUserMessage(error) }
             }

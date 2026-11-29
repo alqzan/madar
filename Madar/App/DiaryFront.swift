@@ -121,9 +121,9 @@ struct DiaryMonthCalendar: View {
                 }
                 .accessibilityElement(children: .combine).accessibilityIdentifier("diary-current-month")
                 Spacer(minLength: 4)
-                Button { step(-1) } label: { Image(systemName: "chevron.forward").frame(width: 44, height: 44) }
+                Button { step(-1) } label: { Image(systemName: "chevron.backward").frame(width: 44, height: 44) }
                     .accessibilityLabel("الشهر السابق").accessibilityIdentifier("diary-month-previous")
-                Button { step(1) } label: { Image(systemName: "chevron.backward").frame(width: 44, height: 44) }
+                Button { step(1) } label: { Image(systemName: "chevron.forward").frame(width: 44, height: 44) }
                     .accessibilityLabel("الشهر التالي").accessibilityIdentifier("diary-month-next")
                     .disabled(isCurrentMonth(month))
             }

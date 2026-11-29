@@ -194,8 +194,9 @@ struct BahwUpcomingItem: Identifiable, Equatable {
               day: today, minute: Int(now.timeIntervalSince1970 / 60))
     }
     func quran() -> BahwQuranModel? {
-        guard !session.maintenanceInProgress else { return nil }
         let cache = session.bahwReads, key = cacheKey
+        // While a backup holds reads (the weekly one runs at launch) the block keeps its last value instead of vanishing.
+        guard !session.maintenanceInProgress else { return cache.quran?.value ?? nil }
         if let cached = cache.quran, cached.key == key { return cached.value }
         let value = (try? AppQuranService(session: session).widgetSnapshot().payload).map { BahwQuranModel(coverage: $0.coverage, next: Self.quranNextLine($0.nextTitle, $0.nextDetail), days: $0.days) }
         cache.quran = (key, value)
@@ -207,8 +208,9 @@ struct BahwUpcomingItem: Identifiable, Equatable {
         return String(title.dropFirst("التالي: ".count)) + ": " + detail
     }
     func diary() -> BahwDiaryModel? {
-        guard session.protectedDataAuthorized, !session.maintenanceInProgress else { return nil }
+        guard session.protectedDataAuthorized else { return nil }
         let cache = session.bahwReads, key = cacheKey
+        guard !session.maintenanceInProgress else { return cache.diary?.value ?? nil }
         if let cached = cache.diary, cached.key == key { return cached.value }
         let value = readDiary()
         cache.diary = (key, value)

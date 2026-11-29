@@ -339,6 +339,7 @@
 		6848032F7AB5676357F8ECD0 /* QuranStrengthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E23AE45098632E509E9E5265 /* QuranStrengthView.swift */; };
 		68AE30DEA586D04016333FAD /* QuranPlanSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 933435BC609B423466B8B0D9 /* QuranPlanSetupView.swift */; };
 		68E51567D1359C7B4A3FE6E1 /* DiaryLiveTranscriber.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79B9D2F1F547899512705E9B /* DiaryLiveTranscriber.swift */; };
+		6909A03253B72BC43493A00F /* MihbaraQuoteSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5D7CB8E188B67FECE53EFEC /* MihbaraQuoteSearch.swift */; };
 		69E2EDB77052A3EC02406C0F /* thmanyahseriftext-Bold.otf in Resources */ = {isa = PBXBuildFile; fileRef = 71314BC22D8E14936362031A /* thmanyahseriftext-Bold.otf */; };
 		69E3D00BAA054BFFC4E07EE5 /* BahwLobbyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60F1C857764292ABD2F14C47 /* BahwLobbyView.swift */; };
 		69E47582BD363B1553C07132 /* MihbaraPaperCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EF23F39ED0A12A19345F8B2 /* MihbaraPaperCapture.swift */; };
@@ -506,6 +507,7 @@
 		A04F5C188C09BF1D8C769F7D /* SyncSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AAF9DA5CBAEE9C391B62E8A /* SyncSettingsView.swift */; };
 		A0561536CAB91FAF9E90D622 /* HabitRhythmTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41D68577D1E6FA5223FD92FE /* HabitRhythmTests.swift */; };
 		A0D9A31CE8D0BAAC37474B40 /* AppQuranService+Qiyam.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65E4E79D7D71F6C863BFFA03 /* AppQuranService+Qiyam.swift */; };
+		A12A31608A04C91CAEB66A47 /* MihbaraQuoteSearchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65DE7157479D446BAFE7E5FD /* MihbaraQuoteSearchTests.swift */; };
 		A13CF144823F22DBD567029A /* MadarSheetLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5187072B7E3770AA085E0207 /* MadarSheetLock.swift */; };
 		A163C7A38F3EFF65E9B4F6F3 /* HabitsOwnerTrialUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA530E4BA116CCB75DEC74FA /* HabitsOwnerTrialUITests.swift */; };
 		A1774DC7035C80A8C5F1D438 /* Money.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 5A8523997C8D124B0ED15941 /* Money.xcstrings */; };
@@ -513,6 +515,7 @@
 		A1C62C35076D26EF8096C725 /* MihbaraConversions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4292483746D1F6C1FCB9A9FD /* MihbaraConversions.swift */; };
 		A1C9643FC809381B05F63F42 /* MihbaraQuoteFlowRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = 103AF2A7E044A34C910A3A86 /* MihbaraQuoteFlowRows.swift */; };
 		A27D85A804CB1861488745C1 /* PrayerCopyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D1D0B8393143F3C03CF8C19 /* PrayerCopyTests.swift */; };
+		A291B8B4F32E305DED0ADBF3 /* MihbaraQuoteSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5D7CB8E188B67FECE53EFEC /* MihbaraQuoteSearch.swift */; };
 		A2DDB78E4B7498CD651D360F /* DiaryMarginUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42DA4C49434D107B02E1810F /* DiaryMarginUITests.swift */; };
 		A317972461951D017A640FA5 /* DiaryLaunchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3B2CC9EAC4D3F8E39E52351 /* DiaryLaunchView.swift */; };
 		A4449F78D3AF004852413A17 /* MoneyReconcileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D61EF73C792AC67AE1D74FE3 /* MoneyReconcileView.swift */; };
@@ -1081,6 +1084,7 @@
 		647A7301BEAB86DFF20A2A07 /* MadarDesign */ = {isa = PBXFileReference; lastKnownFileType = folder; name = MadarDesign; path = Packages/MadarDesign; sourceTree = SOURCE_ROOT; };
 		654AC088384AB97AE7F52852 /* MoneyEnvelopeDetailModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyEnvelopeDetailModels.swift; sourceTree = "<group>"; };
 		656BAFAFA45C5E94869809A7 /* AppWidgetMaker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppWidgetMaker.swift; sourceTree = "<group>"; };
+		65DE7157479D446BAFE7E5FD /* MihbaraQuoteSearchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MihbaraQuoteSearchTests.swift; sourceTree = "<group>"; };
 		65E4E79D7D71F6C863BFFA03 /* AppQuranService+Qiyam.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppQuranService+Qiyam.swift"; sourceTree = "<group>"; };
 		65E947582C7A75E5778E0F0A /* MihbaraCoverImages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MihbaraCoverImages.swift; sourceTree = "<group>"; };
 		662BA644B81BA7A5A6AF6006 /* RoomWidgetsUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomWidgetsUITests.swift; sourceTree = "<group>"; };
@@ -1257,6 +1261,7 @@
 		C4CB5FDECF30C984FC9DD666 /* MoneyCardsIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyCardsIntegrationTests.swift; sourceTree = "<group>"; };
 		C538D823455FBFA53D0B9308 /* IBMPlexSerif-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "IBMPlexSerif-OFL.txt"; sourceTree = "<group>"; };
 		C560FF7B8C4BCB2B0FAC707D /* MoneyReconcileUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyReconcileUITests.swift; sourceTree = "<group>"; };
+		C5D7CB8E188B67FECE53EFEC /* MihbaraQuoteSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MihbaraQuoteSearch.swift; sourceTree = "<group>"; };
 		C63BADA5C6BD423F06356E09 /* CustomizationCopyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomizationCopyTests.swift; sourceTree = "<group>"; };
 		C653D2280D01272C25CFEC95 /* MoneyCardsModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyCardsModels.swift; sourceTree = "<group>"; };
 		C6661268F5C60E85AA211014 /* thmanyahserifdisplay-Bold.otf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "thmanyahserifdisplay-Bold.otf"; sourceTree = "<group>"; };
@@ -1643,6 +1648,7 @@
 				445DF903E3CC5FA449F97F24 /* MihbaraQuoteCardModels.swift */,
 				0E36D536EB0E0A89852F2AA6 /* MihbaraQuoteCardSheet.swift */,
 				103AF2A7E044A34C910A3A86 /* MihbaraQuoteFlowRows.swift */,
+				C5D7CB8E188B67FECE53EFEC /* MihbaraQuoteSearch.swift */,
 				5C97580CAFA86F547D3E0410 /* MihbaraReaderSettingsSheet.swift */,
 				61502A92C935793E29B5D9BD /* MihbaraReaderView.swift */,
 				93AF4C5A3669C16B24D77DEC /* MihbaraReadingGoal.swift */,
@@ -2009,6 +2015,7 @@
 				0554F07799DD0DFFDA9390C1 /* MihbaraInkSaveQueueTests.swift */,
 				007CC8A97D8B911B9DB33EBF /* MihbaraProgressCopyTests.swift */,
 				B91224D2ACB382FDF05CB706 /* MihbaraQuotationScriptTests.swift */,
+				65DE7157479D446BAFE7E5FD /* MihbaraQuoteSearchTests.swift */,
 				87D4D84AF94A6F66CBAD1384 /* MihbaraReadingGoalTests.swift */,
 				5411BA4C0C0A0AED3AC7A0AD /* MihbaraStandTests.swift */,
 				F3A1EE2CAC2998D3F4B62E24 /* MoneyAnalysisIntegrationTests.swift */,
@@ -2495,6 +2502,7 @@
 				9D619B8521B1C4A1BFFD7A76 /* MihbaraInkSaveQueueTests.swift in Sources */,
 				3317BE71BD96DFF93526345F /* MihbaraProgressCopyTests.swift in Sources */,
 				73B38C28A7EA53C636C2BA89 /* MihbaraQuotationScriptTests.swift in Sources */,
+				A12A31608A04C91CAEB66A47 /* MihbaraQuoteSearchTests.swift in Sources */,
 				C1B3EC7F682D34C4E382458A /* MihbaraReadingGoalTests.swift in Sources */,
 				630C08F9B91B454493ABBF3C /* MihbaraStandTests.swift in Sources */,
 				13D02594BC0853EEDBD5F57D /* MoneyAnalysisIntegrationTests.swift in Sources */,
@@ -2779,6 +2787,7 @@
 				B128F5C31ED024B69F71A34F /* MihbaraQuoteCardArtwork.swift in Sources */,
 				251DF6C8D06E24B3E50A3D54 /* MihbaraQuoteCardModels.swift in Sources */,
 				A1C9643FC809381B05F63F42 /* MihbaraQuoteFlowRows.swift in Sources */,
+				A291B8B4F32E305DED0ADBF3 /* MihbaraQuoteSearch.swift in Sources */,
 				9B5CB63080CFA401AA15F076 /* MihbaraReadingGoal.swift in Sources */,
 				A7257E1099AED75A18CF6393 /* MihbaraReadingSaveCoordinator.swift in Sources */,
 				419E4C9703324C96BA932215 /* MihbaraShelves.swift in Sources */,
@@ -3040,6 +3049,7 @@
 				3567247DE19DE486D47F5EE9 /* MihbaraQuoteCardModels.swift in Sources */,
 				F91942D3E0D1926A8C0D642F /* MihbaraQuoteCardSheet.swift in Sources */,
 				1587492980BBAFA2E1854D04 /* MihbaraQuoteFlowRows.swift in Sources */,
+				6909A03253B72BC43493A00F /* MihbaraQuoteSearch.swift in Sources */,
 				38C1428C7CD638FBE4B30362 /* MihbaraReaderSettingsSheet.swift in Sources */,
 				E2F052CDDC36B8452E4833F0 /* MihbaraReaderView.swift in Sources */,
 				3859F83C777BEA291396548E /* MihbaraReadingGoal.swift in Sources */,

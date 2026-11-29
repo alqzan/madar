@@ -1,4 +1,5 @@
 import XCTest
+import CryptoKit
 import Security
 import SwiftData
 import MadarCore
@@ -87,5 +88,24 @@ import MadarData
         let entries = try check.fetch(FetchDescriptor<Entry>())
         XCTAssertEqual(entries.first { $0.id == entryID }?.text, "سطر من الآيفون القديم", "The old phone's line arrives with no password")
         XCTAssertNil(entries.first { $0.id == localID }?.deletedAt, "Restoring adds; nothing written on the new phone is deleted")
+    }
+    /// A photo whose file did not come back after a restore («missing») is carried as a row without bytes; it must never stop
+    /// the backup (the photo beside it is carried whole).
+    func testAMissingPhotoNeverStopsTheBackup() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("SimpleBackupMedia-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try ManagedDataStore(root: root.appendingPathComponent("Phone"))
+        let app = try AppSession(container: store.container, managedStore: store, groupDirectory: root.appendingPathComponent("Group"))
+        ExportPrivacyTestHarness.install(on: app)
+        let backup = AppBackupService(session: app, store: store, backupDirectory: root.appendingPathComponent("Backups"), keyStore: SyncedBackupKeyStore(service: service))
+        let context = ModelContext(store.container)
+        let missing = Media(); missing.kind = "photo"; missing.contentType = "image/jpeg"; missing.state = "missing"; context.insert(missing)
+        let unhashed = Media(); unhashed.kind = "photo"; unhashed.contentType = "image/jpeg"; unhashed.data = Data([1, 2, 3]); unhashed.sizeBytes = 3
+        unhashed.sha256 = SHA256.hash(data: Data([1, 2, 3])).map { String(format: "%02x", $0) }.joined(); context.insert(unhashed)
+        let entry = Entry(); entry.dayKey = "2026-11-20"; entry.text = "صورة"; entry.attachmentMediaIDs = [missing.id, unhashed.id]; context.insert(entry)
+        try context.save()
+        try await backup.backupNow(progress: { _ in })
+        let files = try await backup.restorableBackups()
+        XCTAssertEqual(files.count, 1)
     }
 }

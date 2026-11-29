@@ -74,7 +74,8 @@ struct BackupUIFile: Identifiable, Sendable, Hashable {
     func status() async throws -> BackupUIStatus
     var iCloudFolder: URL? { get }
     func prepareAutomaticBackups() async
-    func backupNow(progress: @escaping @MainActor @Sendable (BackupUIProgress) -> Void) async throws
+    /// True when the copy also reached the iCloud Drive folder (or there is none to reach).
+    @discardableResult func backupNow(progress: @escaping @MainActor @Sendable (BackupUIProgress) -> Void) async throws -> Bool
     func restorableBackups() async throws -> [BackupUIFile]
     func restore(file: BackupUIFile, progress: @escaping @MainActor @Sendable (BackupUIProgress) -> Void) async throws -> BackupRestoreResult
     func cancel() async
@@ -89,6 +90,8 @@ struct BackupSettingsView: View {
     @State private var status: BackupUIStatus?
     @State private var inICloud = false
     @State private var progress: String?
+    /// The running restore, so «إلغاء» (or leaving the page) stops a slow iCloud download instead of waiting it out.
+    @State private var restoring: Task<Void, Never>?
     @State private var message: String?
     @State private var errorMessage: String?
     @State private var choosing = false
@@ -126,7 +129,14 @@ struct BackupSettingsView: View {
                     }.buttonStyle(.madarPlain).disabled(progress != nil).accessibilityIdentifier("backup-restore")
                 }
                 if let progress {
-                    HStack(spacing: 10) { ProgressView(); Text(progress).font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk) }
+                    HStack(spacing: 10) {
+                        ProgressView(); Text(progress).font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk)
+                        if restoring != nil {
+                            Spacer(minLength: 6)
+                            Button("إلغاء") { cancelRestore() }.font(MadarTypography.caption()).frame(minWidth: 44, minHeight: 44)
+                                .accessibilityIdentifier("backup-restore-cancel")
+                        }
+                    }
                         .accessibilityElement(children: .combine).accessibilityIdentifier("backup-progress")
                 }
                 if let message {
@@ -142,6 +152,7 @@ struct BackupSettingsView: View {
         }
         .background(theme.background.ignoresSafeArea())
         .task { await service.prepareAutomaticBackups(); await refresh() }
+        .onDisappear { restoring?.cancel() }
         .sheet(isPresented: $choosing) { restoreSheet }
     }
 
@@ -200,7 +211,7 @@ struct BackupSettingsView: View {
     private var confirmTitle: String {
         guard let file = confirming else { return "" }
         let labels = dates(file.createdAt)
-        return "استعد نسخة " + labels.primary + "؟"
+        return "استعد نسخة " + labels.primary + " (" + labels.secondary + ")؟"
     }
 
     /// Arabic counting: one, two, three to ten (plural), eleven and more (singular accusative).
@@ -217,7 +228,10 @@ struct BackupSettingsView: View {
         message = nil; errorMessage = nil; progress = "يحفظ نسخة…"
         Task {
             defer { progress = nil }
-            do { try await service.backupNow(progress: report()); await refresh(); message = inICloud ? "حُفظت نسخة الآن، وتُرفع إلى iCloud." : "حُفظت نسخة الآن على هذا الجهاز." }
+            do {
+                let delivered = try await service.backupNow(progress: report()); await refresh()
+                message = !inICloud ? "حُفظت نسخة الآن على هذا الجهاز." : delivered ? "حُفظت نسخة الآن، وتُرفع إلى iCloud." : "حُفظت نسخة على هذا الجهاز، وتعذّر نسخها إلى iCloud الآن؛ تُعاد المحاولة وحدها."
+            }
             catch { errorMessage = "لم تكتمل النسخة. " + madarUserMessage(error) }
         }
     }
@@ -230,13 +244,20 @@ struct BackupSettingsView: View {
     }
     private func restore(_ file: BackupUIFile) {
         choosing = false; confirming = nil; message = nil; errorMessage = nil; progress = "يقرأ النسخة…"
-        Task {
-            defer { progress = nil }
+        restoring = Task {
+            defer { progress = nil; restoring = nil }
             do {
                 let result = try await service.restore(file: file, progress: report())
                 await refresh()
                 message = result.restoredCount == 0 ? "كل ما في النسخة عندك أصلًا." : "رجع من النسخة " + counted(result.restoredCount, "سجل واحد", "سجلان", "سجلات", "سجلًا") + "."
-            } catch { errorMessage = "لم تكتمل الاستعادة، وبقيت بياناتك كما هي. " + madarUserMessage(error) }
+            } catch {
+                if Task.isCancelled || error is CancellationError { message = "أُلغيت الاستعادة، وبقيت بياناتك كما هي." }
+                else { errorMessage = "لم تكتمل الاستعادة، وبقيت بياناتك كما هي. " + madarUserMessage(error) }
+            }
         }
+    }
+    private func cancelRestore() {
+        restoring?.cancel()
+        Task { await service.cancel() }
     }
 }

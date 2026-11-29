@@ -7,6 +7,7 @@ import AppKit
 #endif
 import AVFoundation
 import SwiftData
+import CryptoKit
 import MadarCore
 import MadarData
 import MadarDesign
@@ -243,6 +244,20 @@ extension AppSession {
                              "media": exported.reduce(0) { $0 + $1.media.count }, "seconds": Date().timeIntervalSince(exportStart)]
         } catch { out["error"] = String(describing: error) }
         if let data = try? JSONSerialization.data(withJSONObject: out, options: [.prettyPrinted, .sortedKeys]) { try? data.write(to: report) }
+    }
+}
+
+extension AppSession {
+    func sealUITestFixtureMediaHashes() throws {
+        guard ProcessInfo.processInfo.environment["MADAR_UI_STORE_ID"] != nil else { return }
+        let context = ModelContext(container)
+        var changed = false
+        for media in try context.fetch(FetchDescriptor<Media>()) {
+            guard let data = media.data else { continue }
+            let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            if media.sha256 != hash || media.sizeBytes != data.count { media.sha256 = hash; media.sizeBytes = data.count; changed = true }
+        }
+        if changed { try context.save() }
     }
 }
 #endif

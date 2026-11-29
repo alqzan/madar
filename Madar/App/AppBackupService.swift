@@ -217,7 +217,7 @@ import WidgetKit
         try? saveFolderConfiguration(configuration)
     }
     /// «انسخ الآن»: the same rotating backup the week makes on its own (the newest four are kept here and in iCloud Drive).
-    func backupNow(progress: @escaping @MainActor @Sendable (BackupUIProgress) -> Void) async throws {
+    @discardableResult func backupNow(progress: @escaping @MainActor @Sendable (BackupUIProgress) -> Void) async throws -> Bool {
         await prepareAutomaticBackups()
         guard exportID == nil else { throw BackupOperationError.busy }
         let id = UUID(), token = BackupCancellation()
@@ -229,8 +229,10 @@ import WidgetKit
         }
         _ = try await coordinator.export(kind: .automatic, progress: reporter(guarded), cancellation: token)
         try token.check()
-        try? await retryFolderDelivery()
+        // The copy on this phone is made; a failed iCloud delivery is told apart instead of claimed as an upload.
+        let delivered = (try? await retryFolderDelivery()) != nil
         await refreshBackgroundSchedule()
+        return delivered
     }
     /// Every backup that can be restored: this phone's, and those in iCloud Drive from any of the owner's iPhones (not yet downloaded too).
     func restorableBackups() async throws -> [BackupUIFile] {

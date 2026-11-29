@@ -38,6 +38,8 @@ import XCTest
         let show = app.buttons["bahw-show-year"]; XCTAssertTrue(show.waitForExistence(timeout: 5)); show.tap()
         XCTAssertTrue(element("bahw-block-year").waitForExistence(timeout: 5))
         app.swipeDown(); app.buttons["bahw-arrange"].tap()
+        // The arrange bar animates away and the blocks move up with it; tap only once it is gone.
+        XCTAssertTrue(app.buttons["bahw-arrange"].waitForNonExistence(timeout: 5), app.debugDescription)
 
         // The habits block's rings log on tap (testHabitIconFitsAndOpensItsRoom covers opening it); Quran opens directly.
         element("bahw-block-quran").tap()
@@ -145,7 +147,12 @@ import XCTest
         let habits = app.descendants(matching: .any).matching(identifier: "bahw-block-habits").firstMatch
         XCTAssertTrue(habits.waitForExistence(timeout: 15))
         habits.press(forDuration: 0.7)
-        app.buttons["bahw-size-habits"].tap(); app.buttons["كبيرة"].tap(); app.buttons["bahw-arrange"].tap()
+        // The size menu opens once arranging has settled; its options are then on screen.
+        let sizeMenu = app.buttons["bahw-size-habits"]
+        XCTAssertTrue(app.buttons["bahw-arrange"].waitForExistence(timeout: 5) && sizeMenu.waitForExistence(timeout: 5), app.debugDescription)
+        sizeMenu.tap()
+        let large = app.buttons["كبيرة"]
+        XCTAssertTrue(large.waitForExistence(timeout: 5), app.debugDescription); large.tap(); app.buttons["bahw-arrange"].tap()
         // The large block names the next habit under its grid, with the wide block's wording.
         let largeNext = app.buttons["bahw-habits-next"]
         XCTAssertTrue(largeNext.waitForExistence(timeout: 5), app.debugDescription)

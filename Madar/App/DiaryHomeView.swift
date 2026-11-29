@@ -6,6 +6,7 @@ import AppKit
 #endif
 import MadarCore
 import MadarDesign
+import MadarData
 
 enum DiaryType {
     static let title = Font.custom("thmanyahserifdisplay-Bold", size: 28, relativeTo: .largeTitle)
@@ -92,6 +93,8 @@ struct DiaryHomeView: View {
     @State private var injectedReadFailure = false
 #endif
     @State private var refreshGeneration = 0
+    /// A backup (the first automatic one runs at launch) holds the diary's reads; the page waits for it instead of showing an error.
+    @State private var refreshAfterMaintenance = false
     private var service: AppDiaryService { AppDiaryService(app: app) }
     private func rootDayView(_ snapshot: DiaryHomeSnapshot, memoryRail: AnyView?) -> some View {
         DiaryDayView(app: app, day: snapshot.today, initialEntryID: rootParams.entryID, initialEntryRouteID: rootParams.routeID,
@@ -241,6 +244,11 @@ struct DiaryHomeView: View {
             guard let requestID else { pendingDiaryRootRequestID = nil; return }
             pendingDiaryRootRequestID = requestID
             applyPendingDiaryRootIfReady()
+        }
+        .onChange(of: app.maintenanceInProgress) { _, busy in
+            guard !busy, refreshAfterMaintenance else { return }
+            refreshAfterMaintenance = false
+            Task { await refresh() }
         }
         .onChange(of: app.diaryRootDraftBlockers) { _, _ in
             applyPendingDiaryRootIfReady()
@@ -637,6 +645,9 @@ struct DiaryHomeView: View {
                 let next = pendingFollowUps.first
                 intentionFollowUp = next
             }
+        } catch BackupOperationError.busy where app.maintenanceInProgress {
+            guard generation == refreshGeneration, !Task.isCancelled else { return }
+            refreshAfterMaintenance = true
         } catch {
             guard generation == refreshGeneration, !Task.isCancelled else { return }
             snapshot = nil

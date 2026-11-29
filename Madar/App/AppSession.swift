@@ -314,6 +314,9 @@ final class AppSession {
         try prepareHabitFixture(group: group)
         try prepareMoneyFixture(group: group)
         try prepareMihbaraFixture(group: group)
+        // Fixture photos are written straight into the store; the app's own writes always hash them, and the backup refuses a row
+        // whose bytes do not match its hash, so the first automatic backup at launch would fail on a fixture.
+        try sealUITestFixtureMediaHashes()
         // Opens a room at launch for layout checks (iPad captures cannot tap the sidebar).
         if ProcessInfo.processInfo.environment["MADAR_UI_STORE_ID"] != nil, let tab = ProcessInfo.processInfo.environment["MADAR_UI_START_TAB"] { selectedTab = tab }
         #endif
@@ -865,6 +868,9 @@ final class AppSession {
     func resumeWriters() {
         maintenanceInProgress = false
         MihbaraReadingSaveCoordinator.storeMaintenanceEnded(for: self)
+        // Rooms that read while a backup held the store (the weekly one runs at launch) read again now, instead of keeping
+        // «انتظر انتهاء العملية الحالية» on screen until the next write.
+        refreshAfterCommit()
         Task {
             do {
                 guard try await drainInbox() else { return }

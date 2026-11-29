@@ -948,6 +948,10 @@ struct MihbaraHomeView: View {
                 }.frame(height: 125).padding(.horizontal, 65).accessibilityHidden(true)
                 TextField("ابحث في كتبك…", text: $libraryQuery).font(MadarTypography.body()).padding(15).background(theme.surface, in: .capsule).accessibilityIdentifier("mihbara-library-search")
                 Picker("رفّ الكتب", selection: $libraryShelf) { Text("كل الكتب").tag("all"); Text("أقرؤها الآن").tag("reading"); Text("أبي أقرأها").tag("want"); Text("أنهيتها").tag("finished"); Text("قديمًا").tag("old") }.pickerStyle(.menu)
+                MihbaraQuoteSearchSection(query: libraryQuery, books: r.books, app: app, digits: service.digits) { hit in
+                    guard let book = r.book(hit.bookID) else { return }
+                    openBook(book, locatorJSON: hit.locator)
+                }
                 MihbaraTextSearchSection(query: libraryQuery, books: r.books, service: service) { hit in
                     guard let book = r.book(hit.bookID) else { return }
                     openBook(book, page: hit.pdfPage, locatorJSON: hit.locatorJSON)

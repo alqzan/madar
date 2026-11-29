@@ -313,6 +313,11 @@ struct MadarRootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var messagesPopup = false
+    /// The sheet really on screen (a room's own cover can stop it from appearing although `messagesPopup` is set).
+    @State private var messagesPopupAppeared = false
+    @State private var messagesPopupClose: Task<Void, Never>?
+    /// The pop-up comes on a real return to Madar, not when Control Center, an alert or the share sheet closes.
+    @State private var returnedFromBackground = false
     @State private var messagesRevealed = false
     #if DEBUG
     @State private var testPadSizeClass: UserInterfaceSizeClass?
@@ -357,14 +362,26 @@ struct MadarRootView: View {
             NavigationStack { MoneyMessagesView(app: session, revealed: $messagesRevealed) }
                 .environment(\.roomTheme, RoomTheme(room: "mal", dark: dark)).madarSheetErrorAlert(session)
                 .presentationDragIndicator(.visible)
+                .onAppear { messagesPopupAppeared = true; session.messagesPopupShowing = true }
+                .onDisappear { messagesPopupAppeared = false; session.messagesPopupShowing = false }
         }
         .onChange(of: session.messagesPopupRequest) { _, _ in presentPendingMessages(force: true) }
-        .onChange(of: messagesPopup) { _, shown in session.messagesPopupShowing = shown }
+        .onChange(of: messagesPopup) { _, shown in
+            guard shown else { return }
+            // A room's own sheet or cover was up, so nothing appeared: let go, so the lobby and the next open are not blocked.
+            Task {
+                try? await Task.sleep(for: .seconds(1))
+                if messagesPopup, !messagesPopupAppeared { messagesPopup = false }
+            }
+        }
         // The last message sorted: the pop-up closes itself instead of leaving «لا شيء ينتظر» on screen (after a beat, so a follow-up sheet can open).
         .onChange(of: session.moneyRevision) { _, _ in
             guard messagesPopup else { return }
-            Task {
+            // Sorting several messages quickly checks once, after the last one.
+            messagesPopupClose?.cancel()
+            messagesPopupClose = Task {
                 try? await Task.sleep(for: .seconds(1.2))
+                guard !Task.isCancelled else { return }
                 if messagesPopup, AppBahwService(session: session).pendingBankDecisions() == 0 { messagesPopup = false }
             }
         }
@@ -431,7 +448,7 @@ struct MadarRootView: View {
             // The crash log from the owner's iPhone (3 Nov, termination 0xDEAD10CC) shows the app suspended while a SwiftData read
             // held the store's file lock. Asking the system for a few seconds when the app leaves the screen lets that work finish first.
             // A pop-up that could not appear (a room's own sheet was up) must not stay "shown" and block the next open.
-            if phase == .background { messagesPopup = false }
+            if phase == .background { messagesPopup = false; returnedFromBackground = true }
             if phase != .active {
                 let task = StoreSettleBackgroundTask()
                 let identifier = UIApplication.shared.beginBackgroundTask(withName: "madar.store.settle") {
@@ -448,6 +465,8 @@ struct MadarRootView: View {
                 }
             }
             if phase == .active && !session.maintenanceInProgress {
+                let opened = returnedFromBackground
+                returnedFromBackground = false
                 // Returning to the app used to reload, rebuild every widget and drain the inbox before the first frame moved.
                 // The first frame now shows what is already on screen; the refresh follows once the system animation has settled.
                 Task {
@@ -469,7 +488,7 @@ struct MadarRootView: View {
                     catch { session.errorMessage = "لم تكتمل النسخة التلقائية. \(madarUserMessage(error))" }
                     session.requestPrayerNotificationRefresh()
                     // After the inbox drain, so a message the Shortcut queued while Madar was closed is counted too.
-                    presentPendingMessages(force: false)
+                    if opened { presentPendingMessages(force: false) }
                 }
             }
         }

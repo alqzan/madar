@@ -101,6 +101,8 @@ struct DiaryInlineComposer: View {
     @State private var loadedText = ""
     /// «يوم يشبه هذا اليوم» (owner, 29 Nov 2026): the past day closest to what is being written, found on the device.
     @State private var similar: DiarySimilarDays.Match?
+    /// The words the shown match was found for.
+    @State private var similarFor: String?
     @State private var similarCorpus: [GregorianDay: String]?
     @State private var similarPlaces: [GregorianDay: [String]] = [:]
     @State private var similarOpen: DiarySimilarRoute?
@@ -126,12 +128,12 @@ struct DiaryInlineComposer: View {
         Button { similarOpen = DiarySimilarRoute(day: match.day) } label: {
             HStack(spacing: 6) {
                 Image(systemName: "sparkles").font(.system(size: 12, weight: .semibold))
-                Text("يشبه يومًا كتبته في " + app.dateLabels(match.day).combined)
+                Text("يشبه يومًا كتبته في " + app.dateLabels(match.day, first: FirstCalendar(rawValue: app.string("notes.calendarFirst")) ?? .gregorian).combined)
                     .font(MadarTypography.fine()).lineLimit(1).minimumScaleFactor(0.85)
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.backward").font(.system(size: 10, weight: .semibold))
+                Image(systemName: "chevron.backward").font(.system(size: 12, weight: .semibold))
             }
-            .foregroundStyle(theme.color("accentText")).frame(minHeight: 32).contentShape(Rectangle())
+            .foregroundStyle(theme.color("accentText")).frame(minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(.madarPlain).transition(.opacity)
         .accessibilityIdentifier("diary-similar-day")
@@ -143,6 +145,8 @@ struct DiaryInlineComposer: View {
         guard edit == nil, margin == nil else { similar = nil; return }
         let draft = text
         guard DiarySimilarDays.words(draft).count >= DiarySimilarDays.minimumDraftWords else { similar = nil; return }
+        // A match found for words that are now gone (a name deleted) leaves at once; typing on keeps it in place until the pause.
+        if let shown = similarFor, !draft.hasPrefix(shown) { similarFor = nil; if reduceMotion { similar = nil } else { withAnimation(.easeOut(duration: 0.2)) { similar = nil } } }
         do { try await Task.sleep(for: .milliseconds(1200)) } catch { return }
         if similarCorpus == nil {
             guard let index = try? await service.searchIndexOffMain() else { return }
@@ -158,6 +162,7 @@ struct DiaryInlineComposer: View {
         let places = similarPlaces
         let match = await Task.detached(priority: .utility) { DiarySimilarDays.best(for: draft, among: corpus, places: places, excluding: excluded) }.value
         guard !Task.isCancelled else { return }
+        similarFor = draft
         if reduceMotion { similar = match } else { withAnimation(.easeOut(duration: 0.25)) { similar = match } }
     }
 
