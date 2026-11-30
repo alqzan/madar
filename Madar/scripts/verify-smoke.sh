@@ -3,6 +3,7 @@
 # store, wait for its first ready screen, check for a crash, and save a screenshot.
 # Usage: bash scripts/verify-smoke.sh [KEY=VALUE ...]   e.g. MADAR_UI_HABIT_FIXTURE=showcase
 # SIMULATOR may be the iPhone (default) or the approved iPad; SKIP_BUILD=1 reuses the last Debug build.
+# SMOKE_SETTLE waits that many seconds after the ready screen before the screenshot (default 0).
 # SMOKE_TIMEOUT sets the maximum number of seconds to wait for a ready screen (default 45).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -48,6 +49,8 @@ while [[ ! -s "$MARKER" && $SECONDS -lt $READY_TIMEOUT ]] && kill -0 "$pid" 2>/d
 done
 ready_after=$SECONDS
 screen=$(cat "$MARKER" 2>/dev/null || true)
+# SMOKE_SETTLE (seconds, default 0): wait after the ready screen so a room's data and the launch backup settle before the screenshot.
+sleep "${SMOKE_SETTLE:-0}"
 SHOT="$OUT/smoke-$STAMP.png"
 screenshot_result="Screenshot: $SHOT"
 screenshot_ok=true
