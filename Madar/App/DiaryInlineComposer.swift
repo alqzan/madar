@@ -79,7 +79,7 @@ struct DiaryInlineComposer: View {
     /// A quiet, non-error line (for example where a photo went).
     @State private var notice: String?
     @State private var draftTask: Task<Void, Never>?
-    @State private var photo: PhotosPickerItem?
+    @State private var photos: [PhotosPickerItem] = []
     @State private var loaded = false
     /// The text last written to the store, so reopening or leaving never rewrites an unchanged draft.
     @State private var lastSaved = ""
@@ -260,7 +260,7 @@ struct DiaryInlineComposer: View {
             ToolbarItemGroup(placement: .keyboard) {
                 if focused, edit == nil, !expanded {
                     if margin == nil {
-                    PhotosPicker(selection: $photo, matching: .images) { Image(systemName: "photo") }.accessibilityLabel("أضف صورة").accessibilityIdentifier("diary-keyboard-photo")
+                    PhotosPicker(selection: $photos, maxSelectionCount: 10, matching: .images) { Image(systemName: "photo") }.accessibilityLabel("أضف صورة").accessibilityIdentifier("diary-keyboard-photo")
                         .simultaneousGesture(TapGesture().onEnded { holdCommit = true })
                     if UIImagePickerController.isSourceTypeAvailable(.camera) {
                         Button { holdCommit = true; focused = false; cameraOpen = true } label: { Image(systemName: "camera") }
@@ -286,7 +286,7 @@ struct DiaryInlineComposer: View {
             }
         }
         .onChange(of: focusTick) { _, _ in if !expanded { focused = true } else { focusRich() } }
-        .onChange(of: photo) { _, item in if let item { Task { await addPhoto(item) } } }
+        .onChange(of: photos) { _, items in if !items.isEmpty { Task { await addPhotos(items) } } }
         .onChange(of: expanded) { _, open in
             if open {
                 loadRichField(from: field.wrappedValue)
@@ -465,7 +465,7 @@ struct DiaryInlineComposer: View {
     private var collapsedRow: some View {
         HStack(alignment: .bottom, spacing: 8) {
             if margin == nil {
-                PhotosPicker(selection: $photo, matching: .images) {
+                PhotosPicker(selection: $photos, maxSelectionCount: 10, matching: .images) {
                     Image(systemName: "photo").font(.system(size: 19)).frame(width: 44, height: 44).contentShape(Circle())
                 }.buttonStyle(.madarPlain).foregroundStyle(theme.color("ink3Text")).disabled(edit != nil || saving)
                     .accessibilityLabel("أضف صورة").accessibilityIdentifier("diary-inline-photo")
@@ -513,7 +513,7 @@ struct DiaryInlineComposer: View {
         return HStack(spacing: 6) {
             if dictationFirst { editorRecord(primary: true) }
             if margin == nil {
-                PhotosPicker(selection: $photo, matching: .images, photoLibrary: .shared()) {
+                PhotosPicker(selection: $photos, maxSelectionCount: 10, matching: .images, photoLibrary: .shared()) {
                     Image(systemName: "photo").frame(width: 44, height: 44).contentShape(Rectangle())
                 }.buttonStyle(.madarPlain).disabled(edit != nil || saving).accessibilityLabel("أضف صورة").accessibilityIdentifier("diary-editor-photo")
             }
@@ -733,8 +733,12 @@ struct DiaryInlineComposer: View {
             saved()
         } catch { failure = madarUserMessage(error) }
     }
+    /// Owner, 30 Nov 2026: several photos chosen at once are added one after another, in the order they were picked.
+    private func addPhotos(_ items: [PhotosPickerItem]) async {
+        defer { photos = []; holdCommit = false }
+        for item in items { await addPhoto(item) }
+    }
     private func addPhoto(_ item: PhotosPickerItem) async {
-        defer { photo = nil; holdCommit = false }
         do {
             guard let data = try await item.loadTransferable(type: Data.self),
                   let copy = await Task.detached(priority: .userInitiated, operation: { DiaryPhotoLibrary.smallCopy(of: data) }).value else {

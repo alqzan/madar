@@ -264,6 +264,8 @@ struct DiaryDayView: View {
                                     let flow = page.lines.filter { $0.kind != "intention" }
                                     let mediaByEntry = Dictionary(grouping: page.media, by: \.entryID)
                                     let runs = autoRuns(flow, mediaByEntry: mediaByEntry)
+                                    // Owner, 30 Nov 2026: two or more photos on the day are one gallery, placed at the first line that carries a photo.
+                                    let pagerLine = page.photos.count >= 2 ? flow.first(where: { line in (mediaByEntry[line.id] ?? []).contains { media in media.kind == "photo" } })?.id : nil
                                     ForEach(flow, id: \.id) { line in
                                         let attached = mediaByEntry[line.id] ?? []
                                         let hasAudio = attached.contains { $0.kind == "audio" }
@@ -276,7 +278,13 @@ struct DiaryDayView: View {
                                             lineRow(line, page: page).id("diary-entry-" + line.id)
                                             if let run = runs[line.id], run.texts.count >= 2, run.last == line.id { collapseRunButton(run) }
                                         }
-                                        ForEach(attached.filter { $0.kind != "missing" }) { media in
+                                        if line.id == pagerLine {
+                                            DiaryPhotoPager(photos: page.photos, open: { photoViewer = .init(id: $0.uuidString) })
+                                                .padding(.vertical, 10).padding(.leading, DiaryDayMetrics.contentLeading).padding(.trailing, 18)
+                                                .id("diary-photos-" + line.id)
+                                                .contextMenu { lineActions(line, page: page) }
+                                        }
+                                        ForEach(attached.filter { $0.kind != "missing" && !(pagerLine != nil && $0.kind == "photo") }) { media in
                                             DiaryMediaCard(app: app, media: media, transcript: line.text, openPhoto: { photoViewer = .init(id: $0.id.uuidString) })
                                                 .overlay(alignment: .topLeading) {
                                                     if media.kind == "audio" { Text(service.time(line.at, zone: line.tzID)).font(DiaryType.label).lineLimit(1).minimumScaleFactor(0.92).foregroundStyle(theme.color("ink3Text")).frame(width: DiaryDayMetrics.timeColumn).padding(.leading, 6).padding(.top, 20) }
@@ -293,7 +301,7 @@ struct DiaryDayView: View {
                                         }
                                     }
                                     sealedLetterRows
-                                    if !page.media.contains(where: { $0.id == page.photoID }), let data = page.photo {
+                                    if page.photos.count < 2, !page.media.contains(where: { $0.id == page.photoID }), let data = page.photo {
                                         DiaryDataThumbnail(data: data, maxPixel: 900) { image in image.resizable().scaledToFill() }
                                             .frame(maxWidth: .infinity).aspectRatio(4 / 3, contentMode: .fit)
                                             .clipShape(.rect(cornerRadius: 16)).padding(.vertical, 12)

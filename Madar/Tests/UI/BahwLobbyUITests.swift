@@ -457,6 +457,40 @@ import XCTest
         XCTAssertTrue(app.descendants(matching: .any)["habit-progress"].waitForExistence(timeout: 10), app.debugDescription)
     }
 
+    /// Owner, 30 Nov 2026 («البحث يصير أوامر»): the search also does things — an example fills the field, a found habit is
+    /// logged in place, and «سطر …» writes today's diary line after one tap.
+    func testLobbySearchRunsCommands() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L",
+                                 "MADAR_UI_HABIT_FIXTURE": "lobbySix", "MADAR_UI_NOW": "2026-10-15T20:00:00+03:00", "MADAR_UI_THEME": "light"]
+        app.launch(); finishOnboarding(app)
+        let search = app.buttons["bahw-search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 15), app.debugDescription); search.tap()
+        let field = app.textFields["madar-search-field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 8), app.debugDescription)
+        // Before typing, an example shows what it understands; a tap writes it in and offers its command.
+        let example = app.buttons["madar-search-example-mal"]
+        XCTAssertTrue(example.waitForExistence(timeout: 5), app.debugDescription); example.tap()
+        XCTAssertTrue(app.buttons["madar-search-command-expense"].waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons["امسح البحث"].tap()
+        // A found habit can be logged from its row.
+        field.tap(); XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), app.debugDescription)
+        field.typeText("الماء")
+        let log = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "madar-search-habit-log-")).firstMatch
+        XCTAssertTrue(log.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertGreaterThanOrEqual(log.frame.height.rounded(), 44)
+        app.buttons["امسح البحث"].tap()
+        // «سطر …» writes the line on today's page once tapped, and the diary opens on it.
+        field.tap(); field.typeText("سطر يوم هادئ")
+        let line = app.buttons["madar-search-command-diary-line"]
+        XCTAssertTrue(line.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(line.label.contains("يوم هادئ"), line.label)
+        line.tap()
+        let written = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "يوم هادئ")).firstMatch
+        XCTAssertTrue(written.waitForExistence(timeout: 15), app.debugDescription)
+    }
+
     func testLobbySearchKeepsMatchesWhenOneRoomFailsAndCanRetry() {
         continueAfterFailure = false
         let app = XCUIApplication()

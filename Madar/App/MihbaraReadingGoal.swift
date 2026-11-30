@@ -252,6 +252,11 @@ struct MihbaraReadingGoalCard: View {
                 .accessibilityIdentifier("mihbara-goal-column-" + day.id)
             }
         }
+        // «رسوم تلمسها»: a sideways drag moves the selection across the seven days, as a tap does; the line under the columns names it.
+        .chartScrub(count: goal.days.count, selection: Binding(
+            get: { goal.days.firstIndex { $0.id == selected } },
+            set: { index in if let index, goal.days.indices.contains(index) { selected = goal.days[index].id } }
+        ), gap: 8, keepsSelection: true)
         .overlay(alignment: .bottom) {
             if target > 0 {
                 GeometryReader { g in

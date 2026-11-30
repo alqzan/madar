@@ -249,6 +249,21 @@ struct HabitRoomAnalysis: View {
         }.accessibilityIdentifier("habits-hours")
     }
 
+    /// Count forms of the trend's period, matching the unit the card names.
+    private var trendUnitForms: [String] {
+        guard chosenIsLonger else { return ["أسبوع واحد", "أسبوعان", "أسابيع", "أسبوعًا"] }
+        switch chosen?.summary.current?.rule.band ?? .weekly {
+        case .monthly: return ["شهر واحد", "شهران", "أشهر", "شهرًا"]
+        case .yearly: return ["سنة واحدة", "سنتان", "سنوات", "سنة"]
+        default: return ["فترة واحدة", "فترتان", "فترات", "فترة"]
+        }
+    }
+    /// «قبل ٣ أسابيع، ٧٥٪» under the finger; the newest period reads «هذه الفترة».
+    private func trendReadout(_ rates: [Double?], _ i: Int, unit: [String]) -> String {
+        let back = rates.count - 1 - i
+        let when = back == 0 ? "هذه الفترة" : "قبل " + arabicCount(back, unit, digits)
+        return when + "، " + (rates[i].map { percent($0) } ?? "لا بيانات")
+    }
     private func trendCard(_ rates: [Double?], _ trend: HabitRoomInsights.Trend) -> some View {
         let unit = !chosenIsLonger ? "أسابيع" : { switch chosen?.summary.current?.rule.band ?? .weekly { case .monthly: "أشهر"; case .yearly: "سنوات"; default: "فترات" } }()
         var text: String
@@ -265,7 +280,8 @@ struct HabitRoomAnalysis: View {
             if dynamicTypeSize.isAccessibilitySize {
                 ForEach(Array(rates.enumerated()).compactMap { i, r in r.map { (i, $0) } }, id: \.0) { _, r in Text(percent(r)).font(HabitType.caption()) }
             } else {
-                HabitTrendLine(values: rates, colour: falling ? theme.risk : theme.accent, fill: theme.accentFill.opacity(0.14), ring: theme.surface)
+                HabitTrendLine(values: rates, colour: falling ? theme.risk : theme.accent, fill: theme.accentFill.opacity(0.14), ring: theme.surface,
+                               theme: theme, readout: { i in trendReadout(rates, i, unit: trendUnitForms) })
                     .frame(height: 70).accessibilityHidden(true)
             }
         }.accessibilityIdentifier("habits-trend")
@@ -340,6 +356,12 @@ struct HabitRoomAnalysis: View {
         let labels = session.yearLabels(today.year)
         return .init(primary: "سنة " + digits.string(today.year), secondary: labels.primary == digits.string(today.year) + " م" ? labels.secondary : labels.primary)
     }
+    /// «٢٠ يناير ٢٠٢٦، ٨٠٪» under the finger: both calendars for the day, then its rate.
+    private func yearReadout(_ day: GregorianDay, _ rates: [GregorianDay: Double]) -> String {
+        let when = session.dateLabels(day).combined
+        if day > today { return when + "، لم يأتِ بعد" }
+        return when + "، " + (rates[day].map { percent($0) } ?? "لا بيانات")
+    }
     private func level(_ rate: Double?) -> Color {
         guard let rate else { return .clear }
         return rate <= 0 ? theme.accentFill.opacity(0.14) : rate < 0.5 ? theme.accentFill.opacity(0.4) : rate < 1 ? theme.accentFill.opacity(0.7) : theme.accent
@@ -356,7 +378,8 @@ struct HabitRoomAnalysis: View {
                     let mark = m.index - 1 == extremes?.best ? theme.accent : m.index - 1 == extremes?.worst ? theme.risk : theme.secondaryInk
                     HStack(spacing: 6) {
                         Text(monthNames[m.index - 1]).font(HabitType.fine()).foregroundStyle(mark).lineLimit(1).minimumScaleFactor(0.7).frame(width: 62, alignment: .leading)
-                        HabitYearRow(start: m.start, length: m.length, today: today, rates: rates, theme: theme, level: level).frame(height: 8)
+                        HabitYearRow(start: m.start, length: m.length, today: today, rates: rates, theme: theme, level: level,
+                                     readout: { day in yearReadout(day, rates) }).frame(height: 8)
                     }
                 }
                 HStack(spacing: 6) {
@@ -408,6 +431,10 @@ struct HabitRoomAnalysis: View {
 /// The trend as a line over a soft area, newest at the leading edge as the canvas draws it (time runs right to left).
 private struct HabitTrendLine: View {
     let values: [Double?]; let colour: Color; let fill: Color; let ring: Color
+    let theme: RoomTheme
+    /// «رسوم تلمسها»: the period under the finger (index into `values`, oldest first) and its readout text.
+    let readout: (Int) -> String
+    @State var scrub: Int?
     var body: some View {
         Canvas { context, size in
             let pts: [CGPoint] = values.enumerated().compactMap { i, v in
@@ -423,6 +450,25 @@ private struct HabitTrendLine: View {
             let dot = CGRect(x: last.x - 5, y: last.y - 5, width: 10, height: 10)
             context.fill(Path(ellipseIn: dot), with: .color(colour)); context.stroke(Path(ellipseIn: dot), with: .color(ring), lineWidth: 2)
         }
+        // The newest period sits at the left (time runs right to left); each point is drawn at width - 10 - i·step.
+        .chartScrub(count: values.count, selection: $scrub, keepsSelection: false) { location, width, _ in
+            guard !values.isEmpty else { return nil }
+            guard values.count > 1, width > 20 else { return 0 }
+            let step = (width - 20) / CGFloat(values.count - 1)
+            return min(max(Int(((width - 10 - location.x) / step).rounded()), 0), values.count - 1)
+        }
+        .overlay {
+            if let i = scrub, values.indices.contains(i) {
+                GeometryReader { g in
+                    let step = values.count > 1 ? (g.size.width - 20) / CGFloat(values.count - 1) : 0
+                    MadarScrubBubble(anchorX: g.size.width - 10 - CGFloat(i) * step, containerWidth: g.size.width, top: -4,
+                                     identifier: "habits-trend-scrub-readout") {
+                        Text(readout(i)).font(HabitType.fine()).foregroundStyle(theme.ink)
+                    }
+                    .environment(\.roomTheme, theme)
+                }
+            }
+        }
     }
 }
 
@@ -430,6 +476,9 @@ private struct HabitTrendLine: View {
 private struct HabitYearRow: View {
     let start: GregorianDay; let length: Int; let today: GregorianDay; let rates: [GregorianDay: Double]; let theme: RoomTheme
     let level: (Double?) -> Color
+    /// «رسوم تلمسها»: the day under the finger (index from the first day) and its readout text.
+    var readout: (GregorianDay) -> String = { _ in "" }
+    @State var scrub: Int?
     var body: some View {
         Canvas { context, size in
             let gap: CGFloat = 2, cell = min(9, (size.width - 30 * gap) / 31)
@@ -441,6 +490,25 @@ private struct HabitYearRow: View {
                 else { context.stroke(path, with: .color(theme.ink.opacity(0.09)), lineWidth: 1) }
                 if day == today { context.stroke(path, with: .color(theme.ink), lineWidth: 1.5) }
             }
-        }.accessibilityHidden(true)
+        }
+        .accessibilityHidden(true)
+        // Day d sits at distance d·pitch from the reading edge (the right); the readout shows its date and rate.
+        .chartScrub(count: length, selection: $scrub, keepsSelection: false) { location, width, _ in
+            guard length > 0 else { return nil }
+            let gap: CGFloat = 2, cell = min(9, (width - 30 * gap) / 31), pitch = max(1, cell + gap)
+            return min(max(Int(((width - location.x) / pitch).rounded(.down)), 0), length - 1)
+        }
+        .overlay {
+            if let d = scrub, d < length {
+                GeometryReader { g in
+                    let gap: CGFloat = 2, cell = min(9, (g.size.width - 30 * gap) / 31), pitch = max(1, cell + gap)
+                    MadarScrubBubble(anchorX: g.size.width - CGFloat(d) * pitch - cell / 2, containerWidth: g.size.width, top: -30,
+                                     identifier: "habits-year-scrub-readout") {
+                        Text(readout(start.adding(days: d))).font(HabitType.fine()).foregroundStyle(theme.ink)
+                    }
+                    .environment(\.roomTheme, theme)
+                }
+            }
+        }
     }
 }

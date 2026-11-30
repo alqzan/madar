@@ -13,6 +13,24 @@ import XCTest
         return app
     }
 
+    /// Owner, 30 Nov 2026 («رسوم تلمسها»): a finger dragged across the bars selects the bar it ends on — the one under it,
+    /// not its mirror in the right-to-left layout.
+    func testDraggingAcrossBarsSelectsTheBarUnderTheFinger() throws {
+        continueAfterFailure = false
+        let app = openAnalysis(fixture: "analysis")
+        let bars = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "money-analysis-day-"))
+        XCTAssertTrue(bars.firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        let frames = bars.allElementsBoundByIndex.map(\.frame).filter { $0.width > 0 }
+        XCTAssertGreaterThanOrEqual(frames.count, 3, app.debugDescription)
+        let start = try XCTUnwrap(frames.max { $0.midX < $1.midX }), end = try XCTUnwrap(frames.min { $0.midX < $1.midX })
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        origin.withOffset(CGVector(dx: start.midX, dy: start.midY))
+            .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: end.midX, dy: end.midY)))
+        let target = bars.allElementsBoundByIndex.first { $0.frame == end }
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: try XCTUnwrap(target))
+        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed, app.debugDescription)
+    }
+
     /// FB-39 (owner, 6 Nov): the calendar month (October 2026 on the 16th) and the year as twelve months.
     func testMonthAndYearPeriods() throws {
         continueAfterFailure = false

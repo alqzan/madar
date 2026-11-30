@@ -66,4 +66,21 @@ import XCTest
         app.buttons["diary-today"].tap()
         XCTAssertTrue(app.staticTexts["سطر سريع من الواجهة"].waitForExistence(timeout: 10), app.debugDescription)
     }
+    func testTodaysPhotosPageThroughOneGallery() throws {
+        continueAfterFailure = false
+        let app = launch("photos")
+        let month = app.descendants(matching: .any)["diary-front-month"]
+        for _ in 0..<4 where !month.isOnScreen(in: app) { app.swipeUp(velocity: .slow) }
+        let today = app.buttons["diary-front-day-2026-10-15"]
+        XCTAssertTrue(today.waitForExistence(timeout: 10), app.debugDescription)
+        today.tapCentre()
+        let pager = app.descendants(matching: .any)["diary-photo-pager"]
+        XCTAssertTrue(pager.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "diary-photo-page").count, 3, "Three photos; the missing one is not a page")
+        XCTAssertEqual(pager.value as? String, "١ من ٣")
+        pager.swipeRight()
+        // In Arabic (RTL) the next photo is to the left, so the finger moves left to right; the page settles after the swipe.
+        let second = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "٢ من ٣"), object: pager)
+        XCTAssertEqual(XCTWaiter.wait(for: [second], timeout: 5), .completed, String(describing: pager.value))
+    }
 }

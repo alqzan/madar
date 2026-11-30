@@ -4,6 +4,7 @@ import MadarCommands
 import MadarCore
 import MadarData
 import MadarDesign
+import MadarMoney
 
 // Owner, 22 Nov 2026 (mockup «ابحث في مدار», approved): one search from the lobby that finds a habit, a diary line,
 // a book, a surah or a money movement, and opens it in its room. It only reads what each room already owns;
@@ -148,6 +149,8 @@ struct MadarSearchHit: Identifiable, Equatable, Sendable {
 struct MadarSearchView: View {
     let session: AppSession
     let onSelect: (URL) -> Void
+    /// A command that writes (a diary line, a habit) runs after the sheet closes, like a selected result opens.
+    var onRequest: (MadarIntentRequest) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -173,6 +176,15 @@ struct MadarSearchView: View {
     private var unreadableRooms: [MadarSearchHit.Room] {
         MadarSearchHit.Room.allCases.filter { currentResults?.unreadableRooms.contains($0) == true }
     }
+    private var rooms: Set<MadarSearchHit.Room> {
+        Set(MadarSearchHit.Room.allCases.filter { room in
+            switch room { case .habits: session.roomEnabled(.habits); case .notes: session.roomEnabled(.notes); case .mihbara: session.roomEnabled(.mihbara)
+            case .quran: session.roomEnabled(.quran); case .mal: session.roomEnabled(.mal) }
+        })
+    }
+    private var commands: [MadarSearchCommand] {
+        MadarSearchCommands.commands(for: query, rooms: rooms, currencyExponent: CurrencyExponents.specified.exponent(session.string("core.currency")))
+    }
     private var searching: Bool {
         request.needle.count >= 2 && request.canRead && !request.maintenance &&
             (result?.request != request || result?.attempt != attempt)
@@ -185,13 +197,17 @@ struct MadarSearchView: View {
                     if request.needle.count < 2 {
                         Text("اكتب حرفين أو أكثر: اسم عادة، سطر من مذكراتك، كتاب، سورة، أو اسم متجر.")
                             .font(MadarTypography.body()).foregroundStyle(theme.secondaryInk).padding(.top, 8)
+                        examples
+                    }
+                    if !commands.isEmpty { commandSection }
+                    if request.needle.count < 2 {
                     } else if request.maintenance {
                         Text("يتوفر البحث بعد انتهاء صيانة البيانات.")
                             .font(MadarTypography.body()).foregroundStyle(theme.secondaryInk).padding(.top, 8)
                     } else if !request.canRead {
                         Text("يتوفر البحث بعد فتح قفل الجهاز.")
                             .font(MadarTypography.body()).foregroundStyle(theme.secondaryInk).padding(.top, 8)
-                    } else if hits.isEmpty && !searching && unreadableRooms.isEmpty {
+                    } else if hits.isEmpty && !searching && unreadableRooms.isEmpty && commands.isEmpty {
                         Text("لا شيء في مدار يحتوي «\(query)».").font(MadarTypography.body()).foregroundStyle(theme.secondaryInk).padding(.top, 8)
                             .accessibilityIdentifier("madar-search-empty")
                     }
@@ -209,6 +225,7 @@ struct MadarSearchView: View {
                 }
                 .padding(.horizontal, 16).padding(.bottom, 24)
                 .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: hits)
+                .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: commands)
             }
             .safeAreaInset(edge: .top, spacing: 0) { field }
             .background(theme.background.ignoresSafeArea())
@@ -232,6 +249,66 @@ struct MadarSearchView: View {
     private struct Refresh: Equatable {
         let request: Request
         let attempt: Int
+    }
+
+    /// «ابحث في مدار» also does: before typing, three examples show what it understands; a tap writes one in.
+    @ViewBuilder private var examples: some View {
+        let items = MadarSearchCommands.examples(rooms: rooms)
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("أو اكتب ما تريد فعله").font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(items, id: \.text) { item in
+                            Button { query = item.text; focused = true } label: {
+                                Text(item.text).font(MadarTypography.caption()).padding(.horizontal, 12).frame(minHeight: 44)
+                                    .background(RoomTheme(room: item.room.theme, dark: colorScheme == .dark).accentFill.opacity(0.14), in: .capsule)
+                            }
+                            .buttonStyle(.madarPressableTile)
+                            .accessibilityIdentifier("madar-search-example-" + item.room.rawValue)
+                        }
+                    }
+                }
+                .scrollClipDisabled()
+            }
+            .padding(.top, 4)
+        }
+    }
+
+    private var commandSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("افعل").font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
+            ForEach(commands) { command in
+                let room = RoomTheme(room: command.room.theme, dark: colorScheme == .dark)
+                Button { run(command) } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: command.icon).font(.body.weight(.semibold)).foregroundStyle(room.onAccent)
+                            .frame(width: 34, height: 34).background(room.accentFill, in: .circle).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(command.title).font(MadarTypography.body().bold()).lineLimit(2).multilineTextAlignment(.leading)
+                            Text(command.detail).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk).lineLimit(1)
+                        }
+                        Spacer(minLength: 4)
+                        Image(systemName: "return").font(.caption.weight(.semibold)).foregroundStyle(theme.secondaryInk).accessibilityHidden(true)
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                    .background(theme.surface, in: .rect(cornerRadius: 16))
+                    .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(room.accentFill.opacity(0.35), lineWidth: 1) }
+                }
+                .buttonStyle(.madarPressableTile)
+                .accessibilityIdentifier("madar-search-command-" + command.id)
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+            }
+        }
+    }
+
+    private func run(_ command: MadarSearchCommand) {
+        switch command.action {
+        case .open(let url): onSelect(url)
+        case .diaryLine(let line): onRequest(.diaryLine(text: line, day: "today", id: UUID()))
+        }
+        dismiss()
     }
 
     private var readFailure: some View {
@@ -285,6 +362,18 @@ struct MadarSearchView: View {
         }
         .buttonStyle(.madarPressableTile)
         .accessibilityIdentifier("madar-search-hit-" + hit.id)
+        .overlay(alignment: .trailing) {
+            // A found habit is also logged from here, without opening it first.
+            if hit.room == .habits, let habit = UUID(uuidString: String(hit.id.dropFirst("habit-".count))) {
+                Button { onRequest(.completeHabit(habitID: habit, id: UUID())); dismiss() } label: {
+                    Text("سجّل").font(MadarTypography.caption().bold()).foregroundStyle(room.onAccent)
+                        .padding(.horizontal, 12).frame(minHeight: 32).background(room.accentFill, in: .capsule)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonStyle(.madarPressableTile).padding(.trailing, 34)
+                .accessibilityIdentifier("madar-search-habit-log-" + habit.uuidString)
+            }
+        }
     }
 
     private func open(_ hit: MadarSearchHit) {

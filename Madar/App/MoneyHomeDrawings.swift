@@ -26,10 +26,14 @@ struct MoneyScrollChart: View, @preconcurrency Animatable {
     var growth: Double = 1
     var animatableData: Double { get { growth } set { growth = newValue } }
     @Environment(\.roomTheme) private var theme
+    /// «رسوم تلمسها»: the curve point under a sideways drag (index into `cycle.curve`), cleared on lift.
+    @State var scrubIndex: Int?
     private var service: AppMoneyService { .init(app: app) }
     var body: some View {
         GeometryReader { proxy in
             let rod: CGFloat = 19, paperWidth = proxy.size.width - rod * 2
+            let plotInset = rod + 8, plotSpan = max(1, paperWidth - 16)
+            let lastIndex = max(1, cycle.curve.count - 1)
             ZStack {
                 Rectangle().fill(theme.surface).padding(.horizontal, rod / 2).padding(.vertical, 8)
                     .shadow(color: theme.color("rod2").opacity(0.18), radius: 4, y: 1)
@@ -102,11 +106,36 @@ struct MoneyScrollChart: View, @preconcurrency Animatable {
                     Spacer(minLength: 0)
                     rodView.frame(width: rod)
                 }
+                if visible, let index = scrubIndex, cycle.curve.indices.contains(index) {
+                    // Day 1 sits on the right (RTL), so the anchor runs from the right edge of the plot.
+                    MadarScrubBubble(anchorX: plotInset + plotSpan - CGFloat(index) / CGFloat(lastIndex) * plotSpan,
+                                     containerWidth: proxy.size.width, top: 4,
+                                     identifier: "money-scroll-chart-scrub-readout") {
+                        scrubReadout(index)
+                    }
+                }
+            }
+            .chartScrub(count: cycle.curve.count, selection: $scrubIndex, inset: plotInset, keepsSelection: false) { location, _, _ in
+                guard visible, !cycle.curve.isEmpty else { return nil }
+                let fromDayOne = plotInset + plotSpan - location.x
+                let step = (fromDayOne / plotSpan * CGFloat(lastIndex)).rounded()
+                return min(max(Int(step), 0), cycle.curve.count - 1)
             }
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilitySummary)
         .accessibilityIdentifier("money-scroll-chart")
+    }
+
+    /// The readout under the finger: that day in both calendars, what was spent that day, and the allowance accrued by then.
+    private func scrubReadout(_ index: Int) -> some View {
+        let point = cycle.curve[index]
+        let day = cycle.startDay.adding(days: point.day - 1)
+        return VStack(alignment: .trailing, spacing: 2) {
+            MadarDateLabel(app.dateLabels(day, compact: true, weekday: true), primaryFont: .custom("thmanyahsans-Bold", size: 11), secondaryFont: .custom("thmanyahsans-Regular", size: 11))
+            Text("صرفت " + service.amount(max(0, cycle.spent[point.day] ?? 0))).font(.custom("thmanyahsans-Regular", size: 11)).foregroundStyle(theme.ink)
+            Text("المستحق حتى هنا " + service.amount(point.accruedMinor)).font(.custom("thmanyahsans-Regular", size: 11)).foregroundStyle(theme.secondaryInk)
+        }
     }
     private var accessibilitySummary: String {
         guard visible else { return "منحنى الدورة مخفي" }

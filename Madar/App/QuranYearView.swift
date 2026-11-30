@@ -16,6 +16,8 @@ struct QuranYearView: View {
     @State private var error: String?
     @State private var loadRequestID = UUID()
     @State private var reloadTask: Task<Void, Never>?
+    /// «رسوم تلمسها»: the cell under the finger (index into `value.days`), cleared on lift.
+    @State var scrubDay: Int?
 #if DEBUG
     @State private var loadCount = 0
 #endif
@@ -47,7 +49,23 @@ struct QuranYearView: View {
                                         let rect = CGRect(x: x, y: CGFloat(i % 7) * (h + gap), width: w, height: h)
                                         context.fill(Path(roundedRect: rect, cornerRadius: 1), with: .color((review ? theme.color("review") : theme.color("hifz")).opacity(n == 0 ? 0.12 : min(1, 0.3 + n * 0.7))))
                                     }
-                                }.frame(height: 78).accessibilityLabel("خريطة النشاط من الأقدم يمينًا إلى اليوم يسارًا")
+                                }.frame(height: 78)
+                                    // «رسوم تلمسها»: the cell under the finger; its date in both calendars and its faces.
+                                    .chartScrub(count: value.days.count, selection: $scrubDay, keepsSelection: false) { location, width, _ in
+                                        heatIndex(location, width: width, count: value.days.count)
+                                    }
+                                    .overlay {
+                                        if let i = scrubDay, value.days.indices.contains(i) {
+                                            GeometryReader { g in
+                                                let gap: CGFloat = 1.5, w = (g.size.width - 52 * gap) / 53
+                                                MadarScrubBubble(anchorX: g.size.width - CGFloat(i / 7) * (w + gap) - w / 2, containerWidth: g.size.width, top: -6,
+                                                                 identifier: "quran-year-scrub-readout") {
+                                                    heatReadout(value.days[i])
+                                                }
+                                            }
+                                        }
+                                    }
+                                    .accessibilityLabel("خريطة النشاط من الأقدم يمينًا إلى اليوم يسارًا")
                                 HStack(alignment: .top) { edgeMonth(value.days.first); Spacer(); edgeMonth(value.days.last) }.foregroundStyle(theme.secondaryInk)
                             }
                             HStack(spacing: 5) { Text("أقل"); ForEach([0.15,0.35,0.6,1.0], id: \.self) { a in RoundedRectangle(cornerRadius: 2).fill(theme.color(review ? "review" : "hifz").opacity(a)).frame(width: 10, height: 10) }; Text("أكثر"); Spacer(); Text("الحفظ والمراجعة") }.font(quranFont(11)).foregroundStyle(theme.secondaryInk)
@@ -106,6 +124,21 @@ struct QuranYearView: View {
                     Button { month = nil } label: { Text("تمّ").frame(minHeight: 44).contentShape(Rectangle()) }
                 }.padding(24) }.background(theme.surface).foregroundStyle(theme.ink).presentationDetents([.medium, .large]).environment(\.layoutDirection, .rightToLeft)
             }
+    }
+    /// The day index under a point of the 53×7 heat map (columns from the right, seven rows top to bottom), as the Canvas draws it.
+    private func heatIndex(_ point: CGPoint, width: CGFloat, count: Int) -> Int? {
+        let gap: CGFloat = 1.5, w = (width - 52 * gap) / 53, h = (78 - 6 * gap) / 7
+        guard count > 0, w > 0, h > 0 else { return nil }
+        let column = min(52, max(0, Int(((width - point.x) / (w + gap)).rounded(.down))))
+        let row = min(6, max(0, Int((point.y / (h + gap)).rounded(.down))))
+        return min(count - 1, column * 7 + row)
+    }
+    /// «١٢ مارس ٢٠٢٦» in both calendars, then what the day holds for the chosen kind.
+    private func heatReadout(_ day: QuranUIYearDay) -> some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            MadarDateLabel(day.date)
+            Text("حفظ " + service.faceCount(day.hifz) + "، مراجعة " + service.faceCount(day.review)).font(quranFont(11)).foregroundStyle(theme.secondaryInk)
+        }
     }
     private func edgeMonth(_ day: QuranUIYearDay?) -> some View {
         VStack(spacing: 1) { Text(day?.month ?? "").font(quranFont(11)); Text(day?.secondaryMonth ?? "").font(quranFont(11)).opacity(0.8) }

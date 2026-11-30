@@ -15,6 +15,8 @@ struct QuranJourneyView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Micro-interactions (owner, 23 Nov): the memorized timeline draws from the oldest page to the newest when the journey opens.
     @State private var scaleDrawn = false
+    /// «رسوم تلمسها»: the journey point under the finger, cleared on lift.
+    @State var scrubPoint: Int?
 
     var body: some View {
         ScrollView {
@@ -212,6 +214,20 @@ struct QuranJourneyView: View {
                 context.fill(Path(ellipseIn: CGRect(x: now.x - 5, y: now.y - 5, width: 10, height: 10)), with: .color(theme.color("review")))
             }
             .frame(height: 190)
+            // «رسوم تلمسها»: the nearest day to the finger; its date in both calendars and what was still ahead that day.
+            .chartScrub(count: value.points.count, selection: $scrubPoint, keepsSelection: false) { location, width, _ in
+                value.points.indices.min { abs(journeyX($0, value, width) - location.x) < abs(journeyX($1, value, width) - location.x) }
+            }
+            .overlay {
+                if let i = scrubPoint, value.points.indices.contains(i) {
+                    GeometryReader { g in
+                        MadarScrubBubble(anchorX: journeyX(i, value, g.size.width), containerWidth: g.size.width, top: 0,
+                                         identifier: "quran-journey-scrub-readout") {
+                            journeyReadout(value.points[i])
+                        }
+                    }
+                }
+            }
             .accessibilityLabel("تبقّى " + service.faceCount(value.remaining) + " من القرآن")
 
             HStack(alignment: .top, spacing: 6) {
@@ -236,6 +252,26 @@ struct QuranJourneyView: View {
             .font(quranFont(11))
             .foregroundStyle(theme.secondaryInk)
             .accessibilityHidden(true)
+        }
+    }
+
+    /// The x of journey point `index` in a chart `width` wide: the same geometry the Canvas draws with.
+    private func journeyX(_ index: Int, _ value: QuranUIJourney, _ width: CGFloat) -> CGFloat {
+        let axisInset: CGFloat = 76
+        let plotWidth = max(1, width - axisInset)
+        let firstDay = value.points.first?.day
+        let today = value.points.last?.day
+        let past = max(1, firstDay.flatMap { first in today.map { first.quranDistance(to: $0) } } ?? 1)
+        let pastWidth = value.forecastDay == nil ? plotWidth : plotWidth / 2
+        let elapsed = CGFloat(firstDay?.quranDistance(to: value.points[index].day) ?? 0)
+        return axisInset + plotWidth - pastWidth * elapsed / CGFloat(past)
+    }
+
+    /// «٢٠ يناير ٢٠٢٦» in both calendars, then the faces still ahead on that day.
+    private func journeyReadout(_ point: QuranUIJourneyPoint) -> some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            MadarDateLabel(service.app.dateLabels(point.day, compact: true), primaryFont: quranFont(11, bold: true), secondaryFont: quranFont(11))
+            Text("تبقّى " + service.faceCount(point.remaining)).font(quranFont(11)).foregroundStyle(theme.secondaryInk)
         }
     }
 

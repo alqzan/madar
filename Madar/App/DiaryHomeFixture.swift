@@ -15,7 +15,7 @@ import MadarDesign
 extension AppSession {
     func prepareDiaryHomeFixture(group: URL) throws {
         let env = ProcessInfo.processInfo.environment
-        guard let variant = env["MADAR_UI_DIARY_FIXTURE"], ["home", "empty", "echoes", "margin", "welcome", "restored", "today", "editor", "entryRoute", "return", "travel", "travelClock", "letters", "lettersRoutes", "intentionReview", "periods", "audioOnlyYear"].contains(variant), let id = env["MADAR_UI_STORE_ID"],
+        guard let variant = env["MADAR_UI_DIARY_FIXTURE"], ["home", "empty", "echoes", "margin", "welcome", "restored", "today", "editor", "entryRoute", "return", "travel", "travelClock", "letters", "lettersRoutes", "intentionReview", "periods", "audioOnlyYear", "photos"].contains(variant), let id = env["MADAR_UI_STORE_ID"],
               group.lastPathComponent == id, group.deletingLastPathComponent().lastPathComponent == "UITestStores" else { return }
         selectedTab = "notes"
         let context = ModelContext(container)
@@ -83,6 +83,19 @@ extension AppSession {
             let day = GregorianDay.containing(now, in: london)
             let row = Entry(); row.dayKey = day.description; row.text = "سطر وقت الرحلة"; row.eventAt = now
             row.tzID = london.identifier; row.dayPolicy = "midnight@1"; context.insert(row)
+            try context.save(); return
+        }
+        if variant == "photos" {
+            // Today with three photos and one the import did not carry, for the photo gallery (owner, 30 Nov 2026).
+            let today = GregorianDay.containing(prayerUITestClock(.now), in: .riyadh), base = today.date(in: .riyadh)
+            let row = Entry(); row.dayKey = today.description; row.text = "ثلاث صور من المشي على الكورنيش."; row.eventAt = base.addingTimeInterval(9 * 3600)
+            row.tzID = "Asia/Riyadh"; row.dayPolicy = "midnight@1"; row.source = "native"
+            for n in 1...3 {
+                let media = Media(); media.kind = "photo"; media.contentType = "image/jpeg"; media.data = Self.diaryFixturePhoto(variant: n); media.sizeBytes = media.data?.count ?? 0
+                context.insert(media); row.attachmentMediaIDs.append(media.id)
+            }
+            let missing = Media(); missing.kind = "photo"; missing.contentType = "image/jpeg"; missing.state = "missing"; context.insert(missing)
+            row.attachmentMediaIDs.append(missing.id); context.insert(row)
             try context.save(); return
         }
         if variant == "return" {

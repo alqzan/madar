@@ -7,6 +7,11 @@ import MadarPrayer
 import MadarQuran
 
 typealias DiaryDisplayLine = DiaryAutoLine
+/// One photo of a day, decoded once with the day; the day's photos page through one gallery (owner, 30 Nov 2026).
+struct DiaryDisplayPhoto: Identifiable, Sendable {
+    let id: UUID
+    let data: Data
+}
 struct DiaryDisplayDay: Identifiable, Sendable {
     var id: String { day.description }
     let day: GregorianDay
@@ -16,6 +21,8 @@ struct DiaryDisplayDay: Identifiable, Sendable {
     let dayOne: Bool
     var photoID: UUID? = nil
     var media: [DiaryDisplayMedia] = []
+    /// Every photo of the day that the export carried, in order (missing ones are only counted in `missingPhotos`).
+    var photos: [DiaryDisplayPhoto] = []
     var marginDays: [String: GregorianDay] = [:]
     /// RD1: line id → the text it was first written with, for lines edited after the freeze.
     var originals: [String: String] = [:]
@@ -425,6 +432,10 @@ struct DiaryDayReadConfiguration: Sendable {
                 else if row.state == "missing" { attachments.append(.init(id: row.id, entryID: entry, kind: "missing", contentType: row.kind, data: Data(), duration: nil)) }
             }
         }
+        var photos = attachments.filter { $0.kind == "photo" }.map { DiaryDisplayPhoto(id: $0.id, data: $0.data) }
+        if configuration.showPhoto, let cover = page?.photoMediaID, !photos.contains(where: { $0.id == cover }), let item = mediaByID[cover], item.kind == "photo", let data = item.data {
+            photos.insert(.init(id: cover, data: data), at: 0)
+        }
         var photo: Data?
         var photoID: UUID?
         if configuration.showPhoto {
@@ -436,7 +447,7 @@ struct DiaryDayReadConfiguration: Sendable {
             }
         }
         return .init(day: day, lines: lines.sorted { $0.at == $1.at ? $0.id < $1.id : $0.at < $1.at }, photo: photo,
-            place: configuration.showPlace ? entries.compactMap(\.place).first : nil, dayOne: page?.origin == "dayOne", photoID: photoID, media: attachments, marginDays: Dictionary(margins.compactMap { margin in
+            place: configuration.showPlace ? entries.compactMap(\.place).first : nil, dayOne: page?.origin == "dayOne", photoID: photoID, media: attachments, photos: photos, marginDays: Dictionary(margins.compactMap { margin in
                 guard let day = try? GregorianDay(margin.writtenDayKey) else { return nil }; return ("margin." + margin.id.uuidString, day)
             }, uniquingKeysWith: { first, _ in first }), originals: Dictionary(chains.originals.compactMap { head, root in all.first { $0.id == root }.map { (head.uuidString, $0.text) } }, uniquingKeysWith: { first, _ in first }),
             editable: Set(entries.filter { $0.mediaID == nil && $0.source != "autoPinned" && ["normal", "late", "ghad"].contains($0.ink) }.map(\.id.uuidString)),

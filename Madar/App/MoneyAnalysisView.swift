@@ -201,6 +201,13 @@ struct MoneyAnalysisView: View {
     private func chosen(_ r: MoneyAnalysisReading) -> MoneyLogDay? {
         r.days.first { $0.day == selected } ?? r.days.last { $0.day <= r.today } ?? r.days.first
     }
+    /// The chart's column index for the selected day, so a scrub and a tap write the same `selected`.
+    private func dayIndex(_ r: MoneyAnalysisReading) -> Binding<Int?> {
+        Binding(
+            get: { r.days.firstIndex { $0.day == selected } },
+            set: { index in if let index, r.days.indices.contains(index) { selected = r.days[index].day } }
+        )
+    }
     @ViewBuilder private func chart(_ r: MoneyAnalysisReading) -> some View {
         if dynamicType.isAccessibilitySize {
             VStack(spacing: 8) {
@@ -270,6 +277,8 @@ struct MoneyAnalysisView: View {
         }.onAppear { if reduceMotion { grown = true } else { withAnimation(.easeOut(duration: 0.55)) { grown = true } } }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: selected)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: r.first)
+            // «رسوم تلمسها»: dragging sideways moves the selection across the days; the detail card below follows.
+            .chartScrub(count: r.days.count, selection: dayIndex(r), gap: week ? 10 : 3, keepsSelection: true)
             .accessibilityElement(children: .contain).accessibilityIdentifier("money-analysis-chart")
     }
     private func bar(_ d: MoneyLogDay, index: Int, r: MoneyAnalysisReading, scale: Double, plot: CGFloat, labelBand: CGFloat, axis: CGFloat, line: Int?) -> some View {

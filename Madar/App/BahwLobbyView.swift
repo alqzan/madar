@@ -103,6 +103,7 @@ struct BahwLobbyView: View {
     @State private var moneyRevealID = 0
     @State private var searchOpen = false
     @State private var pendingSearchRoute: URL?
+    @State private var pendingSearchRequest: MadarIntentRequest?
     @State private var travel = BahwTravelModel()
     @State private var travelSheet: BahwTravelSheet?
     /// «ليلتك في سطر»: computed off the main actor in `.task(id:)`, never in `body`.
@@ -198,11 +199,16 @@ struct BahwLobbyView: View {
         .task { travel.refresh(session) }
         .onChange(of: session.string("core.travelMode")) { _, _ in travel.refresh(session) }
         .sheet(isPresented: $searchOpen, onDismiss: {
+            if let request = pendingSearchRequest {
+                pendingSearchRequest = nil
+                // Held by the handoff while the store is busy or locked, so the command is never lost or written twice.
+                Task { await MadarIntentHandoff.shared.submit(request) }
+            }
             guard let route = pendingSearchRoute else { return }
             pendingSearchRoute = nil
             session.open(route)
         }) {
-            MadarSearchView(session: session, onSelect: { pendingSearchRoute = $0 }).madarSheetErrorAlert(session)
+            MadarSearchView(session: session, onSelect: { pendingSearchRoute = $0 }, onRequest: { pendingSearchRequest = $0 }).madarSheetErrorAlert(session)
         }
         .sheet(isPresented: $drawerOpen) { drawer.presentationDetents([.medium]).madarSheetErrorAlert(session) }
         .onChange(of: arranging) { _, on in wiggle = on && !reduceMotion }
