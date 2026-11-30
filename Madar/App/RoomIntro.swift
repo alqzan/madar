@@ -12,8 +12,8 @@ extension AppSession {
     static let roomTabs: [(block: BahwBlock, tab: String)] = [(.habits, "habits"), (.quran, "quran"), (.notes, "notes"), (.mal, "money"), (.mihbara, "mihbara")]
     static let tabInfo: [String: FoundationTab] = [
         "habits": .init(id: "habits", title: "العادات", symbol: "MadarHabits"), "quran": .init(id: "quran", title: "القرآن", symbol: "MadarQuran"),
-        "notes": .init(id: "notes", title: "المذكرات", symbol: "MadarDiary"), "money": .init(id: "money", title: "المال", symbol: "wallet.bifold"),
-        "mihbara": .init(id: "mihbara", title: "المحبرة", symbol: "books.vertical")]
+        "notes": .init(id: "notes", title: "المذكرات", symbol: "MadarDiary"), "money": .init(id: "money", title: "المال", symbol: "MadarMoney"),
+        "mihbara": .init(id: "mihbara", title: "المحبرة", symbol: "MadarMihbara")]
 
     var lobbyLayout: BahwLayoutValue { BahwLayoutValue(values["bahw.layout"]) }
     func roomEnabled(_ block: BahwBlock) -> Bool { lobbyLayout.visible.contains(block) }

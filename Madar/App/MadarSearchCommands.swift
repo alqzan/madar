@@ -37,7 +37,7 @@ enum MadarSearchCommands {
             var parts = URLComponents(string: "madar://mal/add")!
             parts.queryItems = [URLQueryItem(name: "amount", value: String(minor))] + (expense.merchant.isEmpty ? [] : [URLQueryItem(name: "merchant", value: expense.merchant)])
             if let url = parts.url {
-                result.append(.init(id: "expense", room: .mal, icon: "banknote", title: "سجّل مصروف " + expense.amount + (expense.merchant.isEmpty ? "" : " — " + expense.merchant),
+                result.append(.init(id: "expense", room: .mal, icon: "MadarMoney", title: "سجّل مصروف " + expense.amount + (expense.merchant.isEmpty ? "" : " — " + expense.merchant),
                                     detail: "تفتح ورقة المصروف لتراجعه قبل الحفظ", action: .open(url)))
             }
         }
@@ -52,7 +52,7 @@ enum MadarSearchCommands {
             }
         }
         if rooms.contains(.quran), ["ورد", "وردي", "راجع", "مراجعه", "تسميع"].contains(first) {
-            result.append(.init(id: "quran-wird", room: .quran, icon: "book", title: "ابدأ ورد اليوم",
+            result.append(.init(id: "quran-wird", room: .quran, icon: "MadarQuran", title: "ابدأ ورد اليوم",
                                 detail: "تفتح جلسة الورد في القرآن", action: .open(URL(string: "madar://quran/session/wird")!)))
         }
         return result

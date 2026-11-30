@@ -129,10 +129,10 @@ extension AppSession {
                     let page = current.currentPage.map { digits.string($0) } ?? "لم تبدأ بعد"
                     // Audit 28 Oct: «ابدأ القراءة من ٣٠٠» read as an instruction; same wording as the Mihbara widget.
                     let total = current.pages.map { (current.currentPage == nil ? "، " : " من ") + MihbaraCopy.pages($0, digits) } ?? ""
-                    result.append(.init(id: item, title: current.title, value: page + total, glyph: "books.vertical", route: "madar://mihbara", share: current.pages.flatMap { $0 > 0 ? Double(current.currentPage ?? 0) / Double($0) : nil }))
+                    result.append(.init(id: item, title: current.title, value: page + total, glyph: "MadarMihbara", route: "madar://mihbara", share: current.pages.flatMap { $0 > 0 ? Double(current.currentPage ?? 0) / Double($0) : nil }))
                 }
             case "hadith":
-                if let hadith = book.hadithToday { result.append(.init(id: item, title: "حديث اليوم", value: hadith.title, glyph: "books.vertical", route: "madar://mihbara")) }
+                if let hadith = book.hadithToday { result.append(.init(id: item, title: "حديث اليوم", value: hadith.title, glyph: "MadarMihbara", route: "madar://mihbara")) }
             case "diaryLine":
                 if let row = roomValues[.diaryWrite]?.rows.first(where: { $0.id == "lastLine" }) { result.append(from(row, id: item, glyph: "MadarDiary")) }
                 else { result.append(.init(id: item, title: "سطر اليوم", value: "اكتب", detail: "فكرة صغيرة تستحق أن تبقى", glyph: "MadarDiary", route: "madar://notes/write")) }

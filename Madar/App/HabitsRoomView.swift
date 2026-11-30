@@ -41,7 +41,7 @@ extension HabitReading {
         switch summary.current?.outcome { case .complete: return "تمّت"; case .minimum: return "أقلّ القليل"; case .excluded: return "إجازتها اليوم"; case .missed: return "فترة بلا تسجيل"; default: return isNow ? "وقتها الآن" : "تنتظر" }
     }
     var sourceTitle: String? { switch source { case "jamaah": "الصلاة"; case "review", "wird": "القرآن"; case "diaryLine": "المذكرات"; case "reading", "hadith": "المحبرة"; case "walking": "الصحة"; default: nil } }
-    var symbol: String { switch source { case "jamaah": "MadarPrayer"; case "review", "wird": "MadarQuran"; case "diaryLine": "MadarDiary"; case "reading", "hadith": "books.vertical"; case "walking": "figure.walk"; default: nameGlyph ?? "checkmark" } }
+    var symbol: String { switch source { case "jamaah": "MadarPrayer"; case "review", "wird": "MadarQuran"; case "diaryLine": "MadarDiary"; case "reading", "hadith": "MadarMihbara"; case "walking": "figure.walk"; default: nameGlyph ?? "checkmark" } }
     /// DA-05: a hand-made habit has no stored icon; its own words choose one for display only (nil when none fits).
     var nameGlyph: String? {
         HabitNameGlyph.symbol(for: name)

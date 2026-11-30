@@ -27,7 +27,7 @@ struct HabitRowRing: View {
             Circle().trim(from: 0, to: done ? 1 : min(1, max(0, share))).stroke(colour, style: .init(lineWidth: 3, lineCap: .round))
                 .rotationEffect(.degrees(-90)).scaleEffect(x: -1)
             if let symbol { MadarGlyph(symbol, size: 18).foregroundStyle(done ? theme.surface : colour) }
-            else if let glyph { Image(systemName: glyph).font(.system(size: 17, weight: .medium)).foregroundStyle(done ? theme.surface : colour) }
+            else if let glyph { Group { if glyph.hasPrefix("Madar") { MadarGlyph(glyph, size: 20) } else { Image(systemName: glyph).font(.system(size: 17, weight: .medium)) } }.foregroundStyle(done ? theme.surface : colour) }
             else {
                 // «Checklist»: the tick draws itself in one stroke when the habit is done.
                 HabitTick().trim(from: 0, to: done ? 1 : 0).stroke(theme.surface, style: .init(lineWidth: 2.6, lineCap: .round, lineJoin: .round))

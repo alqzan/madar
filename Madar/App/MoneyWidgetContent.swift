@@ -44,10 +44,10 @@ struct MoneyWidgetContent: View {
             if accessory {
                 // Lock-screen content never reads the amount-bearing rows, even when outside hiding is off.
                 if family.isMadarAccessoryInline { Text("المال، افتح مدار").font(.caption) }
-                else { VStack(spacing: 4) { Image(systemName: "banknote"); Text("المال").font(.caption); if family.isMadarAccessoryRectangular { Text("افتح مدار").font(.caption2) } }.frame(maxWidth: .infinity, maxHeight: .infinity) }
+                else { VStack(spacing: 4) { MadarGlyph("MadarMoney", size: 18); Text("المال").font(.caption); if family.isMadarAccessoryRectangular { Text("افتح مدار").font(.caption2) } }.frame(maxWidth: .infinity, maxHeight: .infinity) }
             } else {
                 VStack(alignment: .leading, spacing: largeHome ? 4 : 6) {
-                    Label("المال", systemImage: "banknote").font(MadarTypography.fine()).foregroundStyle(color("accent")).widgetAccentable()
+                    Label { Text("المال") } icon: { MadarGlyph("MadarMoney", size: 15) }.font(MadarTypography.fine()).foregroundStyle(color("accent")).widgetAccentable()
                     if family == .systemMedium, template == "basis", let now = snapshot?.rows.first(where: { $0.id == "now" }) { HStack { Text(now.title); Spacer(); Text(now.value) }.font(MadarTypography.fine()) }
                     if snapshot?.locked == true { Spacer(minLength: 0); Label("افتح مدار", systemImage: "lock").font(MadarTypography.section()); Spacer(minLength: 0) }
                     else if rows.isEmpty { Spacer(minLength: 0); Text(snapshot?.emptyTitle ?? "افتح المال للتحديث").font(MadarTypography.section()); Spacer(minLength: 0) }

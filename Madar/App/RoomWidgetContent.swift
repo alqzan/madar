@@ -265,7 +265,7 @@ private struct MihbaraRoomWidgetContent:View {
                     if let bookProgress {Circle().trim(from:0,to:bookProgress).stroke(.primary,style:.init(lineWidth:3,lineCap:.round)).rotationEffect(.degrees(-90))}
                     Text(digits.string(page)).font(.custom("thmanyahsans-Bold",size:14,relativeTo:.caption)).lineLimit(1).minimumScaleFactor(0.79)
                 }
-                else {Image(systemName:locked ? "lock.fill" : "books.vertical").font(.system(size:17,weight:.medium))}
+                else if locked {Image(systemName:"lock.fill").font(.system(size:17,weight:.medium))} else {MadarGlyph("MadarMihbara",size:19)}
             }.accessibilityElement(children:.ignore).accessibilityLabel(locked ? "المحبرة مقفلة" : "المحبرة، "+(bookTitle ?? "رفّك ينتظرك")).accessibilityValue(locked ? "" : pageLine ?? "")
         } else {
             HStack(spacing:8) {

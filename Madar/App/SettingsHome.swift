@@ -71,13 +71,13 @@ struct SettingsHome: View {
             group("إعدادات كل قسم") {
                 // Owner 17 Nov 2026: the prayer room is gone; its times stay because reminders and the wird hang on them.
                 link("المواقيت", "طريقة الحساب والمذهب، وتستعملها التذكيرات", "clock") { sectionsPage("المواقيت", ["المواقيت"]) }
-                if session.roomEnabled(.habits) { link("العادات", "التذكير والسلسلة وما تعرضه الودجة", "checkmark.circle") { sectionsPage("العادات", ["العادات", "الذكاء"]) } }
-                if session.roomEnabled(.year) { link("السنة", "الهجرية أو الميلادية أو الاثنتان", "calendar") { sectionsPage("السنة", ["السنة"]) } }
-                if session.roomEnabled(.upcoming) { link("الأيام القادمة", "عدد الأيام المعروضة", "hourglass") { sectionsPage("الأيام القادمة", ["الأيام القادمة"]) } }
-                if session.roomEnabled(.quran) { door("القرآن", "مكتبة التفاسير", "book", openTafsir) }
-                if session.roomEnabled(.notes) { link("المذكرات", "الصفحة والتقويم والهامش والنقل", "book.closed") { DiaryCustomizeView(app: session) } }
-                if session.roomEnabled(.mal) { door("المال", "اليوم والحدود والتذكيرات والسفر", "banknote", openMoney) }
-                if session.roomEnabled(.mihbara) { door("المحبرة", "إعدادات المحبرة داخل القسم", "books.vertical") { session.selectedTab = "mihbara" } }
+                if session.roomEnabled(.habits) { link("العادات", "التذكير والسلسلة وما تعرضه الودجة", "MadarHabits") { sectionsPage("العادات", ["العادات", "الذكاء"]) } }
+                if session.roomEnabled(.year) { link("السنة", "الهجرية أو الميلادية أو الاثنتان", "MadarYear") { sectionsPage("السنة", ["السنة"]) } }
+                if session.roomEnabled(.upcoming) { link("الأيام القادمة", "عدد الأيام المعروضة", "MadarUpcoming") { sectionsPage("الأيام القادمة", ["الأيام القادمة"]) } }
+                if session.roomEnabled(.quran) { door("القرآن", "مكتبة التفاسير", "MadarQuran", openTafsir) }
+                if session.roomEnabled(.notes) { link("المذكرات", "الصفحة والتقويم والهامش والنقل", "MadarDiary") { DiaryCustomizeView(app: session) } }
+                if session.roomEnabled(.mal) { door("المال", "اليوم والحدود والتذكيرات والسفر", "MadarMoney", openMoney) }
+                if session.roomEnabled(.mihbara) { door("المحبرة", "إعدادات المحبرة داخل القسم", "MadarMihbara") { session.selectedTab = "mihbara" } }
                 if !hasRoomSettings { Text("أضف قسمًا من «أقسامك والبهو» لتظهر إعداداته هنا.").font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk) }
             }
     }
@@ -153,7 +153,7 @@ struct SettingsHome: View {
 
     private func rowLabel(_ title: String, _ subtitle: String, _ symbol: String) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol).font(.system(size: 18)).frame(width: 28).foregroundStyle(theme.accent)
+            MadarGlyph(symbol, size: 20).frame(width: 28).foregroundStyle(theme.accent)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(MadarTypography.body().bold())
                 Text(subtitle).font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk).multilineTextAlignment(.leading)

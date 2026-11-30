@@ -73,7 +73,7 @@ enum QuranUIIndexUnit: String, CaseIterable, Identifiable, Sendable {
         }
         switch n { case 1: return (false, forms.0); case 2: return (false, forms.1); case 0, 3...10: return (true, forms.2); default: return (true, forms.3) }
     }
-    var icon: String { switch self { case .surah: "line.3.horizontal.decrease"; case .ayah: "rosette"; case .juz: "square.grid.2x2"; case .hizb: "square.grid.3x3"; case .page: "doc" } }
+    var icon: String { switch self { case .surah: "line.3.horizontal.decrease"; case .ayah: "MadarAyah"; case .juz: "MadarJuz"; case .hizb: "MadarHizb"; case .page: "doc" } }
 }
 struct QuranUIIndexItem: Identifiable, Sendable { var id: String; var title: String; var subtitle: String; var firstPage: Int; var fraction: Double; var memorized: Bool; var reviewed: Bool; var due: Bool; var isToday: Bool; var weight: Int = 1; var searchText: String = "" }
 struct QuranUIStrength: Identifiable, Sendable { var id: Int; var title: String; var value: Int?; var pageDetails: [String]; var canRaise: Bool; var reviewRange: QuranUIRange? }

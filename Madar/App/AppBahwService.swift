@@ -375,7 +375,7 @@ extension AppBahwService {
         if session.roomEnabled(.mal), let reading = try? AppMoneyService(app: session).loadObligations() {
             let all = reading.cycle + reading.installments + reading.bills + reading.subscriptions + reading.statements
             if let due = all.filter({ $0.due <= today.adding(days: 2) }).min(by: { $0.due < $1.due }) {
-                result.append(.init(id: "obligation", title: "موعد " + due.name, detail: due.due <= today ? "يستحق اليوم أو تأخّر" : "يستحق خلال يومين", symbol: "banknote", destination: .money))
+                result.append(.init(id: "obligation", title: "موعد " + due.name, detail: due.due <= today ? "يستحق اليوم أو تأخّر" : "يستحق خلال يومين", symbol: "MadarMoney", destination: .money))
             }
         }
         if includesToday, session.roomEnabled(.quran), let quran = try? AppQuranService(session: session).widgetSnapshot().payload,
@@ -389,10 +389,10 @@ extension AppBahwService {
                 result.append(.init(id: "notes", title: "سطر من يومك", detail: "ما الذي تحب أن يبقى من هذا اليوم؟", symbol: "MadarDiary", destination: .diary))
             }
             if session.roomEnabled(.mal), pendingBankDecisions() > 0 {
-                result.append(.init(id: "money", title: "راجع رسائلك البنكية", detail: "رسائل تنتظر قرارك قبل أن تصبح حركات", symbol: "banknote", destination: .money))
+                result.append(.init(id: "money", title: "راجع رسائلك البنكية", detail: "رسائل تنتظر قرارك قبل أن تصبح حركات", symbol: "MadarMoney", destination: .money))
             }
             if session.roomEnabled(.mihbara), let book = session.mihbaraWidgetSnapshot(locked: false, at: now).currentBook {
-                result.append(.init(id: "mihbara", title: "أكمل «" + book.title + "»", detail: book.currentPage.map { "موضعك محفوظ عند الصفحة " + digits.string($0) } ?? "ابدأ القراءة من رحل المحبرة", symbol: "books.vertical", destination: .mihbara(book: book.id)))
+                result.append(.init(id: "mihbara", title: "أكمل «" + book.title + "»", detail: book.currentPage.map { "موضعك محفوظ عند الصفحة " + digits.string($0) } ?? "ابدأ القراءة من رحل المحبرة", symbol: "MadarMihbara", destination: .mihbara(book: book.id)))
             }
         }
         let order = LobbyMomentPlan.order(result.map(\.id), moment: moment)

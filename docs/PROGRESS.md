@@ -141,6 +141,7 @@
 | 43 | Owner 29 Nov (to Claude): «صحيفة مالك» — المال يفتح مباشرة؛ الرسائل والاختصارات غير المفروزة تظهر نافذةً في أي مكان. المذكرات: واجهة مثل «ماي دريم» وأحسن، بلا «السماء»، ذكريات «في مثل هذا اليوم» بالسنوات فقط، و«يوم يشبه هذا اليوم» أثناء الكتابة، وتنظيف الحقول الغريبة. ثم: نقل بيانات «ماي دريم» القديمة لم يجد مكانه، وصفحة النسخ الاحتياطي معقدة («احذفها كلها»)، «اسألني قبل اي تغييرات»، «ابي شغلك يكون خورافي ونظيف». Answers: صحيفة مالك تُحذف نهائيًا؛ نافذة تفرز فيها مباشرة عند كل فتح؛ واجهة المذكرات: زر كبير، سطر سريع، سؤال اليوم، تقويم الشهر؛ يوم مشابه = سطر هادئ تحت الكتابة، بالكلمات والموضوع والأشخاص والأماكن؛ صور (نماذج) للواجهة قبل اعتمادها؛ الكتابة: الصور والتسجيل والنص فقط ظاهرة والباقي خلف «المزيد»؛ النقل من «ماي دريم» بطاقة واضحة في «خصّص»؛ النسخ الاحتياطي يُبسّط لزرين (نسخ تلقائي أسبوعي بلا كلمة مرور + «استعد نسخة»)؛ أكمل باقي التعديلات واختبرها. ثم اختار شكل الواجهة «أ: الكتابة أولًا» من ثلاثة نماذج؛ النسخة الأسبوعية بلا كلمة مرور تُحفظ في iCloud Drive تلقائيًا ومفتاحها في سلسلة مفاتيح iCloud (تُستعاد على أي آيفون بحسابه)؛ النسخ القديمة بكلمة مرور «لا يهمني القديم» فتُزال استعادتها. | done (Claude, build 82): money opens directly + messages pop-up (b9720a6f); diary front «أ» + similar day with people/places + composer «المزيد» (8e969c04); import card in «خصّص» (5da408ce); backups in two buttons, no password, iCloud Keychain + iCloud Drive, focused review fixed 2 High (cca925f6). |
 | 44 | Owner 29 Nov (to Claude): «اكمل يالشيخ كل شي». Asked first (Arabic card): build «ورد اليوم بلمسة»، «أثر التأجيل بالأيام»، «بحث الاقتباسات»، and «تلميع شامل فقط»; diary server dictation consent stays as it is (asked once). | done (Claude, 29 Nov; ships with the next build): the lobby Quran step and the postpone delay line were already in the app (the lobby opens `madar://quran/session/…` when a session is ready; the session exit dialog and the plan page show «تأجيل ورد اليوم يؤخر الختمة …»), confirmed, not rebuilt. New: «في اقتباساتك» in the Mihbara library search — highlights and margin-note passages across all books, harakat ignored, newest first; Turath books, deleted and private rows stay out; a tap opens the passage; no export (licence). Polish from a read-only helper hunt over build 82: the messages pop-up no longer stays «shown» when a room's own sheet blocked it, appears only on a real return from the background (not after Control Center or an alert), and checks once after fast sorting; backup restore has «إلغاء» and stops when the page closes, its confirmation names both calendars, and «انسخ الآن» says when the iCloud copy failed instead of claiming an upload; diary month arrows no longer point at each other; the similar-day line is 44 pt, uses the diary's calendar order, and a stale match leaves when its words are deleted. Found while testing: since build 82 the weekly automatic backup runs at launch for everyone and holds every room's reads while it runs, so the diary showed «انتظر انتهاء العملية الحالية» until a manual retry; now the diary waits for it instead of failing, and when any backup ends the app re-reads once so every room refreshes by itself. The diary UI fixtures wrote photos without a hash, which the backup rightly refuses; the fixtures now hash them (UI stores only), and a test shows a missing photo never stops a backup. The Quran room did the same («تعذّرت قراءة صفحة القرآن»): it now waits too and reads again when the backup ends, and the lobby's Quran and diary blocks keep their last value during a backup instead of vanishing (no layout jump). |
 | 45 | Owner 30 Nov (to Claude): «استفد لمدار من هذي التغريده» (a post listing 17 React UI libraries). Asked first (Arabic card): the libraries are web-only, so their ideas are carried over natively; owner chose all four — search becomes commands (cmdk), charts you scrub with a finger (Recharts), a development-only gallery of screen states (Storybook), swipeable diary photos (Embla) — and «ابنِ مباشرة» on each room's current design. | done (Claude, 30 Nov; build 84): (1) «ابحث في مدار» offers «افعل» commands above the results — an amount («قهوة ١٥»، «١٥ قهوة») opens the expense sheet prefilled, «سطر …» writes today's diary line after the sheet closes (through the intent handoff, so a busy or locked store holds it), «اكتب» opens today's page, «ورد» starts the wird; a found habit has «سجّل»; three example chips before typing; hidden rooms offer nothing. (2) Charts follow a sideways finger with a selection tick: money analysis bars and Mihbara's week columns (drag extends the tap), money's cycle scroll, habit trend and year rows, the Quran journey and year map (a bubble with the date in both calendars and the value, gone on lift); vertical drags still scroll. (3) `scripts/screen-gallery.sh` captures 26 fixture states (lobby, habits, quran, diary, money, mihbara; `--dark`, `--only`) with a fixed clock into `Artifacts/gallery/<stamp>/` and `screen-gallery-index.py` writes an RTL contact sheet; nothing in the app. (4) A day with two or more photos shows them as one swipeable gallery on the day page (dots, «١ من ٣», neighbours ease in, off under Reduce Motion; a tap opens the existing viewer at that photo); the composer picks up to ten photos at once. The «في مثل هذا اليوم» card keeps one photo, because it sits in a sideways row. |
+| 46 | Owner 30 Nov (to Claude): «استفد من هذا» (a post on the «draw-icons» agent skill: icons drawn in the app's own style). Asked first (Arabic card): owner said «شف الي بتكون اشكالها اجمل عدلها», chose mockups first, then «عدل كل ماتراه مناسب للتعديل وسوه بملف اشوف قبل وبعد». | done (Claude, 30 Nov; build 85): 11 new glyphs on the room-icon grid (32 pt, 2.1 stroke) — المحبرة (inkwell and reed pen) and المال (stacked dinars), each with a filled selected form, now in the tab bar, lobby blocks, room intro, settings, widgets and search commands; habit-name glyphs: prayer beads (أذكار/تسبيح/استغفار), mushaf on a rahl (حفظ/مراجعة/تلاوة), crescent and star (صيام), crescent in a mihrab arch (قيام/وتر/تهجد); Quran index units: the ayah rosette, the hizb star ۞, a mushaf with its ribbon; settings room rows use each room's own glyph. Before/after file: `Madar/Artifacts/icons-20261130/icons-before-after.html` (local). |
 
 
 ### طلب المالك: إعادة بناء المذكرات — ٩ نوفمبر
@@ -326,6 +327,40 @@ M7 still needs owner-device/system acceptance, measured real-device Release perf
 
 # Handovers
 
+## Handover — أيقونات مدار المرسومة (منشور draw-icons) — 2026-11-30 — Claude
+
+### Works now
+- Row 46: 11 glyphs drawn on the room-icon grid (32 pt, 2.1 stroke) in `App/Resources/RoomSymbols.xcassets`: `MadarMihbara`/`MadarMihbaraSelected` (inkwell and reed pen), `MadarMoney`/`MadarMoneySelected` (stacked dinars), `MadarTasbih`, `MadarRahl`, `MadarFasting`, `MadarQiyam`, `MadarAyah`, `MadarHizb`, `MadarJuz`.
+- The money and Mihbara tabs, lobby blocks, room intro, lobby suggestions, settings, widget-maker rows, the Mihbara lock-screen widget and the money widget label use them; settings room rows use each room's own glyph (`SettingsHome.rowLabel` now draws through `MadarGlyph`).
+- `HabitNameGlyph`: أذكار/تسبيح/استغفار → beads; حفظ/مراجعة/تلاوة/قرآن/ورد → mushaf on a rahl; صيام → crescent and star; قيام/وتر/تهجد → crescent in an arch; قراءة كتاب/مذاكرة stay `book`. The habit ring draws a `Madar*` name glyph as an image (`HabitsRoomAnalysis`).
+- Quran index unit buttons use the ayah rosette, hizb star and mushaf-with-ribbon; search commands use the money and Quran glyphs.
+- Before/after file sent to the owner: `Madar/Artifacts/icons-20261130/icons-before-after.html` (real SF Symbol renders next to the new glyphs, plus the lobby after the change).
+
+### Verified
+- Simulator build; `MadarTests/MadarGlyphTests` 2/2 (new) and `MadarSearchCommandsTests` 3/3.
+- UI: `QuranIndexUITests` 2/2, `BahwCustomizeUITests` 11/11, `BahwLobbyUITests` 21 (one failure, `testMoneySuggestionOpensBankMessages`, passed when re-run alone and at baseline).
+- Smoke on the habits showcase fixture: tab bar, lobby money block and habits room drawn correctly.
+
+### Differences left
+- `FoundationUITests`: `test_M1T04_QuietHoursSettings`, `testTourCanRestartFromSettingsAndContinueThroughRooms`, `test_M0S2_RU3_CustomizationPlurals` and `test_M0T17_LeanFoundationCityNumeralsResetUndoAndRelaunch` fail on the baseline build without this change too (settings-search rows not hittable at line 719; the tour does not find `diary-all-memories`). They predate this request. Fix them next.
+- Control Center's Mihbara control keeps `books.vertical` (controls need a symbol image, not an SVG image set).
+
+### Not verified
+- The settings page and Quran index were not looked at by eye (taps during transitions did not open settings).
+- An Arabic habit name could not be typed on the simulator; the name glyphs are covered by the test only.
+- `MihbaraHomeUITests` and `HabitsUITests` were not re-run (their only change is a glyph).
+- Owner device; Apple processing not awaited.
+
+### Next
+- Fix the four pre-existing `FoundationUITests` failures.
+- Act on the owner's feedback on the icons.
+
+### Model/effort
+claude-opus-5-5, effort not exposed.
+
+### Usage
+5-hour 3%, weekly 76% before the archive.
+
 ## Handover — أفكار المنشور: أوامر البحث، الرسوم باللمس، معرض الصور، معرض الحالات — 2026-11-30 — Claude
 
 ### Works now
@@ -400,43 +435,3 @@ M7 still needs owner-device/system acceptance, measured real-device Release perf
 ### Usage
 
 - قبل الأرشفة: ٤٧٪ من الخمس ساعات و٦٩٪ من الأسبوع.
-
-## Handover — صحيفة مالك، واجهة المذكرات، النقل، النسخ بزرين — 2026-11-29 — Claude
-
-### Works now
-
-- **المال (b9720a6f):** حُذفت «صحيفة مالك» و`mal.sinceLastVisit` (في removedKeys)، فالمال يفتح مباشرة. رسائل البنك والاختصارات غير المفروزة تظهر نافذةً فوق أي غرفة عند كل فتح ما دام فيها شيء (`MadarRootView.presentPendingMessages`)، وتُغلق وحدها بعد آخرها. ورقة «شيء ينتظرك» في البهو صارت للمطابقة فقط.
-- **المذكرات (8e969c04):** واجهة «أ: الكتابة أولًا» (`DiaryFront.swift`): التاريخ بالتقويمين، زر «اكتب/أكمل مذكرة اليوم» بآخر سطر، «سطر سريع»، «في مثل هذا اليوم» من السنوات فقط (مع «صورة هذا اليوم لم تُنقل» للمستورد)، سؤال اليوم، وتقويم الشهر. «يشبه يومًا كتبته» سطر هادئ تحت الكتابة من محرك `DiarySimilarDays` (TF-IDF، الأشخاص والأماكن بوزن مضاعف)، على الجهاز. الكتابة الموسعة: الصورة والتسجيل ظاهران، والباقي في «المزيد».
-- **النقل (5da408ce):** بطاقة «انقل بياناتك من ماي دريم» أعلى «خصّص»، وصفحة النقل تسمّي ماي دريم.
-- **النسخ الاحتياطي (cca925f6):** صفحة بزرين «انسخ الآن» و«استعد نسخة» (دمج). مفتاح عشوائي يُنشأ وحده في `SyncedBackupKeyStore` (نسخة متزامنة لكل مفتاح بحساب `key-<salt>` + نسخة على الجهاز `localkey-`، ومؤشر وعدّاد على الجهاز). كل ملف بمفتاح HKDF خاص (`BackupHeader.fileSalt`). النسخ تُنسخ إلى `iCloud.com.alqzan.madar2/Documents/Backups` عبر `BackupFolderDelivery` ويظهر المجلد «مدار» في تطبيق الملفات. الاستحقاقات صارت تحمل CloudDocuments؛ CloudKit يبقى مطفأ (`MadarCloudKitContainer` فارغ).
-- **البناء ٨٢** في TestFlight الداخلي (انظر Verified).
-
-### Verified
-
-- المال: g1 ١٥/١٥ (BahwLobby ٢، MoneyHome ١١، MoneySettings ٤)، وMadarData ١٤٥.
-- المذكرات: MadarCore ٢٧٦ (DiarySimilarDays ١٠)، وواجهات d1+d2 (الخمسة التي فشلت أُصلحت ونجحت)، وBahwCustomize ١١/١١.
-- النقل: LegacyMoveUITests ٤ (واحد متخطى من قبل: نسخة المالك الحقيقية).
-- النسخ: MadarData ١٤٧ (BackupFileKeyTests ٢)، والتكامل ١٩ (SimpleBackupTests ٤)، وواجهة الزرين، وصف «صحة مدار». مراجعة مركزة (مساعد Opus) وجدت خطرين عاليين أُصلحا في نفس الحفظ.
-- الأرشيف والرفع: سجلات `Madar/Artifacts/OWNER-TestFlight-82/`.
-
-### Differences left
-
-- حُذفت اختبارات واجهة النسخ القديمة (كلمة المرور، المجلد، المعاينة، التصدير غير المشفر) لأن الواجهة نفسها حُذفت؛ دوال الخدمة القديمة باقية بلا واجهة.
-- قائمة الاستعادة تعرض نسختين بنفس الدقيقة إن نُسخ يدويًا بعد النسخة التلقائية الأولى مباشرة.
-
-### Not verified
-
-- رفع iCloud Drive الفعلي وسلسلة مفاتيح iCloud على آيفون المالك (المحاكي بلا حساب iCloud، فالصفحة تقول «على هذا الجهاز»). يحتاج تجربة: نسخة على الآيفون ثم «استعد نسخة» من جهاز آخر.
-- النقل الفعلي لملف ماي دريم الحقيقي على جهاز المالك.
-
-### Next
-
-- تجربة المالك على الآيفون: النافذة عند الفتح، واجهة المذكرات، «انقل من ماي دريم»، و«انسخ الآن» ثم ظهور «مدار» في تطبيق الملفات.
-
-### Model/effort
-
-- claude-opus-5-5، effort not exposed؛ المراجعة المركزة بمساعد Opus.
-
-### Usage
-
-- بداية الجلسة بعد التجدد: الخمس ساعات ٠٪، الأسبوعي ٦٣٪. انظر آخر قراءة في الرد الأخير.

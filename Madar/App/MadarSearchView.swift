@@ -282,7 +282,7 @@ struct MadarSearchView: View {
                 let room = RoomTheme(room: command.room.theme, dark: colorScheme == .dark)
                 Button { run(command) } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: command.icon).font(.body.weight(.semibold)).foregroundStyle(room.onAccent)
+                        MadarGlyph(command.icon, size: 18).foregroundStyle(room.onAccent)
                             .frame(width: 34, height: 34).background(room.accentFill, in: .circle).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(command.title).font(MadarTypography.body().bold()).lineLimit(2).multilineTextAlignment(.leading)

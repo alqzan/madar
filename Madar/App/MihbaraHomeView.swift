@@ -223,7 +223,7 @@ struct MihbaraHomeView: View {
                     Spacer(minLength: 8)
                     Text("المحبرة").font(MadarTypography.title())
                     Spacer(minLength: 8)
-                    Image(systemName: "books.vertical").font(.title2).frame(width: 44, height: 44)
+                    MadarGlyph("MadarMihbara", size: 26).frame(width: 44, height: 44)
                 }
                 if shelfReadFailed { shelfReadFailurePanel.id("shelf-read-failure") }
                 if let reading {

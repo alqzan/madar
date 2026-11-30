@@ -553,6 +553,7 @@
 		AE416B416D39D53C03743ED2 /* OpenQuickRoomIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25C92B7A356AA41F0E88F770 /* OpenQuickRoomIntent.swift */; };
 		AE4E3CECAA310E299D275D2C /* AppSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D5244CCC79BF2B66C486F51 /* AppSession.swift */; };
 		B0523E834E8496056CC47B56 /* AtkinsonHyperlegible-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 6F8F9016F502F4B2A4B147AB /* AtkinsonHyperlegible-Regular.ttf */; };
+		B089EFEB4B5F8D543E3F8F79 /* MadarGlyphTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71AAB162B29CEA39134CF4E4 /* MadarGlyphTests.swift */; };
 		B099652587C1885A807C6EDC /* BahwAttentionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DEA3BA58F06FAAC274081E2 /* BahwAttentionTests.swift */; };
 		B11E82DD4DCE28EC375542B2 /* DiaryExportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 693A9339530A3EDDA16FBF05 /* DiaryExportView.swift */; };
 		B128F5C31ED024B69F71A34F /* MihbaraQuoteCardArtwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDB79AB5E852959A3A3ED2EA /* MihbaraQuoteCardArtwork.swift */; };
@@ -1123,6 +1124,7 @@
 		705F1232750D5F205C9CF2B4 /* QuranPlanSetupUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuranPlanSetupUITests.swift; sourceTree = "<group>"; };
 		71314BC22D8E14936362031A /* thmanyahseriftext-Bold.otf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "thmanyahseriftext-Bold.otf"; sourceTree = "<group>"; };
 		7148BAF2176DECBB5553CABC /* QuranOutsideIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuranOutsideIntegrationTests.swift; sourceTree = "<group>"; };
+		71AAB162B29CEA39134CF4E4 /* MadarGlyphTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MadarGlyphTests.swift; sourceTree = "<group>"; };
 		71D1A5F2A06F98A46CEC4BD2 /* QuranHifzCoachView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuranHifzCoachView.swift; sourceTree = "<group>"; };
 		7217E4A89A67BE8180F2C94B /* QuranIndexIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuranIndexIntegrationTests.swift; sourceTree = "<group>"; };
 		722D1062D9A8B6E0872B2931 /* CustomizeMadar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomizeMadar.swift; sourceTree = "<group>"; };
@@ -2031,6 +2033,7 @@
 				21EC9D062BEF92CC0282CAFE /* MadarAIMoneyNumberGuardTests.swift */,
 				C91FC7B3A193DE8DAE5BE3E5 /* MadarAIMoneySnapshotTests.swift */,
 				914DD2CAED1F0800D1C67860 /* MadarChartScrubTests.swift */,
+				71AAB162B29CEA39134CF4E4 /* MadarGlyphTests.swift */,
 				75CA94F6C8897BE6E304F1FF /* MadarSearchCommandsTests.swift */,
 				092A021D5BC8018E0BEEF6F1 /* MihbaraHomeIntegrationTests.swift */,
 				0554F07799DD0DFFDA9390C1 /* MihbaraInkSaveQueueTests.swift */,
@@ -2521,6 +2524,7 @@
 				E103B408418344E3066B7708 /* MadarAIMoneyNumberGuardTests.swift in Sources */,
 				1605D362D63024955CE18774 /* MadarAIMoneySnapshotTests.swift in Sources */,
 				3D888FE5A3942C6988669953 /* MadarChartScrubTests.swift in Sources */,
+				B089EFEB4B5F8D543E3F8F79 /* MadarGlyphTests.swift in Sources */,
 				262249B4C5EE4E182B75D621 /* MadarSearchCommandsTests.swift in Sources */,
 				C31CBACA57AF34A8B80AB681 /* MihbaraHomeIntegrationTests.swift in Sources */,
 				9D619B8521B1C4A1BFFD7A76 /* MihbaraInkSaveQueueTests.swift in Sources */,
@@ -3336,7 +3340,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 84;
+				CURRENT_PROJECT_VERSION = 85;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = V8YZL4R65K;
 				ENABLE_NS_ASSERTIONS = NO;
@@ -3444,7 +3448,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 84;
+				CURRENT_PROJECT_VERSION = 85;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = V8YZL4R65K;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;

@@ -45,7 +45,7 @@ struct QuranIndexView: View {
                             }
                         } label: {
                             VStack(spacing: 4) {
-                                Image(systemName: option.icon).font(.system(size: 18));
+                                MadarGlyph(option.icon, size: 20)
                                 Text(option.title).font(quranFont(11))
                             }.frame(maxWidth: .infinity, minHeight: 52).foregroundStyle(
                                 unit == option ? theme.onAccent : theme.ink
