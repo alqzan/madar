@@ -54,7 +54,7 @@ import UIKit
         let citySettings = app.buttons["settings-link-اليوم والتقويم"]
         XCTAssertTrue(citySettings.waitForExistence(timeout: 8), app.debugDescription)
         scrollTo(citySettings, in: app)
-        citySettings.tap()
+        tapOnScreen(citySettings)
         let savedCity = app.buttons["setting-core.homeCity"]
         XCTAssertTrue(savedCity.waitForExistence(timeout: 8), app.debugDescription)
         XCTAssertEqual(savedCity.label, "مكة المكرمة")
@@ -90,7 +90,7 @@ import UIKit
         let replay = app.buttons["settings-tour-start"]
         XCTAssertTrue(replay.waitForExistence(timeout: 8), app.debugDescription)
         scrollTo(replay, in: app)
-        replay.tap()
+        tapOnScreen(replay)
 
         waitForTourTitle("جولة في مدار", in: app)
         let next = app.buttons["madar-tour-next"]
@@ -173,7 +173,7 @@ import UIKit
         let privacy = app.buttons["settings-link-الخصوصية والبحث"]
         XCTAssertTrue(privacy.waitForExistence(timeout: 8), app.debugDescription)
         scrollTo(privacy, in: app)
-        privacy.tap()
+        tapOnScreen(privacy)
         let door = app.buttons["settings-link-اسم الترحيب"]
         XCTAssertTrue(door.waitForExistence(timeout: 8), app.debugDescription)
         door.tap()
@@ -259,7 +259,7 @@ import UIKit
         settings.tap()
         let notifications = app.buttons["settings-link-الإشعارات"]
         XCTAssertTrue(notifications.waitForExistence(timeout: 10), app.debugDescription)
-        scrollTo(notifications, in: app); notifications.tap()
+        scrollTo(notifications, in: app); tapOnScreen(notifications)
         let request = app.buttons["prayer-notification-permission-request"]
         let deniedSettings = app.buttons["prayer-notification-permission-settings"]
         // The system asks once per install, and the shared simulator cannot reset that answer. Once it is granted,
@@ -357,10 +357,10 @@ import UIKit
             for (key, value, expected) in edits {
                 let search = app.textFields["settings-search"]
                 scrollTo(search, in: app)
-                search.tap(); search.typeText(key + "\n")
+                tapOnScreen(search); search.typeText(key + "\n")
                 let option = app.buttons["option-\(key)-\(value)"]
                 XCTAssertTrue(option.waitForExistence(timeout: 10))
-                scrollTo(option, in: app); option.tap()
+                scrollTo(option, in: app); tapOnScreen(option)
                 expectation(for: NSPredicate(format: "selected == true"), evaluatedWith: option)
                 waitForExpectations(timeout: 10)
                 // The same disposable store verifies persistence; a fresh screen clears search.
@@ -484,7 +484,7 @@ import UIKit
         app.launch(); finishOnboarding(app)
         app.buttons["tab-customize"].tap()
         let link = app.buttons["settings-link-النسخ والاستعادة"]
-        scrollTo(link, in: app); link.tap()
+        scrollTo(link, in: app); tapOnScreen(link)
         let now = app.buttons["backup-now"]
         XCTAssertTrue(now.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(app.buttons["backup-restore"].exists)
@@ -587,7 +587,7 @@ import UIKit
         XCTAssertTrue(app.buttons["option-core.theme-dark"].isSelected)
         app.buttons["settings-clear-search"].tap()
         let resetSettings = app.buttons["settings-door-أعِد الإعدادات المتفق عليها"]
-        scrollTo(resetSettings, in: app); resetSettings.tap()
+        scrollTo(resetSettings, in: app); tapOnScreen(resetSettings)
         app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "أعِد الافتراضي", "reset-settings")).firstMatch.tap()
         XCTAssertTrue(app.buttons["undo-button"].waitForExistence(timeout: 10))
         // The search sits at the top of the page, above the reset row just used: scroll back up to it.
@@ -629,7 +629,7 @@ import UIKit
         let city = app.descendants(matching: .any).matching(identifier: "setting-core.homeCity").firstMatch
         XCTAssertTrue(city.waitForExistence(timeout: 10), app.debugDescription)
         scrollTo(city, in: app)
-        city.tap()
+        tapOnScreen(city)
         let makkah = app.buttons["مكة المكرمة"]
         XCTAssertTrue(makkah.waitForExistence(timeout: 10), app.debugDescription)
         makkah.tap()
@@ -657,7 +657,7 @@ import UIKit
         XCTAssertTrue(app.buttons["option-core.numerals-western"].isSelected)
         app.buttons["settings-clear-search"].tap()
         let resetSettings = app.buttons["settings-door-أعِد الإعدادات المتفق عليها"]
-        scrollTo(resetSettings, in: app); resetSettings.tap()
+        scrollTo(resetSettings, in: app); tapOnScreen(resetSettings)
         let reset = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "أعِد الافتراضي", "reset-settings")).firstMatch
         XCTAssertTrue(reset.waitForExistence(timeout: 10), app.debugDescription)
         reset.tap()
@@ -708,19 +708,30 @@ import UIKit
         guard frame.width > 0 && frame.height > 0 && app.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return false }
         return element.isHittable
     }
+    /// On screen means a real frame inside the window, below the header and above the floating band. Not `isHittable`
+    /// (30 Nov 2026): rooms opened earlier stay in the tree behind the front one, and XCUITest counts their UIKit-hosted
+    /// views as covering the front room's rows while a real touch reaches the row (hit testing is off on hidden rooms).
+    private func isOnScreen(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        guard element.exists else { return false }
+        let frame = element.frame, floor = app.frame.height - 120
+        return frame.width > 0 && frame.height > 0 && frame.minY >= 50 && frame.midY <= floor && app.frame.contains(CGPoint(x: frame.midX, y: frame.midY))
+    }
     private func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
         for _ in 0..<12 {
-            if element.isHittable { break }
-            swipeVisibleContent(in: app)
+            if isOnScreen(element, in: app) { break }
+            swipeVisibleContent(in: app, down: element.exists && element.frame.minY < 50)
         }
-        // The undo toast, glass accessory and tab bar float over the lowest ~200 pt; XCUITest still calls a row
-        // under them hittable, so its tap lands on the toast. Lift such a row above that band before tapping.
+        // The undo toast, glass accessory and tab bar float over the lowest ~200 pt; lift a row there above that band before tapping.
         let floor = app.frame.height - 200
-        if element.isHittable, element.frame.maxY > floor, element.frame.height < floor / 2 {
+        if isOnScreen(element, in: app), element.frame.maxY > floor, element.frame.height < floor / 2 {
             let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width / 2, dy: floor - 20))
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -(element.frame.maxY - floor + 60))))
         }
-        XCTAssertTrue(element.isHittable, app.debugDescription)
+        XCTAssertTrue(isOnScreen(element, in: app), app.debugDescription)
+    }
+    /// A tap at the row's own centre: the effect the test checks next proves it landed.
+    private func tapOnScreen(_ element: XCUIElement) {
+        element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }
     private func swipeVisibleContent(in app: XCUIApplication, down: Bool = false) {
         // App-wide swipe discovery can pick the retained lobby's hidden ScrollView.

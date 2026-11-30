@@ -143,6 +143,7 @@
 | 45 | Owner 30 Nov (to Claude): «استفد لمدار من هذي التغريده» (a post listing 17 React UI libraries). Asked first (Arabic card): the libraries are web-only, so their ideas are carried over natively; owner chose all four — search becomes commands (cmdk), charts you scrub with a finger (Recharts), a development-only gallery of screen states (Storybook), swipeable diary photos (Embla) — and «ابنِ مباشرة» on each room's current design. | done (Claude, 30 Nov; build 84): (1) «ابحث في مدار» offers «افعل» commands above the results — an amount («قهوة ١٥»، «١٥ قهوة») opens the expense sheet prefilled, «سطر …» writes today's diary line after the sheet closes (through the intent handoff, so a busy or locked store holds it), «اكتب» opens today's page, «ورد» starts the wird; a found habit has «سجّل»; three example chips before typing; hidden rooms offer nothing. (2) Charts follow a sideways finger with a selection tick: money analysis bars and Mihbara's week columns (drag extends the tap), money's cycle scroll, habit trend and year rows, the Quran journey and year map (a bubble with the date in both calendars and the value, gone on lift); vertical drags still scroll. (3) `scripts/screen-gallery.sh` captures 26 fixture states (lobby, habits, quran, diary, money, mihbara; `--dark`, `--only`) with a fixed clock into `Artifacts/gallery/<stamp>/` and `screen-gallery-index.py` writes an RTL contact sheet; nothing in the app. (4) A day with two or more photos shows them as one swipeable gallery on the day page (dots, «١ من ٣», neighbours ease in, off under Reduce Motion; a tap opens the existing viewer at that photo); the composer picks up to ten photos at once. The «في مثل هذا اليوم» card keeps one photo, because it sits in a sideways row. |
 | 46 | Owner 30 Nov (to Claude): «استفد من هذا» (a post on the «draw-icons» agent skill: icons drawn in the app's own style). Asked first (Arabic card): owner said «شف الي بتكون اشكالها اجمل عدلها», chose mockups first, then «عدل كل ماتراه مناسب للتعديل وسوه بملف اشوف قبل وبعد». | done (Claude, 30 Nov; build 85): 11 new glyphs on the room-icon grid (32 pt, 2.1 stroke) — المحبرة (inkwell and reed pen) and المال (stacked dinars), each with a filled selected form, now in the tab bar, lobby blocks, room intro, settings, widgets and search commands; habit-name glyphs: prayer beads (أذكار/تسبيح/استغفار), mushaf on a rahl (حفظ/مراجعة/تلاوة), crescent and star (صيام), crescent in a mihrab arch (قيام/وتر/تهجد); Quran index units: the ayah rosette, the hizb star ۞, a mushaf with its ribbon; settings room rows use each room's own glyph. Before/after file: `Madar/Artifacts/icons-20261130/icons-before-after.html` (local). |
 | 47 | Owner 30 Nov (to Claude): «كمل كل شي متوقف وقفله كله» — finish every open item: the failing Foundation UI tests, the screen gallery, the chart bubbles check, the Mihbara and Habits suites, then one build. Then, while it ran: «بس ابي المحبره بس كتب»; asked (Arabic card), owner chose «كتب مرسومة بخط مدار». | done (Claude, 30 Nov; build 86): the tour test now follows the real iPhone diary (today's page, «المزيد» → «اقرأ», «كل الذكريات»), and the tour copy says so. The Mihbara glyph is now a shelf of books (two upright, one leaning) in Madar's line, outline and filled forms, replacing the inkwell everywhere it appeared. Found and fixed a real gap: on iPhone, with nothing written on this date in earlier years, the diary had no way to reach past days (the «في مثل هذا اليوم» strip was hidden and the calendar button exists only on iPad); the plain «كل الذكريات» link now shows instead. The full screen gallery (26 states) found two real launch defects, both fixed: the Money room showed «لم تكتمل قراءة المال» with a «مدار يحدّث مخزن البيانات» alert that never cleared, because its reads refused to run while any writer was open, and launch notification bookkeeping counted as one for over a minute. Money reads now wait only for a user write or a backup (`roomReadBlocked`), the room reopens itself when the backup ends, and the app's own category seed no longer announces a busy store. The Mihbara shelf likewise waits for the launch backup instead of showing «تعذّرت قراءة المحبرة». The gallery now waits 6 s per state (`GALLERY_SETTLE`, via the new `SMOKE_SETTLE` in verify-smoke) so it shows each room's data rather than its loading frame. Chart bubbles: they show only while the finger is down, so a screenshot cannot catch them. The scrub logic tests pass and the money, habits and Quran UI suites pass, but nobody has looked at a bubble on screen yet. **Blocker recorded (two repairs reached):** `test_M0S2_RU3_CustomizationPlurals`, `test_M0T17_LeanFoundation…` and the quiet-hours test fail in XCUITest's `isHittable` check on a settings-search result (`scrollTo` helper). A real tap on the same row works in the app, the failure already happens on the build-56 baseline, and both repairs failed (making non-front rooms ignore accessibility children; keeping the customize highlight out of hit-testing). Next step: rewrite the helper to tap by coordinate after `scrollTo`, or replace these three tests with one that opens each setting through the search row's identifier. Also open: `MihbaraHomeUITests.testEnglishWordCardSavesItsContextAndOnlyOffersSupportedTranslation` fails twice in a row on the reopen step: after a relaunch the same long press yields an eight-word selection («original synthetic fixture text for testing the local») instead of the saved word; the first press selects one word correctly. No Mihbara reader code changed in this request; next session should check by hand whether a long press after relaunch selects a phrase (WebKit restoring the old selection) and fix the reader, not the test. Other suites this request: Habits 29/29, DiaryFront 4/4, DiaryToday 3/3, lobby search commands 1/1, Mihbara 63/64. |
+| 48 | Owner 30 Nov (to Claude): «صلح كل شي», then «كمل شغل ولا توقف الا اذا بقى ٥٪ وعلمني وش اسوي بالاختصارات بالضبط». | done (Claude, 30 Nov; build 87). (1) The three settings-search tests: the cause was that rooms opened earlier stay in the accessibility tree above the front room, with their UIKit-hosted views, so XCUITest counted the front room's rows as covered while a real touch reached them. Reordering the rooms did not change the tree. The helper now checks that a row is really on screen by its frame and taps its centre, and each test then checks the effect. FoundationUITests 18/19 passed, 1 skipped, 0 failed. (2) A real reader bug: a long press on a word after reopening a book selected most of a line, because the word card removed the reader's header and footer and the page moved under the fresh selection. The card now only hides them and keeps their room. In focus mode, the end of a long press no longer toggles the chrome. (3) The long launch writer did not come back: with logs on every writer, all counters return to zero within two seconds, with the gallery clock and without it. Room reads already no longer wait on it (build 86). (4) Chart bubble seen on screen through a simulator recording: both calendars, readable. A coming day showed «صرفت ٠»; it now shows «يوم قادم». A thin line marks the day under the bubble, placed in physical coordinates (the first try mirrored it). (5) Exact Shortcuts steps given to the owner in chat. |
 
 
 ### طلب المالك: إعادة بناء المذكرات — ٩ نوفمبر
@@ -328,6 +329,34 @@ M7 still needs owner-device/system acceptance, measured real-device Release perf
 
 # Handovers
 
+## Handover — «صلح كل شي»: اختبارات الإعدادات، كلمة المحبرة، فقاعة الدورة، البناء ٨٧ — 2026-11-30 — Claude
+
+### Works now
+- Mihbara reader: when the word card or a footnote opens, the header and footer give way to an empty space of the same measured height. Before, removing them resized the page under a fresh long press, and the selection stretched from one word to a phrase. Taps on a fresh selection no longer toggle the focus chrome.
+- Money cycle chart: the bubble says «يوم قادم» for a day not yet reached, instead of a zero spent. A thin line marks the scrubbed day, drawn in physical coordinates so it sits under the bubble in RTL.
+- Settings-search UI tests: they scroll until the row is really on screen (above the tab bar) and tap it by coordinate. A hidden room's UIKit view kept `isHittable` false although a real tap worked.
+- The notification writer that looked stuck at launch did not reproduce. Timed logs showed drain, notification access and user writes all back to zero within about 2 s. Logs removed.
+
+### Verified
+- UI: FoundationUITests 18/19 (1 skipped, existing); MihbaraHomeUITests 62/64 in the full run, then after the reader fix the two failures plus the word-reopen test 3/3; MoneyHomeUITests 13/13.
+- Integration: MadarChartScrubTests 8/8.
+- Simulator: the cycle bubble was recorded while scrubbing («صرفت ١١٠» on a past day, «يوم قادم» on a future one, both calendars, the line under the bubble). Money showcase smoke.
+
+### Differences left
+- None known from row 47.
+
+### Not verified
+- Owner iPhone; the Shortcuts bank automation on a real device with real bank messages.
+
+### Next
+- The owner's notes on build 87, and the Shortcuts setup result from «تحقق من الوصول».
+
+### Model/effort
+claude-opus-5-5, effort not exposed.
+
+### Usage
+5-hour 22% used, weekly 82% used, before archiving.
+
 ## Handover — إقفال المتوقف، أيقونة المحبرة كتب، قراءات المال والمحبرة عند الإقلاع — 2026-11-30 — Claude
 
 ### Works now
@@ -396,39 +425,3 @@ claude-opus-5-5, effort not exposed.
 
 ### Usage
 5-hour 3%, weekly 76% before the archive.
-
-## Handover — أفكار المنشور: أوامر البحث، الرسوم باللمس، معرض الصور، معرض الحالات — 2026-11-30 — Claude
-
-### Works now
-
-- «ابحث في مدار» يقترح «افعل»: مبلغ يفتح ورقة المصروف معبأة، «سطر …» يكتب سطر اليوم بعد إغلاق الورقة (عبر الـhandoff)، «اكتب» و«ورد»، و«سجّل» بجانب العادة الموجودة، وثلاثة أمثلة قبل الكتابة. الغرف المخفية لا تقترح شيئًا (`MadarSearchCommands.swift`).
-- الرسوم تتبع الإصبع أفقيًا مع نقرة اختيار: أعمدة التحليل وأسبوع المحبرة (تمدّ اللمس)، منحنى الدورة، اتجاه العادات وسنتها، رحلة القرآن وخريطة سنته (فقاعة بالتاريخين والقيمة تختفي عند الرفع). السحب العمودي يمرّر الصفحة (`MadarChartScrub.swift`).
-- صور اليوم (٢ فأكثر) معرض يُسحب في صفحة اليوم؛ اللمس يفتح العارض الموجود؛ الملحّن يختار حتى عشر صور (`DiaryPhotoPager.swift`). بطاقة «في مثل هذا اليوم» بصورة واحدة لأنها داخل صف أفقي.
-- `scripts/screen-gallery.sh` (‎--only، ‎--dark، ‎--list) يلتقط ٢٦ حالة بساعة ثابتة إلى `Artifacts/gallery/<stamp>/`، و`screen-gallery-index.py` يكتب صفحة RTL. لا مدخل في التطبيق.
-- نُفّذت الرسوم والصور والسكربت بمساعدين في ملفات منفصلة، وراجعتها وتحققت منها هنا.
-
-### Verified
-
-- MadarTests: الأوامر ٣/٣، السحب ٨/٨، معرض الصور ١/١.
-- UI: بحث البهو ٢/٢، واجهة المذكرات ٤/٤، اليوم ٣/٣، المحرر ٨ (٦ نجحت و٢ متخطّاة ببوابتها القديمة)، التحليل ٥/٥ + سحب الأعمدة ١/١ (يؤكد اتجاه RTL)، المال ١٣/١٣، العادات ٢٩/٢٩، رحلة القرآن ١/١، سنته ٣/٣، هدف القراءة ١/١.
-
-### Differences left
-
-- لم أنظر بعيني إلى فقاعات السحب في كل رسم. شكلها واختبار المال يغطي الاتجاه فقط؛ فقاعة سنة العادات قد تعلو الشهر الذي فوقها.
-- `screen-gallery.sh` لم يُشغّل كاملًا على المحاكي بعد.
-
-### Not verified
-
-- لم أجرّبه على جهاز المالك، ولم أنتظر معالجة Apple للبناء ٨٤.
-
-### Next
-
-- تشغيل `bash Madar/scripts/screen-gallery.sh` مرة كاملة ومراجعة الصفحة، وملاحظات المالك على البناء ٨٤.
-
-### Model/effort
-
-- Claude Opus 5.5 (الجهد غير متاح)؛ ثلاثة مستكشفين Sonnet للقراءة، ومنفّذان Opus (الرسوم والصور) ومنفّذ Sonnet (السكربت).
-
-### Usage
-
-- قبل الأرشفة: ٢٣٪ من الخمس ساعات و٧٣٪ من الأسبوع.

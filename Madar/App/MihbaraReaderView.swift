@@ -91,6 +91,9 @@ struct MihbaraReaderView: View {
     @State private var translationAvailability: MihbaraTranslationAvailability = .unsupported
     @State private var wordAlreadySaved = false
     @State private var lastDecorationTap = Date.distantPast
+    @State private var lastSelectionChange = Date.distantPast
+    /// The chrome's last measured heights: a card stands in an empty space of the same size, so the page never moves under it.
+    @State private var chromeHeights: (top: CGFloat, bottom: CGFloat) = (0, 0)
     @State private var readerUndoID: UUID?
     @State private var copiedAt: Date?
     @State private var footnote: MihbaraFootnote?
@@ -187,9 +190,17 @@ struct MihbaraReaderView: View {
         // A fixed origin: `.now` would restart the timeline on every redraw.
         TimelineView(.periodic(from: Date(timeIntervalSinceReferenceDate: 0), by: 5)) { tick in
             VStack(spacing: 0) {
-                if !speechController.isActive && !isReaderCardVisible && (!readerFocus || focusChromeVisible) {
-                    header
-                    Rectangle().fill(palette.line).frame(height: 1)
+                // 30 Nov 2026: a card clears the chrome but keeps its room. Removing it resized the page under a fresh long-press
+                // selection, which then stretched over the line (the card showed a phrase instead of the word).
+                if !speechController.isActive && (!readerFocus || focusChromeVisible) {
+                    if isReaderCardVisible {
+                        Color.clear.frame(height: chromeHeights.top).accessibilityHidden(true)
+                    } else {
+                        VStack(spacing: 0) {
+                            header
+                            Rectangle().fill(palette.line).frame(height: 1)
+                        }.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { chromeHeights.top = $0 }
+                    }
                 }
                 if let publication {
                     MihbaraEPUBNavigator(
@@ -241,8 +252,11 @@ struct MihbaraReaderView: View {
                 }
                 // Owner, 24 Oct 2026: the listening player covered the last lines. Its room is reserved under the text.
                 if speechController.isActive && !isReaderCardVisible { Color.clear.frame(height: 136).accessibilityHidden(true) }
-                if !isReaderCardVisible {
-                    if readerFocus { focusFooter } else { footer }
+                if isReaderCardVisible {
+                    Color.clear.frame(height: chromeHeights.bottom).accessibilityHidden(true)
+                } else {
+                    Group { if readerFocus { focusFooter } else { footer } }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { chromeHeights.bottom = $0 }
                 }
             }
             .overlay(alignment: .bottom) {
@@ -1092,12 +1106,18 @@ struct MihbaraReaderView: View {
 
     @MainActor private func readerTapped() {
         recordInteraction()
-        if readerFocus {
-            if reduceMotion { focusChromeVisible.toggle() }
-            else { withAnimation(.easeInOut(duration: 0.18)) { focusChromeVisible.toggle() } }
+        let tapped = Date()
+        // 30 Nov 2026: the end of a long press also arrives as a tap. Showing or hiding the focus chrome then moved the page under the
+        // fresh selection and stretched it over a line, so the chrome waits a moment and stays put when the touch selected text.
+        if readerFocus, wordCard == nil {
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(250))
+                guard lastSelectionChange < tapped.addingTimeInterval(-0.6), wordCard == nil else { return }
+                if reduceMotion { focusChromeVisible.toggle() }
+                else { withAnimation(.easeInOut(duration: 0.18)) { focusChromeVisible.toggle() } }
+            }
         }
         guard wordCard != nil || footnote != nil else { return }
-        let tapped = Date()
         Task { @MainActor in
             // A tap on a highlight or a note marker reports both the tap and its target; the target wins.
             try? await Task.sleep(for: .milliseconds(300))
@@ -1117,6 +1137,7 @@ struct MihbaraReaderView: View {
 
     @MainActor private func selectionChanged(_ selection: Selection) {
         recordInteraction()
+        lastSelectionChange = Date()
         let text = (selection.locator.text.highlight ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, wordCard?.selection != selection.locator else { return }
         openWordCard(href: selection.locator.href, base: selection.locator, selector: nil, selectionText: text)

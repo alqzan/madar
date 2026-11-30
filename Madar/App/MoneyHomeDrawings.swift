@@ -108,7 +108,15 @@ struct MoneyScrollChart: View, @preconcurrency Animatable {
                 }
                 if visible, let index = scrubIndex, cycle.curve.indices.contains(index) {
                     // Day 1 sits on the right (RTL), so the anchor runs from the right edge of the plot.
-                    MadarScrubBubble(anchorX: plotInset + plotSpan - CGFloat(index) / CGFloat(lastIndex) * plotSpan,
+                    let anchorX = plotInset + plotSpan - CGFloat(index) / CGFloat(lastIndex) * plotSpan
+                    // A hairline marks the day under the finger, so the bubble's date has a place on the scroll.
+                    Rectangle().fill(theme.accent.opacity(0.55)).frame(width: 1, height: max(0, proxy.size.height - 36))
+                        .position(x: anchorX, y: proxy.size.height / 2)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        // Physical coordinates, like the bubble: `position` would mirror in the right-to-left page.
+                        .environment(\.layoutDirection, .leftToRight)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                    MadarScrubBubble(anchorX: anchorX,
                                      containerWidth: proxy.size.width, top: 4,
                                      identifier: "money-scroll-chart-scrub-readout") {
                         scrubReadout(index)
@@ -127,13 +135,18 @@ struct MoneyScrollChart: View, @preconcurrency Animatable {
         .accessibilityIdentifier("money-scroll-chart")
     }
 
-    /// The readout under the finger: that day in both calendars, what was spent that day, and the allowance accrued by then.
+    /// The readout under the finger: that day in both calendars, what was spent that day (or «يوم قادم»), and the allowance accrued by then.
     private func scrubReadout(_ index: Int) -> some View {
         let point = cycle.curve[index]
         let day = cycle.startDay.adding(days: point.day - 1)
         return VStack(alignment: .trailing, spacing: 2) {
             MadarDateLabel(app.dateLabels(day, compact: true, weekday: true), primaryFont: .custom("thmanyahsans-Bold", size: 11), secondaryFont: .custom("thmanyahsans-Regular", size: 11))
-            Text("صرفت " + service.amount(max(0, cycle.spent[point.day] ?? 0))).font(.custom("thmanyahsans-Regular", size: 11)).foregroundStyle(theme.ink)
+            // A day still ahead has nothing spent to report (30 Nov 2026: «صرفت ٠» on a coming day read as a fact).
+            if point.day <= cycle.elapsedDays {
+                Text("صرفت " + service.amount(max(0, cycle.spent[point.day] ?? 0))).font(.custom("thmanyahsans-Regular", size: 11)).foregroundStyle(theme.ink)
+            } else {
+                Text("يوم قادم").font(.custom("thmanyahsans-Regular", size: 11)).foregroundStyle(theme.ink)
+            }
             Text("المستحق حتى هنا " + service.amount(point.accruedMinor)).font(.custom("thmanyahsans-Regular", size: 11)).foregroundStyle(theme.secondaryInk)
         }
     }

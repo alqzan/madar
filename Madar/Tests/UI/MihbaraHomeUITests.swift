@@ -2038,7 +2038,7 @@ import UIKit
         XCTAssertTrue(book.waitForExistence(timeout: 8), app.debugDescription); reach(app, book); book.tap()
         let paragraph = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "This is original synthetic fixture text")).firstMatch
         XCTAssertTrue(paragraph.waitForExistence(timeout: 20), app.debugDescription)
-        sleep(1)
+        waitUntilStill(paragraph)
         paragraph.coordinate(withNormalizedOffset: CGVector(dx: 0.34, dy: 0.14)).press(forDuration: 0.8)
         let card = app.descendants(matching: .any)["mihbara-word-card"]
         XCTAssertTrue(card.waitForExistence(timeout: 8), app.debugDescription)
@@ -2059,6 +2059,8 @@ import UIKit
         XCTAssertTrue(continueBook.waitForExistence(timeout: 10), app.debugDescription); reach(app, continueBook); continueBook.tap()
         let reopenedParagraph = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "This is original synthetic fixture text")).firstMatch
         XCTAssertTrue(reopenedParagraph.waitForExistence(timeout: 20), app.debugDescription)
+        // A press while the reopened page is still settling becomes a dragged selection across the line.
+        waitUntilStill(reopenedParagraph)
         reopenedParagraph.coordinate(withNormalizedOffset: CGVector(dx: 0.34, dy: 0.14)).press(forDuration: 0.8)
         XCTAssertTrue(card.waitForExistence(timeout: 8), app.debugDescription)
         XCTAssertEqual(word.label, savedWord, "Reopen the same selected word after app relaunch")
@@ -2084,6 +2086,17 @@ import UIKit
             XCTAssertFalse(checking.exists, app.debugDescription)
             XCTAssertFalse(translate.exists, app.debugDescription)
         }
+    }
+
+    /// Waits until the element keeps the same frame for half a second (at most 10 s): the page has finished laying out.
+    private func waitUntilStill(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        var last = element.frame, stillSince = Date(), deadline = Date().addingTimeInterval(10)
+        while Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            let now = element.frame
+            if now != last { last = now; stillSince = Date() } else if Date().timeIntervalSince(stillSince) >= 0.5 { return }
+        }
+        XCTFail("The page kept moving", file: file, line: line)
     }
 
     func testEnglishEPUBReadsLeftToRightWithItsOwnSettings() throws {
