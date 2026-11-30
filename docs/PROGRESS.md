@@ -142,6 +142,7 @@
 | 44 | Owner 29 Nov (to Claude): «اكمل يالشيخ كل شي». Asked first (Arabic card): build «ورد اليوم بلمسة»، «أثر التأجيل بالأيام»، «بحث الاقتباسات»، and «تلميع شامل فقط»; diary server dictation consent stays as it is (asked once). | done (Claude, 29 Nov; ships with the next build): the lobby Quran step and the postpone delay line were already in the app (the lobby opens `madar://quran/session/…` when a session is ready; the session exit dialog and the plan page show «تأجيل ورد اليوم يؤخر الختمة …»), confirmed, not rebuilt. New: «في اقتباساتك» in the Mihbara library search — highlights and margin-note passages across all books, harakat ignored, newest first; Turath books, deleted and private rows stay out; a tap opens the passage; no export (licence). Polish from a read-only helper hunt over build 82: the messages pop-up no longer stays «shown» when a room's own sheet blocked it, appears only on a real return from the background (not after Control Center or an alert), and checks once after fast sorting; backup restore has «إلغاء» and stops when the page closes, its confirmation names both calendars, and «انسخ الآن» says when the iCloud copy failed instead of claiming an upload; diary month arrows no longer point at each other; the similar-day line is 44 pt, uses the diary's calendar order, and a stale match leaves when its words are deleted. Found while testing: since build 82 the weekly automatic backup runs at launch for everyone and holds every room's reads while it runs, so the diary showed «انتظر انتهاء العملية الحالية» until a manual retry; now the diary waits for it instead of failing, and when any backup ends the app re-reads once so every room refreshes by itself. The diary UI fixtures wrote photos without a hash, which the backup rightly refuses; the fixtures now hash them (UI stores only), and a test shows a missing photo never stops a backup. The Quran room did the same («تعذّرت قراءة صفحة القرآن»): it now waits too and reads again when the backup ends, and the lobby's Quran and diary blocks keep their last value during a backup instead of vanishing (no layout jump). |
 | 45 | Owner 30 Nov (to Claude): «استفد لمدار من هذي التغريده» (a post listing 17 React UI libraries). Asked first (Arabic card): the libraries are web-only, so their ideas are carried over natively; owner chose all four — search becomes commands (cmdk), charts you scrub with a finger (Recharts), a development-only gallery of screen states (Storybook), swipeable diary photos (Embla) — and «ابنِ مباشرة» on each room's current design. | done (Claude, 30 Nov; build 84): (1) «ابحث في مدار» offers «افعل» commands above the results — an amount («قهوة ١٥»، «١٥ قهوة») opens the expense sheet prefilled, «سطر …» writes today's diary line after the sheet closes (through the intent handoff, so a busy or locked store holds it), «اكتب» opens today's page, «ورد» starts the wird; a found habit has «سجّل»; three example chips before typing; hidden rooms offer nothing. (2) Charts follow a sideways finger with a selection tick: money analysis bars and Mihbara's week columns (drag extends the tap), money's cycle scroll, habit trend and year rows, the Quran journey and year map (a bubble with the date in both calendars and the value, gone on lift); vertical drags still scroll. (3) `scripts/screen-gallery.sh` captures 26 fixture states (lobby, habits, quran, diary, money, mihbara; `--dark`, `--only`) with a fixed clock into `Artifacts/gallery/<stamp>/` and `screen-gallery-index.py` writes an RTL contact sheet; nothing in the app. (4) A day with two or more photos shows them as one swipeable gallery on the day page (dots, «١ من ٣», neighbours ease in, off under Reduce Motion; a tap opens the existing viewer at that photo); the composer picks up to ten photos at once. The «في مثل هذا اليوم» card keeps one photo, because it sits in a sideways row. |
 | 46 | Owner 30 Nov (to Claude): «استفد من هذا» (a post on the «draw-icons» agent skill: icons drawn in the app's own style). Asked first (Arabic card): owner said «شف الي بتكون اشكالها اجمل عدلها», chose mockups first, then «عدل كل ماتراه مناسب للتعديل وسوه بملف اشوف قبل وبعد». | done (Claude, 30 Nov; build 85): 11 new glyphs on the room-icon grid (32 pt, 2.1 stroke) — المحبرة (inkwell and reed pen) and المال (stacked dinars), each with a filled selected form, now in the tab bar, lobby blocks, room intro, settings, widgets and search commands; habit-name glyphs: prayer beads (أذكار/تسبيح/استغفار), mushaf on a rahl (حفظ/مراجعة/تلاوة), crescent and star (صيام), crescent in a mihrab arch (قيام/وتر/تهجد); Quran index units: the ayah rosette, the hizb star ۞, a mushaf with its ribbon; settings room rows use each room's own glyph. Before/after file: `Madar/Artifacts/icons-20261130/icons-before-after.html` (local). |
+| 47 | Owner 30 Nov (to Claude): «كمل كل شي متوقف وقفله كله» — finish every open item: the failing Foundation UI tests, the screen gallery, the chart bubbles check, the Mihbara and Habits suites, then one build. Then, while it ran: «بس ابي المحبره بس كتب»; asked (Arabic card), owner chose «كتب مرسومة بخط مدار». | done (Claude, 30 Nov; build 86): the tour test now follows the real iPhone diary (today's page, «المزيد» → «اقرأ», «كل الذكريات»), and the tour copy says so. The Mihbara glyph is now a shelf of books (two upright, one leaning) in Madar's line, outline and filled forms, replacing the inkwell everywhere it appeared. Found and fixed a real gap: on iPhone, with nothing written on this date in earlier years, the diary had no way to reach past days (the «في مثل هذا اليوم» strip was hidden and the calendar button exists only on iPad); the plain «كل الذكريات» link now shows instead. The full screen gallery (26 states) found two real launch defects, both fixed: the Money room showed «لم تكتمل قراءة المال» with a «مدار يحدّث مخزن البيانات» alert that never cleared, because its reads refused to run while any writer was open, and launch notification bookkeeping counted as one for over a minute. Money reads now wait only for a user write or a backup (`roomReadBlocked`), the room reopens itself when the backup ends, and the app's own category seed no longer announces a busy store. The Mihbara shelf likewise waits for the launch backup instead of showing «تعذّرت قراءة المحبرة». The gallery now waits 6 s per state (`GALLERY_SETTLE`, via the new `SMOKE_SETTLE` in verify-smoke) so it shows each room's data rather than its loading frame. Chart bubbles: they show only while the finger is down, so a screenshot cannot catch them. The scrub logic tests pass and the money, habits and Quran UI suites pass, but nobody has looked at a bubble on screen yet. **Blocker recorded (two repairs reached):** `test_M0S2_RU3_CustomizationPlurals`, `test_M0T17_LeanFoundation…` and the quiet-hours test fail in XCUITest's `isHittable` check on a settings-search result (`scrollTo` helper). A real tap on the same row works in the app, the failure already happens on the build-56 baseline, and both repairs failed (making non-front rooms ignore accessibility children; keeping the customize highlight out of hit-testing). Next step: rewrite the helper to tap by coordinate after `scrollTo`, or replace these three tests with one that opens each setting through the search row's identifier. Also open: `MihbaraHomeUITests.testEnglishWordCardSavesItsContextAndOnlyOffersSupportedTranslation` fails twice in a row on the reopen step: after a relaunch the same long press yields an eight-word selection («original synthetic fixture text for testing the local») instead of the saved word; the first press selects one word correctly. No Mihbara reader code changed in this request; next session should check by hand whether a long press after relaunch selects a phrase (WebKit restoring the old selection) and fix the reader, not the test. Other suites this request: Habits 29/29, DiaryFront 4/4, DiaryToday 3/3, lobby search commands 1/1, Mihbara 63/64. |
 
 
 ### طلب المالك: إعادة بناء المذكرات — ٩ نوفمبر
@@ -327,6 +328,41 @@ M7 still needs owner-device/system acceptance, measured real-device Release perf
 
 # Handovers
 
+## Handover — إقفال المتوقف، أيقونة المحبرة كتب، قراءات المال والمحبرة عند الإقلاع — 2026-11-30 — Claude
+
+### Works now
+- Tour: the diary step tells the iPhone flow as it really is: today's page, «المزيد» → «اقرأ», past days in «كل الذكريات».
+- Diary on iPhone: with nothing written on this date in earlier years, «كل الذكريات» still shows. Before, there was no way to reach past days.
+- Mihbara glyph: a shelf of books (two upright, one leaning), outline and filled forms, everywhere the inkwell was. The owner asked for it mid-request.
+- Money room right after launch: it opens with its data. Its reads now wait only for a user write or a backup (`AppSession.roomReadBlocked`), not for notification bookkeeping. It reopens itself when a backup ends. The category seed no longer raises «مدار يحدّث مخزن البيانات».
+- Mihbara shelf: it waits for the launch backup instead of showing a read error.
+- Screen gallery: it waits 6 s per state (`GALLERY_SETTLE`, using the new `SMOKE_SETTLE` in verify-smoke). The full run captures 26 of 26 states.
+
+### Verified
+- UI: tour test 1/1; MoneyHomeUITests 13/13; MoneyAnalysisUITests 6/6; Mihbara read-retry and goal tests 2/2. Run earlier in this request: HabitsUITests 29/29, DiaryFront 4/4, DiaryToday 3/3, lobby search commands 1/1, MihbaraHomeUITests 63/64.
+- Integration: MadarGlyphTests 2/2.
+- Smoke: Money showcase opens with its data and no alert, checked in the simulator. Gallery: 26 of 26 states captured and reviewed by eye.
+
+### Differences left
+- Settings-search tests fail on a hittable check while a real tap works (blocker on board row 47): the plurals, lean-foundation and quiet-hours tests.
+- `testEnglishWordCardSavesItsContextAndOnlyOffersSupportedTranslation`: after a relaunch, a long press selects eight words instead of the saved word (row 47).
+- Launch notification bookkeeping holds a writer for over a minute on a fresh simulator store. Rooms no longer wait on it; why it takes so long is not yet looked at.
+
+### Not verified
+- Chart scrub bubbles on screen: they show only while the finger is down.
+- Owner iPhone; dark-mode gallery.
+
+### Next
+- Fix the settings-search helper or rewrite the three tests.
+- Check by hand whether a long press in the Mihbara reader selects a phrase after a relaunch.
+- Find what keeps the notification writer open at launch.
+
+### Model/effort
+claude-opus-5-5, effort not exposed.
+
+### Usage
+5-hour 22% used, weekly 78% used, at the last check.
+
 ## Handover — أيقونات مدار المرسومة (منشور draw-icons) — 2026-11-30 — Claude
 
 ### Works now
@@ -396,42 +432,3 @@ claude-opus-5-5, effort not exposed.
 ### Usage
 
 - قبل الأرشفة: ٢٣٪ من الخمس ساعات و٧٣٪ من الأسبوع.
-
-## Handover — بحث الاقتباسات، التلميع، قراءات وقت النسخ — 2026-11-29 — Claude
-
-### Works now
-
-- «في اقتباساتك» في بحث المحبرة: المقاطع المظللة والحواشي في كل الكتب، تتجاهل التشكيل، الأحدث أولًا، والمطابق ملوّن؛ تراث والخاص والمحذوف خارجها؛ اللمس يفتح المقطع (`MihbaraQuoteSearch.swift`).
-- «ورد اليوم بلمسة» و«أثر التأجيل بالأيام» كانا موجودين، تأكدت منهما ولم يُعادا.
-- نافذة الرسائل: تظهر عند الفتح وعند الرجوع الحقيقي من الخلفية فقط، ولا تعلق «ظاهرة» إذا حجبتها ورقة أخرى.
-- النسخ: «إلغاء» أثناء الاستعادة، وتتوقف إذا أُغلقت الصفحة، والتأكيد بالتقويمين، و«انسخ الآن» يقول صراحة إن تعذّر النسخ إلى iCloud.
-- المذكرات: أسهم الشهر صحيحة، وسطر «يشبه يومًا» بارتفاع ٤٤ وبترتيب تقويم المذكرات، ويزول إذا حُذفت كلماته.
-- النسخة الأسبوعية عند الفتح كانت تُظهر خطأ قراءة في المذكرات والقرآن («انتظر انتهاء العملية الحالية» و«تعذّرت قراءة صفحة القرآن»). الآن تنتظر الغرفة ثم تقرأ من جديد، وبطاقتا القرآن والمذكرات في البهو تبقيان على آخر قيمة.
-
-### Verified
-
-- MadarTests ٣٩/٣٩ (النسخ ١٦، الاقتباسات ٢، بيت المحبرة ٢١). MadarCore ٢٧٦/٢٧٦.
-- UI على البناء الأخير: البهو ٢٠/٢٠، القرآن ٧/٧، المذكرات ٦/٦.
-- UI على بناء سابق في نفس الطلب: المحبرة ٦٤/٦٤، المال ١٣/١٣، صفحة النسخ ١/١.
-- أُضيف صف checklist رقم ٣٣.
-
-### Differences left
-
-- التصدير يحبس قراءات الغرف طوال مدته، والغرف الآن تتعافى وحدها. تحرير الكتابة مبكرًا تغيير في محرك النسخ يحتاج مراجعة مركزة، ولم يُعمل.
-
-### Not verified
-
-- لم أجرّبه على جهاز المالك، ولم يُرفع نسخ حقيقي إلى iCloud.
-- لم أنتظر معالجة Apple للبناء ٨٣.
-
-### Next
-
-- ينتظر ملاحظات المالك على البناء ٨٣.
-
-### Model/effort
-
-- Claude Opus 5.5 (الجهد غير متاح)؛ مساعد للقراءة فقط في البحث عن الأخطاء.
-
-### Usage
-
-- قبل الأرشفة: ٤٧٪ من الخمس ساعات و٦٩٪ من الأسبوع.

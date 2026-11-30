@@ -16,6 +16,9 @@ struct MoneyHomeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.roomVisit) private var roomVisit
+    /// The launch backup holds the store for a moment (30 Nov 2026): the room waits for it and opens again, with no read error or alert.
+    @State private var refreshAfterMaintenance = false
+    @State private var maintenanceRetry = 0
     @Environment(\.isFrontRoom) private var isFrontRoom
     @State private var reading: MoneyHomeReading?
     @State private var readingLoadTask: Task<Void, Never>?
@@ -150,7 +153,12 @@ struct MoneyHomeView: View {
         .navigationDestination(isPresented: $expenseOpen) { MoneyExpenseView(app: app, revealed: $revealed) }
         .onChange(of: expenseOpen) { if !expenseOpen { load() } }
         .sheet(isPresented: $basisOpen) { MoneyBasisView(app: app, revealed: $revealed) }
-        .task(id: roomVisit) {
+        .onChange(of: app.maintenanceInProgress) { _, busy in
+            guard !busy, refreshAfterMaintenance else { return }
+            refreshAfterMaintenance = false
+            maintenanceRetry += 1
+        }
+        .task(id: "\(roomVisit)-\(maintenanceRetry)") {
             await app.seedMoneyDefaults()
             // Show the saved reading before old-message maintenance and plan accrual.
             await loadAndWait()
@@ -174,6 +182,7 @@ struct MoneyHomeView: View {
                     Self.lastAccrual = Date()
                 }
                 catch is CancellationError { return }
+                catch BackupOperationError.busy where app.maintenanceInProgress { app.clearRecoveredMaintenanceError(); refreshAfterMaintenance = true; return }
                 // A failure waits the same five minutes, so a lasting fault is not announced on every visit.
                 catch { Self.lastAccrual = Date(); app.errorMessage = "تعذّر تحديث الخطط اليوم: " + madarUserMessage(error) }
                 await loadAndWait()
@@ -535,6 +544,10 @@ struct MoneyHomeView: View {
             guard !Task.isCancelled, readingLoadID == id else { return }
             failure = "عندك حساب بعملة غير عملة البيت بلا سعر صرف. افتح «الحسابات» وصحّح عملة الحساب أو أدخل سعرها في «أسعار الصرف»."
             reading = nil
+        }
+        catch BackupOperationError.busy where app.maintenanceInProgress {
+            guard !Task.isCancelled, readingLoadID == id else { return }
+            refreshAfterMaintenance = true
         }
         catch {
             // A passing failure (busy store, locked data) keeps the last good reading on screen; only a first load shows the failure page.

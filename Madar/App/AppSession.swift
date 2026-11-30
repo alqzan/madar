@@ -569,6 +569,9 @@ final class AppSession {
     }
     #endif
     var settingsWriteInProgress: Bool { pendingWrites > 0 || maintenanceInProgress }
+    /// What a room read must wait for (30 Nov 2026): a user's own write or a backup. Notification bookkeeping and the widget inbox drain also
+    /// count as writers for the backup's sake, but they can run for a long while at launch and must not keep a room on a read error.
+    var roomReadBlocked: Bool { userWritesInFlight > 0 || maintenanceInProgress }
     func string(_ key: String) -> String { if case .string(let v) = values[key] { v } else { "" } }
     func bool(_ key: String) -> Bool { if case .bool(let v) = values[key] { v } else { false } }
     func number(_ key: String) -> Double { if case .number(let v) = values[key] { v } else { 0 } }
@@ -992,7 +995,8 @@ final class AppSession {
         let task = Task { @MainActor in
             for attempt in 0..<5 {
                 do { try await executeMoneyCommand("money.seedCategories"); return }
-                catch BackupOperationError.busy where attempt < 4 { try? await Task.sleep(for: .milliseconds(200)) }
+                // The seed is the app's own work: a backup holding the store is not the owner's failure to announce (30 Nov 2026).
+                catch BackupOperationError.busy { clearRecoveredMaintenanceError(); if attempt == 4 { return }; try? await Task.sleep(for: .milliseconds(200)) }
                 catch { return }
             }
         }

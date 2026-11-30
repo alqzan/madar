@@ -44,6 +44,8 @@ struct MihbaraHomeView: View {
     @State private var restoreFileAfterSheet = false
     @State private var offerConversion: MihbaraBook?
     @State private var shelfReadFailed = false
+    /// The launch backup holds the store's reads for a moment; the shelf waits for it instead of showing a read error (30 Nov 2026).
+    @State private var refreshAfterMaintenance = false
     @State private var shelfReadTask: Task<Void, Never>?
     @State private var shelfReadRequestID = UUID()
     @State private var readingGoal: MihbaraReadingGoal?
@@ -95,6 +97,11 @@ struct MihbaraHomeView: View {
         }
         .onDisappear { cancelShelfRead() }
         .onChange(of: isFrontRoom) { _, front in if front { load() } }
+        .onChange(of: app.maintenanceInProgress) { _, busy in
+            guard !busy, refreshAfterMaintenance else { return }
+            refreshAfterMaintenance = false
+            load(retryingAfterFailure: true)
+        }
         .onChange(of: scenePhase) { _, phase in if phase == .active && isFrontRoom { load() } }
         .refreshesAtMadarDay(app) { if scenePhase == .active { load() } }
         .modifier(MihbaraConversionOffer(app: app, book: $offerConversion))
@@ -337,6 +344,9 @@ struct MihbaraHomeView: View {
                 else { openSpotlightBookIfNeeded(using: loaded) }
             } catch is CancellationError {
                 return
+            } catch BackupOperationError.busy where app.maintenanceInProgress {
+                guard !Task.isCancelled, shelfReadRequestID == requestID else { return }
+                refreshAfterMaintenance = true
             } catch {
                 guard !Task.isCancelled, shelfReadRequestID == requestID else { return }
                 shelfReadFailed = true

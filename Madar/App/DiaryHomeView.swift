@@ -273,7 +273,9 @@ struct DiaryHomeView: View {
     }
     private func rootMemoryRail(_ snapshot: DiaryHomeSnapshot) -> AnyView? {
         guard !wide, roomWidthReady else { return nil }
-        if hidden("memory") || typeSize.isAccessibilitySize {
+        // 30 Nov 2026: with no page on this date in earlier years the strip is gone, and so was the only way to the past days on a
+        // phone; the plain «كل الذكريات» link stands in for it.
+        if hidden("memory") || typeSize.isAccessibilitySize || yearPages(snapshot).isEmpty {
             return AnyView(archiveLink.padding(.horizontal, 14).padding(.vertical, 8))
         }
         return AnyView(years(snapshot).padding(.horizontal, 14).padding(.top, 6))
@@ -430,11 +432,14 @@ struct DiaryHomeView: View {
     }
     /// «في مثل هذا اليوم» (owner, 29 Nov 2026): only the same date in earlier years, newest first; a week or a month ago is not a memory
     /// here. A year with neither words nor a photo is skipped; with nothing from earlier years the strip is not shown at all.
-    @ViewBuilder private func years(_ snapshot: DiaryHomeSnapshot) -> some View {
+    private func yearPages(_ snapshot: DiaryHomeSnapshot) -> [DiaryDisplayDay] {
         let exact = snapshot.selection.match == .gregorian || snapshot.selection.match == .hijri
-        let pages = !exact ? [] : snapshot.selection.days.compactMap { day in snapshot.days.first { $0.day == day } }
+        return !exact ? [] : snapshot.selection.days.compactMap { day in snapshot.days.first { $0.day == day } }
             .filter { $0.day < snapshot.today }
             .filter { page in page.photo != nil || page.lines.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
+    }
+    @ViewBuilder private func years(_ snapshot: DiaryHomeSnapshot) -> some View {
+        let pages = yearPages(snapshot)
         if !pages.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {

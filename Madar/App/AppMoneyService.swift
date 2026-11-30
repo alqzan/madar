@@ -110,7 +110,7 @@ struct MoneyHomeReading: Sendable {
     func loadOffMain(at instant: Date? = nil) async throws -> MoneyHomeReading {
         let session = app
         try requireReadableStore()
-        guard !session.settingsWriteInProgress else { throw BackupOperationError.busy }
+        guard !session.roomReadBlocked else { throw BackupOperationError.busy }
         let revision = session.moneyRevision, container = session.container
         let request = MoneyHomeReadRequest(now: instant ?? session.prayerNow(), currency: session.string("core.currency"),
             timeZoneIdentifier: session.activePlace.timeZone.identifier)
@@ -121,7 +121,7 @@ struct MoneyHomeReading: Sendable {
         let reading = try await withTaskCancellationHandler { try await readTask.value } onCancel: { readTask.cancel() }
         try Task.checkCancellation()
         try requireReadableStore()
-        guard !session.settingsWriteInProgress, session.moneyRevision == revision,
+        guard !session.roomReadBlocked, session.moneyRevision == revision,
               session.container === container else { throw CancellationError() }
         return reading
     }

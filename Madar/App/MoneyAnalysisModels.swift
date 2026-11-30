@@ -627,7 +627,7 @@ extension AppMoneyService {
         for attempt in 0..<4 {
             do {
                 try requireReadableStore()
-                guard !session.settingsWriteInProgress else { throw BackupOperationError.busy }
+                guard !session.roomReadBlocked else { throw BackupOperationError.busy }
                 let revision = session.moneyRevision, container = session.container
                 let request = analysisReadRequest(period: period, offset: offset, at: now)
                 let readTask = Task.detached(priority: .userInitiated) {
@@ -637,7 +637,7 @@ extension AppMoneyService {
                 let reading = try await withTaskCancellationHandler { try await readTask.value } onCancel: { readTask.cancel() }
                 try Task.checkCancellation()
                 try requireReadableStore()
-                guard !session.settingsWriteInProgress, session.moneyRevision == revision,
+                guard !session.roomReadBlocked, session.moneyRevision == revision,
                       session.container === container else { throw CancellationError() }
                 return reading
             } catch is CancellationError {

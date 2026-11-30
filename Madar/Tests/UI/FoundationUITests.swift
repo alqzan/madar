@@ -142,17 +142,21 @@ import UIKit
             XCTAssertTrue(showSidebar.isHittable, "The tour must keep the saved folded preference.")
         } else {
             app.buttons["tab-notes"].tap()
+            // 29 Nov 2026: the tour leaves the diary on today's page, where «المزيد» holds «اقرأ».
             let more = app.buttons["diary-day-more"]
             XCTAssertTrue(more.waitForExistence(timeout: 10), app.debugDescription)
-            let archive = app.buttons["diary-all-memories"]
-            XCTAssertTrue(archive.waitForExistence(timeout: 10), app.debugDescription)
-            archive.tap()
+            more.tap()
+            XCTAssertTrue(app.buttons["diary-day-read"].waitForExistence(timeout: 5), app.debugDescription)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap()
+            XCTAssertTrue(app.buttons["diary-day-read"].waitForNonExistence(timeout: 5), app.debugDescription)
+            // iPhone opens the diary on today's page; past days live under «كل الذكريات» at its top.
+            let days = app.buttons["diary-all-memories"]
+            XCTAssertTrue(days.waitForExistence(timeout: 10), app.debugDescription)
+            days.tap()
             let displayMenu = app.buttons["diary-hub-view-menu"]
             XCTAssertTrue(displayMenu.waitForExistence(timeout: 10), app.debugDescription)
             app.buttons["diary-hub-close"].tap()
             XCTAssertTrue(displayMenu.waitForNonExistence(timeout: 8), app.debugDescription)
-            more.tap()
-            XCTAssertTrue(app.buttons["diary-day-read"].waitForExistence(timeout: 5), app.debugDescription)
         }
     }
 

@@ -4,7 +4,7 @@
 # then builds an HTML contact sheet so every room can be reviewed in one page.
 # Usage: bash scripts/screen-gallery.sh [--only <room>] [--dark] [--list]
 #   --only <room>  lobby|habits|quran|diary|money|mihbara     --dark  also capture dark mode     --list  print the manifest, do nothing else
-# SKIP_BUILD=1 reuses the last Debug build. Output: Artifacts/gallery/<stamp>/<room>-<state>-<light|dark>.png and index.html
+# SKIP_BUILD=1 reuses the last Debug build; GALLERY_SETTLE (default 6 s) waits for each room's data before the shot. Output: Artifacts/gallery/<stamp>/<room>-<state>-<light|dark>.png and index.html
 # Only fixtures that exist in App/*Fixture.swift are listed; one failing state is logged and the loop goes on (exit 1 at the end).
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -69,7 +69,7 @@ for row in "${MANIFEST[@]}"; do
   for theme in "${THEMES[@]}"; do
     name="$room-$state-$theme"
     if [ "$first" = 1 ] && [ "${SKIP_BUILD:-0}" != "1" ]; then skip=0; else skip=1; fi
-    log=$(SKIP_BUILD=$skip bash scripts/verify-smoke.sh "MADAR_UI_START_TAB=$tab" "MADAR_UI_THEME=$theme" "MADAR_UI_NOW=${GALLERY_NOW:-2026-10-15T15:00:00+03:00}" $env 2>&1); rc=$?
+    log=$(SKIP_BUILD=$skip SMOKE_SETTLE=${GALLERY_SETTLE:-6} bash scripts/verify-smoke.sh "MADAR_UI_START_TAB=$tab" "MADAR_UI_THEME=$theme" "MADAR_UI_NOW=${GALLERY_NOW:-2026-10-15T15:00:00+03:00}" $env 2>&1); rc=$?
     path=$(printf '%s\n' "$log" | sed -n 's/.*Screenshot: //p' | tail -1)
     if [ $rc -eq 0 ] && [ -s "$path" ]; then
       cp "$path" "$OUT/$name.png"; shot=$((shot+1))
