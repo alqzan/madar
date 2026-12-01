@@ -923,3 +923,37 @@
 ### Usage
 
 - قبل الأرشفة: ٢٣٪ من الخمس ساعات و٧٣٪ من الأسبوع.
+
+## Handover — أيقونات مدار المرسومة (منشور draw-icons) — 2026-11-30 — Claude
+
+### Works now
+- Row 46: 11 glyphs drawn on the room-icon grid (32 pt, 2.1 stroke) in `App/Resources/RoomSymbols.xcassets`: `MadarMihbara`/`MadarMihbaraSelected` (inkwell and reed pen), `MadarMoney`/`MadarMoneySelected` (stacked dinars), `MadarTasbih`, `MadarRahl`, `MadarFasting`, `MadarQiyam`, `MadarAyah`, `MadarHizb`, `MadarJuz`.
+- The money and Mihbara tabs, lobby blocks, room intro, lobby suggestions, settings, widget-maker rows, the Mihbara lock-screen widget and the money widget label use them; settings room rows use each room's own glyph (`SettingsHome.rowLabel` now draws through `MadarGlyph`).
+- `HabitNameGlyph`: أذكار/تسبيح/استغفار → beads; حفظ/مراجعة/تلاوة/قرآن/ورد → mushaf on a rahl; صيام → crescent and star; قيام/وتر/تهجد → crescent in an arch; قراءة كتاب/مذاكرة stay `book`. The habit ring draws a `Madar*` name glyph as an image (`HabitsRoomAnalysis`).
+- Quran index unit buttons use the ayah rosette, hizb star and mushaf-with-ribbon; search commands use the money and Quran glyphs.
+- Before/after file sent to the owner: `Madar/Artifacts/icons-20261130/icons-before-after.html` (real SF Symbol renders next to the new glyphs, plus the lobby after the change).
+
+### Verified
+- Simulator build; `MadarTests/MadarGlyphTests` 2/2 (new) and `MadarSearchCommandsTests` 3/3.
+- UI: `QuranIndexUITests` 2/2, `BahwCustomizeUITests` 11/11, `BahwLobbyUITests` 21 (one failure, `testMoneySuggestionOpensBankMessages`, passed when re-run alone and at baseline).
+- Smoke on the habits showcase fixture: tab bar, lobby money block and habits room drawn correctly.
+
+### Differences left
+- `FoundationUITests`: `test_M1T04_QuietHoursSettings`, `testTourCanRestartFromSettingsAndContinueThroughRooms`, `test_M0S2_RU3_CustomizationPlurals` and `test_M0T17_LeanFoundationCityNumeralsResetUndoAndRelaunch` fail on the baseline build without this change too (settings-search rows not hittable at line 719; the tour does not find `diary-all-memories`). They predate this request. Fix them next.
+- Control Center's Mihbara control keeps `books.vertical` (controls need a symbol image, not an SVG image set).
+
+### Not verified
+- The settings page and Quran index were not looked at by eye (taps during transitions did not open settings).
+- An Arabic habit name could not be typed on the simulator; the name glyphs are covered by the test only.
+- `MihbaraHomeUITests` and `HabitsUITests` were not re-run (their only change is a glyph).
+- Owner device; Apple processing not awaited.
+
+### Next
+- Fix the four pre-existing `FoundationUITests` failures.
+- Act on the owner's feedback on the icons.
+
+### Model/effort
+claude-opus-5-5, effort not exposed.
+
+### Usage
+5-hour 3%, weekly 76% before the archive.

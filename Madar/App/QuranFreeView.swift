@@ -107,7 +107,7 @@ struct QuranFreeView: View {
                 } catch is CancellationError { }
                 catch { self.error = quranUserMessage(error) }
             }
-            .fullScreenCover(item: $session) { initial in QuranHomeSessionFlow(service: service, state: Binding(get: { session ?? initial }, set: { session = $0 }), close: { session = nil }) }
+            .fullScreenCover(item: $session) { initial in QuranHomeSessionFlow(service: service, state: initial, close: { session = nil }) }
     }
     private static let surahList: [(Int,String)] = { guard let catalog = try? QuranResources.catalog() else { return [] }; return Dictionary(grouping:catalog.ayahs,by:\.surahID).sorted { $0.key < $1.key }.map { ($0.key,$0.value[0].surahNameArabic) } }()
     private var surahs: [(Int,String)] { Self.surahList }

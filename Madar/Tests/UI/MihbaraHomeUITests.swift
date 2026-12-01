@@ -1818,6 +1818,17 @@ import UIKit
         sleep(1); shot(app, "M6-V09-footnote-L")
         let passage = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "القراءة باب يدخل")).firstMatch
         XCTAssertTrue(passage.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertLessThan(passage.frame.minY + passage.frame.height * 0.15, card.frame.minY)
+        passage.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.15)).press(forDuration: 1.2)
+        let wordCard = app.descendants(matching: .any)["mihbara-word-card"]
+        XCTAssertTrue(wordCard.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertFalse(card.exists)
+        XCTAssertFalse(closeReader.exists)
+        app.buttons["mihbara-word-close"].tap()
+        XCTAssertTrue(wordCard.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(marker.waitForExistence(timeout: 5), app.debugDescription)
+        marker.tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 8), app.debugDescription)
         app.swipeUp(velocity: .slow)
         sleep(1); shot(app, "M6-V09-footnote-s1-L")
         XCTAssertTrue(card.exists)
@@ -1969,6 +1980,16 @@ import UIKit
         let next = app.buttons["mihbara-focus-next"]
         XCTAssertTrue(next.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(app.descendants(matching: .any)["mihbara-reader-footer-value"].waitForExistence(timeout: 5), app.debugDescription)
+        let marker = app.links["١"].firstMatch
+        XCTAssertTrue(marker.waitForExistence(timeout: 5), app.debugDescription)
+        marker.tap()
+        let footnote = app.descendants(matching: .any)["mihbara-footnote-card"]
+        XCTAssertTrue(footnote.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertLessThan(paragraph.frame.minY + paragraph.frame.height * 0.15, footnote.frame.minY)
+        paragraph.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.15)).tap()
+        XCTAssertTrue(footnote.waitForNonExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(next.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.buttons["mihbara-reader-settings"].exists)
         next.tap()
         let positionReady = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != ''"), object: next)
         XCTAssertEqual(XCTWaiter.wait(for: [positionReady], timeout: 8), .completed, app.debugDescription)

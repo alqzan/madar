@@ -11,6 +11,12 @@ import MadarMoney
 // nothing is written or copied, and each room keeps its own search for deeper filters.
 
 struct MadarSearchHit: Identifiable, Equatable, Sendable {
+    struct HabitLog: Equatable, Sendable {
+        let habitID: UUID
+        let periodKey: String
+        let title: String
+    }
+
     enum Room: String, CaseIterable, Sendable { case habits, notes, mihbara, quran, mal
         var title: String { switch self { case .habits: "العادات"; case .notes: "المذكرات"; case .mihbara: "المحبرة"; case .quran: "القرآن"; case .mal: "المال" } }
         var theme: String { switch self { case .habits: "bahw"; case .notes: "notes"; case .mihbara: "mihbara"; case .quran: "quran"; case .mal: "mal" } }
@@ -21,6 +27,16 @@ struct MadarSearchHit: Identifiable, Equatable, Sendable {
     let detail: String
     var day: GregorianDay? = nil
     let url: URL
+    var habitLog: HabitLog? = nil
+}
+
+extension HabitReading {
+    var searchLogPeriod: HabitPeriodResult? {
+        guard source == nil, !archived, !paused, let period = summary.current,
+              period.target > 0, period.rule.measure != .abstain,
+              period.rule.measure != .health, period.rule.measure != .once || !period.met else { return nil }
+        return period
+    }
 }
 
 @MainActor struct MadarSearch {
@@ -78,9 +94,17 @@ struct MadarSearchHit: Identifiable, Equatable, Sendable {
             .filter { Self.key($0.name).contains(needle) }
             .prefix(Self.limitPerRoom)
             .map { row in
-                MadarSearchHit(id: "habit-" + row.id.uuidString, room: .habits, title: row.name,
+                let log = row.searchLogPeriod.map { period in
+                    let title = switch period.rule.measure {
+                    case .once: "أتممتها"
+                    case .duration: "أضف " + digits.string(15) + " دقيقة"
+                    default: "أضف " + habitOneMore(period.rule.unit)
+                    }
+                    return MadarSearchHit.HabitLog(habitID: row.id, periodKey: period.key, title: title)
+                }
+                return MadarSearchHit(id: "habit-" + row.id.uuidString, room: .habits, title: row.name,
                                detail: row.paused ? "مجمّدة" : row.statusTitle(digits),
-                               url: URL(string: "madar://bahw/habits/" + row.id.uuidString)!)
+                               url: URL(string: "madar://bahw/habits/" + row.id.uuidString)!, habitLog: log)
             }
     }
 
@@ -153,6 +177,7 @@ struct MadarSearchView: View {
     var onRequest: (MadarIntentRequest) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var query = ""
     @State private var result: (request: Request, attempt: Int, results: MadarSearch.Results)?
@@ -183,7 +208,8 @@ struct MadarSearchView: View {
         })
     }
     private var commands: [MadarSearchCommand] {
-        MadarSearchCommands.commands(for: query, rooms: rooms, currencyExponent: CurrencyExponents.specified.exponent(session.string("core.currency")))
+        guard request.canRead, !request.maintenance else { return [] }
+        return MadarSearchCommands.commands(for: query, rooms: rooms, currencyExponent: CurrencyExponents.specified.exponent(session.string("core.currency")))
     }
     private var searching: Bool {
         request.needle.count >= 2 && request.canRead && !request.maintenance &&
@@ -194,10 +220,10 @@ struct MadarSearchView: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
-                    if request.needle.count < 2 {
+                    if request.needle.count < 2 && commands.isEmpty {
                         Text("اكتب حرفين أو أكثر: اسم عادة، سطر من مذكراتك، كتاب، سورة، أو اسم متجر.")
                             .font(MadarTypography.body()).foregroundStyle(theme.secondaryInk).padding(.top, 8)
-                        examples
+                        if request.canRead, !request.maintenance { examples }
                     }
                     if !commands.isEmpty { commandSection }
                     if request.needle.count < 2 {
@@ -342,38 +368,46 @@ struct MadarSearchView: View {
 
     private func row(_ hit: MadarSearchHit) -> some View {
         let room = RoomTheme(room: hit.room.theme, dark: colorScheme == .dark)
-        return Button { open(hit) } label: {
-            HStack(spacing: 10) {
-                Capsule().fill(room.accentFill).frame(width: 3, height: 30)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(hit.title).font(MadarTypography.body()).lineLimit(2).multilineTextAlignment(.leading)
-                    if let day = hit.day {
-                        MadarDateLabel(session.dateLabels(day, first: hit.room == .notes ? session.diaryFirstCalendar : nil)).foregroundStyle(theme.secondaryInk)
-                    } else if !hit.detail.isEmpty {
-                        Text(hit.detail).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk).lineLimit(1)
+        let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        return layout {
+            Button { open(hit) } label: {
+                HStack(spacing: 10) {
+                    Capsule().fill(room.accentFill).frame(width: 3, height: 30).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(hit.title).font(MadarTypography.body()).lineLimit(2).multilineTextAlignment(.leading)
+                        if let day = hit.day {
+                            MadarDateLabel(session.dateLabels(day, first: hit.room == .notes ? session.diaryFirstCalendar : nil)).foregroundStyle(theme.secondaryInk)
+                        } else if !hit.detail.isEmpty {
+                            Text(hit.detail).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk).lineLimit(1)
+                        }
                     }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.left").font(.caption).foregroundStyle(theme.secondaryInk).accessibilityHidden(true)
                 }
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.left").font(.caption).foregroundStyle(theme.secondaryInk)
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 14).padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-            .background(theme.surface, in: .rect(cornerRadius: 16))
-        }
-        .buttonStyle(.madarPressableTile)
-        .accessibilityIdentifier("madar-search-hit-" + hit.id)
-        .overlay(alignment: .trailing) {
-            // A found habit is also logged from here, without opening it first.
-            if hit.room == .habits, let habit = UUID(uuidString: String(hit.id.dropFirst("habit-".count))) {
-                Button { onRequest(.completeHabit(habitID: habit, id: UUID())); dismiss() } label: {
-                    Text("سجّل").font(MadarTypography.caption().bold()).foregroundStyle(room.onAccent)
-                        .padding(.horizontal, 12).frame(minHeight: 32).background(room.accentFill, in: .capsule)
-                        .frame(minWidth: 44, minHeight: 44)
+            .buttonStyle(.madarPressableTile)
+            .accessibilityIdentifier("madar-search-hit-" + hit.id)
+            if let log = hit.habitLog {
+                Button {
+                    onRequest(.completeHabit(habitID: log.habitID, id: UUID(), periodKey: log.periodKey))
+                    dismiss()
+                } label: {
+                    Text(log.title).font(MadarTypography.caption().bold()).foregroundStyle(room.onAccent)
+                        .padding(.horizontal, 12).padding(.vertical, 4).frame(minHeight: 32)
+                        .background(room.accentFill, in: .capsule)
+                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                 }
-                .buttonStyle(.madarPressableTile).padding(.trailing, 34)
-                .accessibilityIdentifier("madar-search-habit-log-" + habit.uuidString)
+                .buttonStyle(.madarPressableTile)
+                .padding(.horizontal, 14)
+                .padding(.bottom, dynamicTypeSize.isAccessibilitySize ? 6 : 0)
+                .accessibilityLabel(log.title + "، " + hit.title)
+                .accessibilityIdentifier("madar-search-habit-log-" + log.habitID.uuidString)
             }
         }
+        .background(theme.surface, in: .rect(cornerRadius: 16))
     }
 
     private func open(_ hit: MadarSearchHit) {

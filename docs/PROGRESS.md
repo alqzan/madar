@@ -1,4 +1,10 @@
-# Current work — 26 November 2026
+# Current work — 1 December 2026
+
+- **متابعة بناء ٨٧ (البند ٣٣).** لكل صورة في معرض يوم المذكرات قائمة سطرها، ويظهر إخفاق جزء من دفعة الصور، وينتهي التحميل برسالة عند تعذّر العرض. يظهر التسجيل في البحث للعادات التي تقبل التسجيل في الفترة المعروضة؛ والرقم الواحد يفتح مسودة مصروف. الأدلة في أحدث تسليم.
+
+- **القرآن والمحبرة.** حفظ مسودة المراجعة يوقف الانتقال التلقائي وينتظر الخطوات التي وصلت للحفظ. اختصار «ابدأ ورد اليوم» يفتح الخطوة التالية من خطة القرآن، ويحفظ الرابط حتى تصبح الغرفة جاهزة عند التشغيل. في القارئ، اختيار كلمة يبدّل الحاشية إلى بطاقة الكلمة، وإغلاق الحاشية يبقي وضع التركيز.
+
+- **المال والنسخ والرسوم.** تتابع معالجة الصندوق إذا وصلت دفعة جديدة في أثناء الدفعة الحالية. فحص الاختصار يعالج الرسائل المنتظرة ويعيد ضبط الفحص إذا تغيّر المخزن. قراءة الرسائل القديمة تنتظر نهاية النسخ. تجهيز سجلات النسخة المشفّرة بعد قراءتها ينتقل إلى الخلفية. منحنى العادات يعرض نطاق الفترة الفعلي بالتقويمين، ويستجيب الرسم للبيانات المعروضة.
 
 - **صندوق الأسبوع والتفسير وتصدير المذكرات.** يبقى صندوق الأسبوع مفتوحًا ويبيّن إعادة المحاولة إذا تعذّر فتح الكتابة. يبدأ التفسير من عنوان الآية بعد التنقّل. يقرأ التصدير دفعة المذكرات في الخلفية ويستبعد الملف المؤقت إذا تبدّل المخزن أثناء التجهيز.
 
@@ -329,6 +335,42 @@ M7 still needs owner-device/system acceptance, measured real-device Release perf
 
 # Handovers
 
+## Handover — استكمال بناء ٨٧ — 2026-12-01 — Codex
+
+### Works now
+
+- معرض المذكرات يفتح الصورة المحددة ويعمل ضغطه المطوّل على سطرها. يلتزم المنتقي بترتيب الاختيار وتظهر نتيجة الحفظ الجزئي، وحالة تعذّر العرض عند انتهاء التحميل.
+- البحث يسجّل العادة في الفترة المعروضة عند إمكان التسجيل. يستقبل أيضًا مبلغًا من رقم واحد. تُعرض بداية ونهاية فترات الالتزام بالتقويمين، ويتجاهل السحب مواضع الرسم الخالية ومنحنى المال المخفي.
+- اختيار كلمة في المحبرة يغلق الحاشية، وإغلاق الحاشية في وضع التركيز يبقي وضعه. تحفظ مسودة القرآن خطوات المستخدم المعلّقة وتوقف الانتقال التلقائي عند الخروج. لمس «ابدأ ورد اليوم» يتبع خطوة الخطة التالية.
+- تصل الرسالة التالية ولو بدأت المعالجة قبل ورودها. فحص وصول الاختصار ينتظر معالجة الصندوق، ويستبعد الرسائل السابقة للفحص ويربط النتيجة بالمخزن. تستأنف قراءة المال التلقائية بعد انتهاء النسخ. ينتقل تحقق سجلات النسخة المشفّرة وتجهيزها إلى الخلفية تحت القفل القائم.
+
+### Verified
+
+- بناء الاختبارات الموقّع على iOS 27.0. حزم التكامل `integration` 19/19، `integration-88` 36/36، و`inbox-final-88` 17/17. المحركات وحزمة النسخ 40/40.
+- واجهات الآيفون في `Madar/Artifacts/codex-20261201/`: `ui-flows` 6/6، `quran-ui-88` و`reader-ui-88` و`guide-ui-88` كل منها 3/3. ثم 4/5 في `flows-final-88` و1/2 في `wird-route-88`؛ عولج استقبال روابط القرآن عند التشغيل واجتازت الحالات الثلاث النهائية في `quran-route-final-88`، بما فيها المراجعة الباردة والورد واستعادة رابط الفهرس.
+- تشغيل فعلي بمخازن اصطناعية للمال والمذكرات والقرآن. لقطتا التصميم في حزم التحقق: `MadarSearch-habit-action-L` و`DiaryPhoto-unavailable-L`. فحص فواصل الأرقام و`git diff --check` ناجحان.
+- حُجز الرقم 0.1.0 (88) لهذه الدفعة وحدها. دليل الأرشفة والرفع الداخلي في `Madar/Artifacts/OWNER-TestFlight-88/`، وحالة الاستلام في `upload.log`.
+
+### Differences left
+
+- قراءة سجلات SwiftData للنسخة المشفّرة ما زالت على مسارها الأصلي. المعالجة التالية للقراءة هي التي انتقلت إلى الخلفية.
+
+### Not verified
+
+- قبول الواجهة على آيفون المالك، تشغيل أتمتة الرسائل البنكية على الجهاز، وزمن النسخ على سجل كبير. حالة المعالجة لدى Apple تُقرأ من سجل التوزيع.
+
+### Next
+
+- مراجعة تجربة المالك للبناء الجديد ونتيجة «تحقق من الوصول» على الجهاز.
+
+### Model/effort
+
+- Codex، الموديل والجهد غير ظاهرين. ثلاثة مساعدين لأجزاء مستقلة ومراجعة مركّزة؛ الموديلات والجهد غير ظاهرين.
+
+### Usage
+
+- المتبقي عند البدء ٩٩٪ للخمس ساعات و٩٣٪ للأسبوع. قبل الأرشفة ١٠٪ للخمس ساعات و٧٩٪ للأسبوع.
+
 ## Handover — «صلح كل شي»: اختبارات الإعدادات، كلمة المحبرة، فقاعة الدورة، البناء ٨٧ — 2026-11-30 — Claude
 
 ### Works now
@@ -391,37 +433,3 @@ claude-opus-5-5, effort not exposed.
 
 ### Usage
 5-hour 22% used, weekly 78% used, at the last check.
-
-## Handover — أيقونات مدار المرسومة (منشور draw-icons) — 2026-11-30 — Claude
-
-### Works now
-- Row 46: 11 glyphs drawn on the room-icon grid (32 pt, 2.1 stroke) in `App/Resources/RoomSymbols.xcassets`: `MadarMihbara`/`MadarMihbaraSelected` (inkwell and reed pen), `MadarMoney`/`MadarMoneySelected` (stacked dinars), `MadarTasbih`, `MadarRahl`, `MadarFasting`, `MadarQiyam`, `MadarAyah`, `MadarHizb`, `MadarJuz`.
-- The money and Mihbara tabs, lobby blocks, room intro, lobby suggestions, settings, widget-maker rows, the Mihbara lock-screen widget and the money widget label use them; settings room rows use each room's own glyph (`SettingsHome.rowLabel` now draws through `MadarGlyph`).
-- `HabitNameGlyph`: أذكار/تسبيح/استغفار → beads; حفظ/مراجعة/تلاوة/قرآن/ورد → mushaf on a rahl; صيام → crescent and star; قيام/وتر/تهجد → crescent in an arch; قراءة كتاب/مذاكرة stay `book`. The habit ring draws a `Madar*` name glyph as an image (`HabitsRoomAnalysis`).
-- Quran index unit buttons use the ayah rosette, hizb star and mushaf-with-ribbon; search commands use the money and Quran glyphs.
-- Before/after file sent to the owner: `Madar/Artifacts/icons-20261130/icons-before-after.html` (real SF Symbol renders next to the new glyphs, plus the lobby after the change).
-
-### Verified
-- Simulator build; `MadarTests/MadarGlyphTests` 2/2 (new) and `MadarSearchCommandsTests` 3/3.
-- UI: `QuranIndexUITests` 2/2, `BahwCustomizeUITests` 11/11, `BahwLobbyUITests` 21 (one failure, `testMoneySuggestionOpensBankMessages`, passed when re-run alone and at baseline).
-- Smoke on the habits showcase fixture: tab bar, lobby money block and habits room drawn correctly.
-
-### Differences left
-- `FoundationUITests`: `test_M1T04_QuietHoursSettings`, `testTourCanRestartFromSettingsAndContinueThroughRooms`, `test_M0S2_RU3_CustomizationPlurals` and `test_M0T17_LeanFoundationCityNumeralsResetUndoAndRelaunch` fail on the baseline build without this change too (settings-search rows not hittable at line 719; the tour does not find `diary-all-memories`). They predate this request. Fix them next.
-- Control Center's Mihbara control keeps `books.vertical` (controls need a symbol image, not an SVG image set).
-
-### Not verified
-- The settings page and Quran index were not looked at by eye (taps during transitions did not open settings).
-- An Arabic habit name could not be typed on the simulator; the name glyphs are covered by the test only.
-- `MihbaraHomeUITests` and `HabitsUITests` were not re-run (their only change is a glyph).
-- Owner device; Apple processing not awaited.
-
-### Next
-- Fix the four pre-existing `FoundationUITests` failures.
-- Act on the owner's feedback on the icons.
-
-### Model/effort
-claude-opus-5-5, effort not exposed.
-
-### Usage
-5-hour 3%, weekly 76% before the archive.

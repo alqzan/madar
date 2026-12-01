@@ -225,13 +225,27 @@ import Darwin
     }
     private func currentRecords() throws -> [DataRecord] { let context = ModelContext(store.container); context.autosaveEnabled = false; return try RecordBridge.all(context) }
     private func exportUnderLease(kind: BackupKind, passphrase: String?, progress: @escaping @Sendable (BackupProgress) -> Void, cancellation: BackupCancellation, now: Date) async throws -> BackupReceipt {
-        try cancellation.check(); let rows = try currentRecords()
-        // Typed validation does not need the media bytes (their hash and size are checked when the archive is written): validate a copy without them.
-        try RecordValidator.validate(rows.map { row in var copy = row; if copy.model == "Media", copy.fields["data"] != nil { copy.fields["data"] = .null }; return copy })
-        let fitted = BackupBookFiles.fitting(rows,budget:bookBudget); let archived = fitted.records
-        let incremental = kind == .automatic && archived.contains { $0.model == "Media" && $0.fields["data"] != .null }
+        try cancellation.check()
+        let generationID = store.binding.generationID
+        let rows = try currentRecords(), budget = bookBudget
+        // SwiftData stays on its owning actor. The immutable projection needs only the captured rows and budget.
+        let (archived, excludedBooks, counts, incremental, count) = try await background(cancellation) {
+            // The archive writer verifies each media payload's hash and size. Validate the row shape without copying those bytes.
+            try cancellation.check()
+            try RecordValidator.validate(rows.map { row in
+                guard row.model == "Media", row.fields["data"] != nil else { return row }
+                var metadata = row
+                metadata.fields["data"] = .null
+                return metadata
+            })
+            try cancellation.check()
+            let fitted = BackupBookFiles.fitting(rows, budget: budget)
+            let incremental = kind == .automatic && fitted.records.contains { $0.model == "Media" && $0.fields["data"] != .null }
+            let count = incremental ? BackupArtifact.envelopeCount(records: fitted.records) : 1
+            return (fitted.records, fitted.excluded, Self.counts(rows), incremental, count)
+        }
+        try cancellation.check()
         let credential: BackupCredential; let prefixes: [Data]
-        let count = incremental ? BackupArtifact.envelopeCount(records: archived) : 1
         if let passphrase {
             var fresh = try await background(cancellation) { try BackupCredential.derive(passphrase:passphrase) }
             prefixes = try (0..<count).map { _ in try fresh.reserveNoncePrefix() }; credential = fresh
@@ -241,7 +255,7 @@ import Darwin
             try keyStore.save(stored); credential = stored
         }
         let prefix = prefixes[0]
-        let directory = backupDirectory; let id = UUID(); let generationID = store.binding.generationID
+        let directory = backupDirectory; let id = UUID()
         let previous = incremental ? try catalog().first(where: { $0.fileURL.pathExtension == "madarbackupset" })?.fileURL : nil
         let receipt: BackupReceipt
         if incremental {
@@ -258,7 +272,7 @@ import Darwin
                 guard rename(partial.path, destination.path) == 0 else { throw DataError.invalidBackup }
                 let fd = open(directory.path, O_RDONLY); if fd >= 0 { _ = fsync(fd); close(fd) }
                 return BackupReceipt(id: id, fileURL: destination, createdAt: now, kind: kind, generationID: generationID,
-                                     sha256: hash, counts: Self.counts(rows))
+                                     sha256: hash, counts: counts)
             }
         } else {
             receipt = try await background(cancellation) {
@@ -279,12 +293,12 @@ import Darwin
                     guard rename(partial.path,destination.path) == 0 else { throw DataError.invalidBackup }
                     let fd = open(directory.path,O_RDONLY); if fd >= 0 { _ = fsync(fd); close(fd) }
                 } catch { try? handle.close(); throw error }
-                return BackupReceipt(id:id,fileURL:destination,createdAt:now,kind:kind,generationID:generationID,sha256:BackupCodec.hash(encrypted),counts:Self.counts(rows))
+                return BackupReceipt(id:id,fileURL:destination,createdAt:now,kind:kind,generationID:generationID,sha256:BackupCodec.hash(encrypted),counts:counts)
             }
         }
         var entries = try catalog(); entries.append(receipt)
         try DurableFiles.encode(entries,to:catalogURL)
-        try DurableFiles.encode(BackupStatus(lastSuccessAt:now,lastResult:"success",localOnly:localOnly,excludedBooks:fitted.excluded),to:statusURL)
+        try DurableFiles.encode(BackupStatus(lastSuccessAt:now,lastResult:"success",localOnly:localOnly,excludedBooks:excludedBooks),to:statusURL)
         try persistDeviceBackupStatus(at:now,result:"success")
         try prune(entries)
         progress(.init(phase:.completed,completedUnits:1,totalUnits:1)); return receipt

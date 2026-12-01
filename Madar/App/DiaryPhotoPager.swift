@@ -3,16 +3,14 @@ import MadarCore
 
 /// A day's photos as one swipeable gallery (owner, 30 Nov 2026: «صور المذكرات تُسحب»). The first photo sits on the right,
 /// dots show only with several photos, and neighbouring pages ease in with a slight scale while swiping (off under Reduce Motion).
-struct DiaryPhotoPager: View {
+struct DiaryPhotoPager<Actions: View>: View {
     let photos: [DiaryDisplayPhoto]
-    /// nil keeps the diary's 4:3 pages; the front's paper tile passes its fixed height.
-    var height: CGFloat? = nil
-    /// Opens the day's full-screen viewer at that photo. nil leaves taps to an enclosing button.
-    var open: ((UUID) -> Void)? = nil
+    let open: (UUID) -> Void
+    @ViewBuilder let actions: (UUID) -> Actions
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var current: UUID?
 
-    private var selected: UUID? { current ?? photos.first?.id }
+    private var selected: UUID? { photos.first { $0.id == current }?.id ?? photos.first?.id }
     private var position: Int { (photos.firstIndex { $0.id == selected } ?? 0) + 1 }
     private let digits = MadarNumberFormatter()
 
@@ -41,17 +39,15 @@ struct DiaryPhotoPager: View {
         .accessibilityIdentifier("diary-photo-pager")
     }
 
-    @ViewBuilder private func page(_ photo: DiaryDisplayPhoto) -> some View {
-        let ratio: CGFloat? = height == nil ? 4.0 / 3.0 : nil
-        let image = DiaryDataThumbnail(data: photo.data, maxPixel: 450) { $0.resizable().scaledToFill() }
-            .frame(maxWidth: .infinity).frame(height: height)
-            .aspectRatio(ratio, contentMode: .fit).clipShape(.rect(cornerRadius: 16))
-        if let open {
-            Button { open(photo.id) } label: { image }
-                .buttonStyle(.madarPlain).accessibilityLabel("افتح الصورة").accessibilityIdentifier("diary-photo-page")
-        } else {
-            image.accessibilityIdentifier("diary-photo-page")
+    private func page(_ photo: DiaryDisplayPhoto) -> some View {
+        Button { open(photo.id) } label: {
+            DiaryDataThumbnail(data: photo.data, maxPixel: 450) { $0.resizable().scaledToFill() }
+                .frame(maxWidth: .infinity)
+                .aspectRatio(4.0 / 3.0, contentMode: .fit).clipShape(.rect(cornerRadius: 16))
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.madarPlain).accessibilityLabel("افتح الصورة").accessibilityIdentifier("diary-photo-page")
+        .contextMenu { actions(photo.id) }
     }
 
     private var dots: some View {

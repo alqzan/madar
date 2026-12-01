@@ -6,6 +6,7 @@ import MadarCore
 @testable import MadarData
 import MadarInbox
 @testable import MadarCommands
+import MadarMoney
 import MadarSnapshots
 @testable import Madar
 
@@ -38,6 +39,53 @@ import MadarSnapshots
         CommandEnvelope(name: "prayer.log", payload: .object([
             "dayKey": .string("2026-10-10"), "prayer": .string(prayer.rawValue), "status": .string(status)
         ]), source: source, issuedAt: issuedAt)
+    }
+
+    func testShortcutReachabilityDrainsNewDeliveryBeforeReportingArrival() async throws {
+        let fixture = try fixture()
+        let session = fixture.session
+        session.authorizeProtectedData()
+        let receivedAt = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970) - 60)
+        try MoneyInboxCommandWriter.ingest(inbox: session.pendingInbox, text: "شراء مدى\n*1111\n23.00 SAR\nلدى: متجر قديم",
+                                           sender: "بنك الاختبار", receivedAt: receivedAt.addingTimeInterval(-600))
+
+        let started = try await MoneyShortcutReachability.start(in: session)
+        let probe = try XCTUnwrap(started)
+        let firstCheck = try await probe.check(in: session)
+        XCTAssertEqual(firstCheck, .checked(nil), "An intake already queued before the probe belongs to its baseline.")
+
+        try MoneyInboxCommandWriter.ingest(inbox: session.pendingInbox, text: "شراء مدى\n*2222\n45.00 SAR\nلدى: متجر جديد",
+                                           sender: "بنك الاختبار", receivedAt: receivedAt)
+        XCTAssertNil(try probe.arrival(in: session), "The new Shortcut message is still in the inbox.")
+        let check = try await probe.check(in: session)
+        XCTAssertEqual(check, .checked(receivedAt))
+        XCTAssertTrue(try deliveries("pending", fixture: fixture).isEmpty)
+    }
+
+    func testBankDeliveryDuringInboxDrainIsProcessedWithoutAnotherVisit() async throws {
+        let fixture = try fixture()
+        let session = fixture.session
+        session.authorizeProtectedData()
+        let now = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970) - 60)
+        let started = try await MoneyShortcutReachability.start(in: session)
+        let probe = try XCTUnwrap(started)
+        try MoneyInboxCommandWriter.ingest(inbox: session.pendingInbox, text: "شراء مدى\n*1111\n23.00 SAR\nلدى: متجر أول",
+                                           sender: "بنك الاختبار", receivedAt: now.addingTimeInterval(-60))
+        session.afterInboxRefreshForTesting = { [weak session] in
+            guard let session else { return }
+            session.afterInboxRefreshForTesting = nil
+            do {
+                try MoneyInboxCommandWriter.ingest(inbox: session.pendingInbox, text: "شراء مدى\n*2222\n45.00 SAR\nلدى: متجر ثانٍ",
+                                                   sender: "بنك الاختبار", receivedAt: now)
+                let drained = try await session.drainInbox()
+                XCTAssertFalse(drained, "The current batch owns the drain and will pick up the next delivery.")
+            } catch { XCTFail("Could not queue the second synthetic message: \(error)") }
+        }
+
+        let drained = try await session.drainInbox()
+        XCTAssertTrue(drained)
+        XCTAssertEqual(try probe.arrival(in: session), now)
+        XCTAssertTrue(try deliveries("pending", fixture: fixture).isEmpty)
     }
 
     private func record(_ command: CommandEnvelope, fixture: Fixture, generation: UUID? = nil) throws -> InboxRecord {
@@ -168,6 +216,35 @@ import MadarSnapshots
         XCTAssertEqual(try XCTUnwrap(try receipts(fixture).first).record(), originalReceipt)
         try assertAcknowledged(replay, fixture: fixture)
         XCTAssertNotNil(fixture.session.snapshotStore.read("foundation", as: FoundationSnapshot.self))
+    }
+
+    func testAutomaticRereadWaitsForBackupWithoutReportingAUserWriteError() async throws {
+        let fixture = try fixture()
+        let session = fixture.session
+        session.authorizeProtectedData()
+        let context = ModelContext(fixture.managed.container)
+        let oldVersion = BankMessageParser.version - 1
+        let message = BankMessage()
+        let id = message.id
+        message.text = "رسالة اختبار اصطناعية"
+        message.parseVersion = oldVersion
+        context.insert(message)
+        try context.save()
+
+        func readVersion() throws -> Int {
+            let freshContext = ModelContext(fixture.managed.container)
+            let descriptor = FetchDescriptor<BankMessage>(predicate: #Predicate { $0.id == id })
+            return try XCTUnwrap(freshContext.fetch(descriptor).first?.parseVersion)
+        }
+
+        try await session.quiesceWriters()
+        await session.rereadStoredBankMessages()
+        XCTAssertNil(session.errorMessage)
+        XCTAssertEqual(try readVersion(), oldVersion)
+
+        session.resumeWriters()
+        await session.rereadStoredBankMessages()
+        XCTAssertEqual(try readVersion(), BankMessageParser.version)
     }
 
     func testQuiescePausesInboxAndResumeWritersAutomaticallyDrains() async throws {

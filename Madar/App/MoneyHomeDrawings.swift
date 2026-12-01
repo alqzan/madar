@@ -123,8 +123,7 @@ struct MoneyScrollChart: View, @preconcurrency Animatable {
                     }
                 }
             }
-            .chartScrub(count: cycle.curve.count, selection: $scrubIndex, inset: plotInset, keepsSelection: false) { location, _, _ in
-                guard visible, !cycle.curve.isEmpty else { return nil }
+            .chartScrub(count: visible ? cycle.curve.count : 0, selection: $scrubIndex, keepsSelection: false) { location, _, _ in
                 let fromDayOne = plotInset + plotSpan - location.x
                 let step = (fromDayOne / plotSpan * CGFloat(lastIndex)).rounded()
                 return min(max(Int(step), 0), cycle.curve.count - 1)

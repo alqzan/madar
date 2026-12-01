@@ -27,7 +27,7 @@ enum MadarSearchCommands {
 
     static func commands(for raw: String, rooms: Set<MadarSearchHit.Room>, currencyExponent: Int?) -> [MadarSearchCommand] {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard text.count >= 2 else { return [] }
+        guard !text.isEmpty else { return [] }
         let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
         let first = CaptureRouter.fold(words.first ?? "").trimmingCharacters(in: CharacterSet(charactersIn: ":،"))
         var result: [MadarSearchCommand] = []

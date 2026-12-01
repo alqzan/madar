@@ -189,18 +189,20 @@ struct HabitRoomAnalysis: View {
 
     var body: some View {
         let hours = HabitRoomInsights.hourBuckets(scope.flatMap(\.loggedAt), zone: zone)
-        let weekly = chosenIsLonger ? HabitRoomInsights.periodRates(chosen?.summary.periods ?? [], today: today) : HabitRoomInsights.weeklyRates(scope, today: today)
+        let trendPoints = chosenIsLonger
+            ? HabitRoomInsights.periodTrendPoints(chosen?.summary.periods ?? [], today: today)
+            : HabitRoomInsights.weeklyTrendPoints(scope, today: today)
         let stats = chosenIsLonger ? HabitRoomInsights.weekdayShares(chosen?.times.map(\.day) ?? []) : HabitRoomInsights.weekdayRates(scope, today: today)
         VStack(alignment: .leading, spacing: 20) {
-            noticed(hours: hours, trend: weekly, stats: stats)
+            noticed(hours: hours, trend: trendPoints, stats: stats)
             year
         }
     }
 
     // MARK: ما لاحظه مدار
 
-    @ViewBuilder private func noticed(hours: [Int], trend rates: [Double?], stats: [HabitRoomInsights.WeekdayStat]) -> some View {
-        let peak = HabitRoomInsights.peak(hours), trend = HabitRoomInsights.trend(rates)
+    @ViewBuilder private func noticed(hours: [Int], trend points: [HabitRoomInsights.TrendPoint], stats: [HabitRoomInsights.WeekdayStat]) -> some View {
+        let peak = HabitRoomInsights.peak(hours), trend = HabitRoomInsights.trend(points.map(\.rate))
         let weakest = chosenIsLonger ? nil : HabitRoomInsights.weakestWeekdays(stats), dominant = chosenIsLonger ? HabitRoomInsights.dominantWeekday(stats) : nil
         let weekdaysReady = stats.count == 7 && stats.allSatisfy { $0.rate != nil && (chosenIsLonger ? $0.samples >= 4 : $0.samples >= 3) }
         if peak != nil || trend != nil || weekdaysReady {
@@ -210,7 +212,7 @@ struct HabitRoomAnalysis: View {
                     Text("ما لاحظه مدار").font(HabitType.cardTitle())
                 }.padding(.horizontal, 4).accessibilityAddTraits(.isHeader)
                 if let peak { hoursCard(hours, peak) }
-                if let trend { trendCard(rates, trend) }
+                if let trend { trendCard(points, trend) }
                 if weekdaysReady { weekdaysCard(stats, weakest: weakest, dominant: dominant) }
             }.accessibilityIdentifier("habits-noticed")
         }
@@ -249,22 +251,19 @@ struct HabitRoomAnalysis: View {
         }.accessibilityIdentifier("habits-hours")
     }
 
-    /// Count forms of the trend's period, matching the unit the card names.
-    private var trendUnitForms: [String] {
-        guard chosenIsLonger else { return ["أسبوع واحد", "أسبوعان", "أسابيع", "أسبوعًا"] }
-        switch chosen?.summary.current?.rule.band ?? .weekly {
-        case .monthly: return ["شهر واحد", "شهران", "أشهر", "شهرًا"]
-        case .yearly: return ["سنة واحدة", "سنتان", "سنوات", "سنة"]
-        default: return ["فترة واحدة", "فترتان", "فترات", "فترة"]
+    private func trendReadout(_ point: HabitRoomInsights.TrendPoint) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let dates = point.dates {
+                let start = session.dateLabels(dates.lowerBound)
+                let end = session.dateLabels(dates.upperBound)
+                MadarDateLabel(.init(primary: start.primary + " – " + end.primary,
+                                     secondary: start.secondary + " – " + end.secondary),
+                               primaryFont: HabitType.fine(), secondaryFont: HabitType.fine())
+            }
+            Text(point.rate.map(percent) ?? "لا بيانات").font(HabitType.fine()).foregroundStyle(theme.ink)
         }
     }
-    /// «قبل ٣ أسابيع، ٧٥٪» under the finger; the newest period reads «هذه الفترة».
-    private func trendReadout(_ rates: [Double?], _ i: Int, unit: [String]) -> String {
-        let back = rates.count - 1 - i
-        let when = back == 0 ? "هذه الفترة" : "قبل " + arabicCount(back, unit, digits)
-        return when + "، " + (rates[i].map { percent($0) } ?? "لا بيانات")
-    }
-    private func trendCard(_ rates: [Double?], _ trend: HabitRoomInsights.Trend) -> some View {
+    private func trendCard(_ points: [HabitRoomInsights.TrendPoint], _ trend: HabitRoomInsights.Trend) -> some View {
         let unit = !chosenIsLonger ? "أسابيع" : { switch chosen?.summary.current?.rule.band ?? .weekly { case .monthly: "أشهر"; case .yearly: "سنوات"; default: "فترات" } }()
         var text: String
         switch trend {
@@ -278,10 +277,12 @@ struct HabitRoomAnalysis: View {
         let falling: Bool = { if case .falling = trend { return true } else { return false } }()
         return card("نسبة التزامك، آخر " + digits.string(8) + " " + unit, text) {
             if dynamicTypeSize.isAccessibilitySize {
-                ForEach(Array(rates.enumerated()).compactMap { i, r in r.map { (i, $0) } }, id: \.0) { _, r in Text(percent(r)).font(HabitType.caption()) }
+                ForEach(points.filter { $0.rate != nil }, id: \.dates) { point in
+                    trendReadout(point).accessibilityElement(children: .combine)
+                }
             } else {
-                HabitTrendLine(values: rates, colour: falling ? theme.risk : theme.accent, fill: theme.accentFill.opacity(0.14), ring: theme.surface,
-                               theme: theme, readout: { i in trendReadout(rates, i, unit: trendUnitForms) })
+                HabitTrendLine(values: points.map(\.rate), colour: falling ? theme.risk : theme.accent, fill: theme.accentFill.opacity(0.14), ring: theme.surface,
+                               theme: theme, readout: { i in trendReadout(points[i]) })
                     .frame(height: 70).accessibilityHidden(true)
             }
         }.accessibilityIdentifier("habits-trend")
@@ -429,12 +430,12 @@ struct HabitRoomAnalysis: View {
 }
 
 /// The trend as a line over a soft area, newest at the leading edge as the canvas draws it (time runs right to left).
-private struct HabitTrendLine: View {
+private struct HabitTrendLine<Readout: View>: View {
     let values: [Double?]; let colour: Color; let fill: Color; let ring: Color
     let theme: RoomTheme
     /// «رسوم تلمسها»: the period under the finger (index into `values`, oldest first) and its readout text.
-    let readout: (Int) -> String
-    @State var scrub: Int?
+    let readout: (Int) -> Readout
+    @State private var scrub: Int?
     var body: some View {
         Canvas { context, size in
             let pts: [CGPoint] = values.enumerated().compactMap { i, v in
@@ -463,7 +464,7 @@ private struct HabitTrendLine: View {
                     let step = values.count > 1 ? (g.size.width - 20) / CGFloat(values.count - 1) : 0
                     MadarScrubBubble(anchorX: g.size.width - 10 - CGFloat(i) * step, containerWidth: g.size.width, top: -4,
                                      identifier: "habits-trend-scrub-readout") {
-                        Text(readout(i)).font(HabitType.fine()).foregroundStyle(theme.ink)
+                        readout(i)
                     }
                     .environment(\.roomTheme, theme)
                 }
@@ -478,7 +479,7 @@ private struct HabitYearRow: View {
     let level: (Double?) -> Color
     /// «رسوم تلمسها»: the day under the finger (index from the first day) and its readout text.
     var readout: (GregorianDay) -> String = { _ in "" }
-    @State var scrub: Int?
+    @State private var scrub: Int?
     var body: some View {
         Canvas { context, size in
             let gap: CGFloat = 2, cell = min(9, (size.width - 30 * gap) / 31)
@@ -494,9 +495,10 @@ private struct HabitYearRow: View {
         .accessibilityHidden(true)
         // Day d sits at distance d·pitch from the reading edge (the right); the readout shows its date and rate.
         .chartScrub(count: length, selection: $scrub, keepsSelection: false) { location, width, _ in
-            guard length > 0 else { return nil }
-            let gap: CGFloat = 2, cell = min(9, (width - 30 * gap) / 31), pitch = max(1, cell + gap)
-            return min(max(Int(((width - location.x) / pitch).rounded(.down)), 0), length - 1)
+            let gap: CGFloat = 2, cell = min(9, (width - 30 * gap) / 31)
+            let distance = width - location.x
+            guard cell > 0, distance >= 0, distance <= CGFloat(length) * (cell + gap) - gap else { return nil }
+            return Int(distance / (cell + gap))
         }
         .overlay {
             if let d = scrub, d < length {

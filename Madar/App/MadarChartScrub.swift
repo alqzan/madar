@@ -8,6 +8,15 @@ import MadarDesign
 /// once whether the finger is moving mostly sideways, and only then scrubs. A mostly vertical drag is ignored, so the
 /// enclosing ScrollView keeps scrolling. A plain tap never reaches the threshold, so existing buttons still work.
 enum MadarChartScrub {
+    typealias LocationMap = (_ location: CGPoint, _ width: CGFloat, _ rightToLeft: Bool) -> Int?
+
+    static func selectedIndex(at location: CGPoint, width: CGFloat, count: Int, rightToLeft: Bool,
+                              gap: CGFloat = 0, inset: CGFloat = 0, map: LocationMap? = nil) -> Int? {
+        guard count > 0, width.isFinite, width > 0, location.x.isFinite, location.y.isFinite else { return nil }
+        if let map { return map(location, width, rightToLeft) }
+        return index(x: location.x, width: width, count: count, rightToLeft: rightToLeft, gap: gap, inset: inset)
+    }
+
     /// The index of the equal-width column under `x`. Columns are `gap` apart. With `rightToLeft` the first column sits
     /// on the right, as an RTL HStack lays them out. `inset` trims both ends of the plot (a chart drawn inside margins).
     /// Positions outside the plot clamp to the first or last column. An empty count or an empty width returns nil.
@@ -44,7 +53,7 @@ struct MadarChartScrubModifier: ViewModifier {
     /// False: lifting the finger clears the selection (a readout that only lives while touched).
     /// True: the selection stays, as a tap selection does on the money and reading charts.
     var keepsSelection: Bool = true
-    var map: ((_ location: CGPoint, _ width: CGFloat, _ rightToLeft: Bool) -> Int?)?
+    var map: MadarChartScrub.LocationMap?
 
     @Environment(\.layoutDirection) var layoutDirection
     @State var width: CGFloat = 0
@@ -62,9 +71,9 @@ struct MadarChartScrubModifier: ViewModifier {
                         }
                         guard sideways == true else { return }
                         let rtl = layoutDirection == .rightToLeft
-                        let found = map?(value.location, width, rtl)
-                            ?? MadarChartScrub.index(x: value.location.x, width: width, count: count, rightToLeft: rtl, gap: gap, inset: inset)
-                        if let found, found != selection { selection = found }
+                        let found = MadarChartScrub.selectedIndex(at: value.location, width: width, count: count, rightToLeft: rtl,
+                                                                 gap: gap, inset: inset, map: map)
+                        if found != selection, found != nil || !keepsSelection { selection = found }
                     }
                     .onEnded { _ in
                         sideways = nil
@@ -79,7 +88,7 @@ struct MadarChartScrubModifier: ViewModifier {
 extension View {
     /// Scrubs a chart: `selection` follows the finger across `count` columns.
     func chartScrub(count: Int, selection: Binding<Int?>, gap: CGFloat = 0, inset: CGFloat = 0, keepsSelection: Bool = true,
-                    map: ((_ location: CGPoint, _ width: CGFloat, _ rightToLeft: Bool) -> Int?)? = nil) -> some View {
+                    map: MadarChartScrub.LocationMap? = nil) -> some View {
         modifier(MadarChartScrubModifier(count: count, selection: selection, gap: gap, inset: inset, keepsSelection: keepsSelection, map: map))
     }
 }

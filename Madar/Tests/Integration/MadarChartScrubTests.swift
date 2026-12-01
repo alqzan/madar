@@ -3,6 +3,23 @@ import XCTest
 
 /// Pure mapping behind «رسوم تلمسها»: finger x to column index, left to right and right to left.
 final class MadarChartScrubTests: XCTestCase {
+    func testCustomMappingCanLeavePartOfTheChartUnselected() {
+        let location = CGPoint(x: 60, y: 15)
+        XCTAssertEqual(MadarChartScrub.selectedIndex(at: location, width: 100, count: 5, rightToLeft: true), 2)
+        XCTAssertNil(MadarChartScrub.selectedIndex(at: location, width: 100, count: 5, rightToLeft: true) { _, _, _ in nil })
+        XCTAssertEqual(MadarChartScrub.selectedIndex(at: location, width: 100, count: 5, rightToLeft: true) { _, _, _ in 4 }, 4)
+    }
+
+    func testHiddenOrUnmeasuredChartDoesNotInvokeCustomMapping() {
+        let location = CGPoint(x: 60, y: 15)
+        let map: MadarChartScrub.LocationMap = { _, _, _ in
+            XCTFail("A chart with no selectable points must not run the point mapper")
+            return 0
+        }
+        XCTAssertNil(MadarChartScrub.selectedIndex(at: location, width: 100, count: 0, rightToLeft: true, map: map))
+        XCTAssertNil(MadarChartScrub.selectedIndex(at: location, width: 0, count: 5, rightToLeft: true, map: map))
+    }
+
     func testLeftToRightMapsColumnsInOrder() {
         // Five columns over 100 pt: 20 pt each.
         XCTAssertEqual(MadarChartScrub.index(x: 0, width: 100, count: 5, rightToLeft: false), 0)

@@ -28,6 +28,7 @@ struct DiaryPhotoViewer: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.roomTheme) private var theme
     @State private var items: [DiaryViewerItem] = []
+    @State private var loaded = false
     @State private var editing = false
     @State private var draft = ""
     @State private var commentDrafts: [String: String] = [:]
@@ -53,13 +54,29 @@ struct DiaryPhotoViewer: View {
     var body: some View {
         VStack(spacing: 0) {
             topBar
-            TabView(selection: $selection) {
-                ForEach(items) { item in DiaryZoomablePhoto(item: item).tag(item.id) }
-            }.tabViewStyle(.page(indexDisplayMode: .never)).disabled(saving)
+            if items.isEmpty {
+                Group {
+                    if loaded {
+                        Text("لا توجد صور متاحة لهذا اليوم.").font(DiaryType.writing).foregroundStyle(theme.secondaryInk)
+                    } else {
+                        ProgressView()
+                    }
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                TabView(selection: $selection) {
+                    ForEach(items) { item in DiaryZoomablePhoto(item: item).tag(item.id) }
+                }.tabViewStyle(.page(indexDisplayMode: .never)).disabled(saving)
+            }
             commentPanel
         }
         .background(theme.background.ignoresSafeArea())
-        .task { items = await load() }
+        .task {
+            let fresh = await load()
+            guard !Task.isCancelled else { return }
+            items = fresh
+            if !fresh.contains(where: { $0.id == selection }), let first = fresh.first { selection = first.id }
+            loaded = true
+        }
         .onChange(of: selection) { old, new in
             if editing, let previous = items.first(where: { $0.id == old }) { rememberDraft(draft, for: previous) }
             error = nil; focused = false
@@ -96,7 +113,7 @@ struct DiaryPhotoViewer: View {
     }
 
     @ViewBuilder private var commentPanel: some View {
-        if let item = current {
+        if let item = current, item.lineID != nil || item.assetID != nil {
             VStack(alignment: .leading, spacing: 10) {
                 if editing {
                     TextField(item.lineID == nil ? "اكتب تعليقًا؛ تُثبَّت الصورة في الصفحة معه" : "تعليقك على هذه الصورة", text: commentBinding, axis: .vertical)
@@ -176,7 +193,8 @@ struct DiaryPhotoViewer: View {
         } catch { self.error = madarUserMessage(error) }
     }
     private func pin(_ item: DiaryViewerItem, comment: String) async {
-        guard !saving, let id = item.assetID, let asset = DiaryPhotoLibrary.asset(id) else { return }
+        guard !saving, let id = item.assetID else { return }
+        guard let asset = DiaryPhotoLibrary.asset(id) else { error = "تعذّر قراءة الصورة من تطبيق الصور."; return }
         saving = true; defer { saving = false }
         guard let data = await DiaryPhotoLibrary.data(asset), let copy = DiaryPhotoLibrary.smallCopy(of: data) else { error = "تعذّر قراءة الصورة من تطبيق الصور."; return }
         do {
@@ -193,6 +211,8 @@ struct DiaryPhotoViewer: View {
         items = fresh
         if let same = fresh.first(where: { ($0.mediaID != nil && $0.mediaID == item.mediaID) || ($0.assetID != nil && $0.assetID == item.assetID && $0.lineID != nil) }) ?? fresh.first(where: { $0.id == item.id }) {
             selection = same.id
+        } else if let first = fresh.first {
+            selection = first.id
         }
     }
 }
@@ -203,6 +223,7 @@ private struct DiaryZoomablePhoto: View {
     let item: DiaryViewerItem
     @Environment(\.roomTheme) private var theme
     @State private var image: UIImage?
+    @State private var loaded = false
     @State private var scale: CGFloat = 1
     @State private var settled: CGFloat = 1
     @State private var offset: CGSize = .zero
@@ -224,16 +245,23 @@ private struct DiaryZoomablePhoto: View {
                             withAnimation(.snappy) { if scale > 1 { scale = 1; offset = .zero; dragged = .zero } else { scale = 2.5 }; settled = scale }
                         }
                         .accessibilityLabel(item.comment.isEmpty ? "صورة من هذا اليوم" : item.comment)
+                } else if loaded {
+                    Text("تعذّر عرض الصورة.").font(DiaryType.writing).foregroundStyle(theme.secondaryInk)
+                        .accessibilityIdentifier("diary-photo-unavailable")
                 } else {
                     ProgressView()
                 }
             }.frame(width: geometry.size.width, height: geometry.size.height)
         }
         .task(id: item.id) {
+            var decoded: UIImage?
             if let id = item.assetID, let asset = DiaryPhotoLibrary.asset(id), let data = await DiaryPhotoLibrary.data(asset) {
-                image = await Self.decode(data)
+                decoded = await Self.decode(data)
             }
-            if image == nil, let data = item.data { image = await Self.decode(data) }
+            if decoded == nil, let data = item.data { decoded = await Self.decode(data) }
+            guard !Task.isCancelled else { return }
+            image = decoded
+            loaded = true
         }
         .onDisappear { scale = 1; settled = 1; offset = .zero; dragged = .zero }
     }

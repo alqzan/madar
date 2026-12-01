@@ -92,6 +92,8 @@ struct MihbaraReaderView: View {
     @State private var wordAlreadySaved = false
     @State private var lastDecorationTap = Date.distantPast
     @State private var lastSelectionChange = Date.distantPast
+    @State private var readerTapTask: Task<Void, Never>?
+    @State private var wordCardRequestID: UUID?
     /// The chrome's last measured heights: a card stands in an empty space of the same size, so the page never moves under it.
     @State private var chromeHeights: (top: CGFloat, bottom: CGFloat) = (0, 0)
     @State private var readerUndoID: UUID?
@@ -215,6 +217,7 @@ struct MihbaraReaderView: View {
                         onFootnote: { note in
                             recordInteraction()
                             lastDecorationTap = Date()
+                            wordCardRequestID = nil
                             if wordCard != nil { closeWordCard() }
                             withAnimation(MadarMotion.settle.animation(reduceMotion: reduceMotion)) { footnote = note }
                         },
@@ -330,6 +333,9 @@ struct MihbaraReaderView: View {
             else { synchronizeAutoScroll() }
         }
         .onDisappear {
+            readerTapTask?.cancel()
+            readerTapTask = nil
+            wordCardRequestID = nil
             pauseReader(at: Date())
             stopNarration()
             cancelAutoScroll(clearActive: true)
@@ -832,9 +838,7 @@ struct MihbaraReaderView: View {
 
     @ViewBuilder private var readerOverlay: some View {
         if let footnote {
-            MihbaraFootnoteCard(note: footnote, palette: palette, number: digits.localized(footnote.number)) {
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { self.footnote = nil }
-            }
+            MihbaraFootnoteCard(note: footnote, palette: palette, number: digits.localized(footnote.number), close: closeFootnote)
             .padding(.horizontal, 12).padding(.bottom, 10)
             .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
         } else if let wordCard {
@@ -1106,28 +1110,32 @@ struct MihbaraReaderView: View {
 
     @MainActor private func readerTapped() {
         recordInteraction()
+        readerTapTask?.cancel()
+        let dismissingCard = isReaderCardVisible
+        guard dismissingCard || readerFocus else { return }
         let tapped = Date()
-        // 30 Nov 2026: the end of a long press also arrives as a tap. Showing or hiding the focus chrome then moved the page under the
-        // fresh selection and stretched it over a line, so the chrome waits a moment and stays put when the touch selected text.
-        if readerFocus, wordCard == nil {
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(250))
-                guard lastSelectionChange < tapped.addingTimeInterval(-0.6), wordCard == nil else { return }
-                if reduceMotion { focusChromeVisible.toggle() }
-                else { withAnimation(.easeInOut(duration: 0.18)) { focusChromeVisible.toggle() } }
+        readerTapTask = Task { @MainActor in
+            // Readium can report a tap beside a selection or decoration event. Give the target precedence.
+            try? await Task.sleep(for: .milliseconds(dismissingCard ? 300 : 250))
+            guard !Task.isCancelled,
+                  lastDecorationTap < tapped.addingTimeInterval(-0.05),
+                  lastSelectionChange < tapped.addingTimeInterval(-0.6) else { return }
+            if dismissingCard {
+                if wordCard != nil { closeWordCard() }
+                if footnote != nil { closeFootnote() }
+            } else if readerFocus, !isReaderCardVisible {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { focusChromeVisible.toggle() }
             }
-        }
-        guard wordCard != nil || footnote != nil else { return }
-        Task { @MainActor in
-            // A tap on a highlight or a note marker reports both the tap and its target; the target wins.
-            try? await Task.sleep(for: .milliseconds(300))
-            guard lastDecorationTap < tapped.addingTimeInterval(-0.05) else { return }
-            if wordCard != nil { closeWordCard() }
-            if footnote != nil { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { footnote = nil } }
         }
     }
 
+    @MainActor private func closeFootnote() {
+        wordCardRequestID = nil
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { footnote = nil }
+    }
+
     @MainActor private func closeWordCard() {
+        wordCardRequestID = nil
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { wordCard = nil }
         copiedAt = nil
         navigatorController?.clearSelection()
@@ -1191,8 +1199,11 @@ struct MihbaraReaderView: View {
           return JSON.stringify({ selector: wanted || path(block), text: text, page: page });
         })()
         """
+        let requestID = UUID()
+        wordCardRequestID = requestID
         Task { @MainActor in
             guard case .success(let value) = await navigatorController.evaluateJavaScript(script),
+                  wordCardRequestID == requestID,
                   let json = (value as? String)?.data(using: .utf8),
                   let found = try? JSONDecoder().decode(MihbaraParagraphProbe.self, from: json),
                   !found.text.isEmpty else { return }
@@ -1213,7 +1224,10 @@ struct MihbaraReaderView: View {
             copiedAt = nil
             wordAlreadySaved = savedWordExists(state.word, language: isEnglish ? "en" : "ar")
             translationAvailability = isEnglish ? .checking : .unsupported
-            withAnimation(MadarMotion.settle.animation(reduceMotion: reduceMotion)) { wordCard = state }
+            withAnimation(MadarMotion.settle.animation(reduceMotion: reduceMotion)) {
+                footnote = nil
+                wordCard = state
+            }
             if isEnglish { Task { await refreshTranslationAvailability(for: state.id) } }
         }
     }

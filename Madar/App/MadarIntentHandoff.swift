@@ -11,8 +11,8 @@ import SwiftData
 enum MadarIntentRequest: Equatable, Sendable {
     case capture(text: String, id: UUID)
     case diaryLine(text: String, day: String, id: UUID)
-    /// A habit whose snapshot period went stale: only the app can resolve today's period.
-    case completeHabit(habitID: UUID, id: UUID)
+    /// Search passes the displayed period. An intent with a stale snapshot asks the app to resolve today's period.
+    case completeHabit(habitID: UUID, id: UUID, periodKey: String? = nil)
 }
 
 /// Holds foreground intent requests until the session has loaded and the diary is open.
@@ -81,12 +81,20 @@ extension AppSession {
         switch request {
         case .diaryLine(let text, let day, let id):
             return await addDiaryLineFromIntent(text: text, day: day, id: id)
-        case .completeHabit(let habitID, let id):
+        case .completeHabit(let habitID, let id, let periodKey):
+            guard protectedDataAuthorized, !maintenanceInProgress else { return false }
             habitRouteID = habitID; selectedTab = "foundation"; habitsOpen = true
-            let reading = (try? HabitRepository(context: ModelContext(container)).readings(at: prayerNow()))?.first { $0.id == habitID }
+            let reading = (try? HabitRepository(context: ModelContext(container)).readings(at: prayerNow(), onlyHabitID: habitID))?.first
             guard let current = reading?.summary.current else { errorMessage = "لم تعد هذه العادة متاحة."; return true }
+            if let periodKey {
+                guard current.key == periodKey else { errorMessage = "انتهت هذه الفترة؛ افتح العادات للتسجيل"; return true }
+                guard reading?.searchLogPeriod != nil else { errorMessage = "لا يمكن تسجيل هذه العادة الآن."; return true }
+            }
             do {
-                try await executeDiaryCommand("habit.complete", payload: ["id": .string(habitID.uuidString), "delta": .number(current.rule.measure == .duration ? 15 : 1)], id: id)
+                let delta = current.rule.measure == .duration ? 15 : 1
+                var payload: [String: MadarCore.JSONValue] = ["id": .string(habitID.uuidString), "delta": .number(Double(delta))]
+                if let periodKey { payload["periodKey"] = .string(periodKey) }
+                try await executeDiaryCommand("habit.complete", payload: payload, id: id)
                 clearRecoveredMaintenanceError()
             } catch BackupOperationError.busy { return false }
             catch { errorMessage = madarUserMessage(error) }

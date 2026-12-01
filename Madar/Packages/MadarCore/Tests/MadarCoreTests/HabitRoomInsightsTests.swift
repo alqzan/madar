@@ -73,6 +73,28 @@ struct HabitRoomInsightsTests {
         #expect(rates.count == 8 && rates.last! == 1)
         #expect(rates.dropLast(2).allSatisfy { $0 == nil })
     }
+    @Test func weeklyTrendUsesTheDatesOfEachClosedWindow() throws {
+        let s = try series(start: "2026-11-07") { _ in true }
+        let points = HabitRoomInsights.weeklyTrendPoints([s], today: day("2026-11-17"), weeks: 2)
+        #expect(points == [
+            .init(dates: day("2026-11-03")...day("2026-11-09"), rate: nil),
+            .init(dates: day("2026-11-10")...day("2026-11-16"), rate: 1),
+        ])
+    }
+    @Test func trendKeepsRealDatesWhenAnExcludedMonthIsSkipped() {
+        var rule = HabitRule(effectiveFrom: day("2026-08-01"))
+        rule.frequency = .monthly
+        let august = HabitPeriodResult(key: "a", start: day("2026-08-01"), end: day("2026-09-01"), rule: rule, dueDays: [], target: 2, value: 1, outcome: .missed)
+        let september = HabitPeriodResult(key: "s", start: day("2026-09-01"), end: day("2026-10-01"), rule: rule, dueDays: [], target: 2, value: 0, outcome: .excluded)
+        let october = HabitPeriodResult(key: "o", start: day("2026-10-01"), end: day("2026-11-01"), rule: rule, dueDays: [], target: 2, value: 2, outcome: .complete)
+        let november = HabitPeriodResult(key: "n", start: day("2026-11-01"), end: day("2026-12-01"), rule: rule, dueDays: [], target: 2, value: 1, outcome: .waiting)
+        let points = HabitRoomInsights.periodTrendPoints([august, september, october, november], today: day("2026-11-17"), count: 3)
+        #expect(points == [
+            .init(dates: nil, rate: nil),
+            .init(dates: day("2026-08-01")...day("2026-08-31"), rate: 0.5),
+            .init(dates: day("2026-10-01")...day("2026-10-31"), rate: 1),
+        ])
+    }
     @Test func theMoverIsTheHabitWhoseLastTwoWeeksChangedMostAgainstTheTwoBefore() throws {
         let t = day("2026-11-17")
         let improving = try series { $0 >= t.adding(days: -14) ? true : (HabitEngine.weekday($0) == 2) }   // before: Mondays only (1/7), now: all

@@ -491,6 +491,49 @@ import XCTest
         XCTAssertTrue(written.waitForExistence(timeout: 15), app.debugDescription)
     }
 
+    func testLobbySearchLogsOnceHabitAndRemovesItsAction() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L",
+                                 "MADAR_UI_HABIT_FIXTURE": "lobbySix", "MADAR_UI_NOW": "2026-10-15T20:00:00+03:00", "MADAR_UI_THEME": "light"]
+        app.launch()
+
+        func findHabit() {
+            let search = app.buttons["bahw-search"]
+            XCTAssertTrue(search.waitForExistence(timeout: 15), app.debugDescription)
+            search.tap()
+            let field = app.textFields["madar-search-field"]
+            XCTAssertTrue(field.waitForExistence(timeout: 8), app.debugDescription)
+            field.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), app.debugDescription)
+            field.typeText("أذكار")
+        }
+
+        findHabit()
+        let hit = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "madar-search-hit-habit-")).firstMatch
+        let log = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "madar-search-habit-log-")).firstMatch
+        XCTAssertTrue(hit.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(log.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertFalse(hit.frame.intersects(log.frame))
+        let layout = XCTAttachment(screenshot: app.screenshot())
+        layout.name = "MadarSearch-habit-action-L"
+        layout.lifetime = .keepAlways
+        add(layout)
+        log.tap()
+
+        let progress = app.staticTexts["habit-progress"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 10), app.debugDescription)
+        let completed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "تمّت"), object: progress)
+        XCTAssertEqual(XCTWaiter.wait(for: [completed], timeout: 10), .completed, app.debugDescription)
+
+        app.terminate()
+        app.launch()
+        findHabit()
+        XCTAssertTrue(hit.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(hit.label.contains("تمّت"), hit.label)
+        XCTAssertFalse(log.exists, "A completed once-habit still appears in search without a second recording action.")
+    }
+
     func testLobbySearchKeepsMatchesWhenOneRoomFailsAndCanRetry() {
         continueAfterFailure = false
         let app = XCUIApplication()

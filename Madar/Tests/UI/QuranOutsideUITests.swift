@@ -34,6 +34,21 @@ import XCTest
         XCTAssertTrue(app.staticTexts["quran-coverage-title"].waitForExistence(timeout: 15))
         app.terminate()
     }
+    func testTodaysWirdRouteOpensReviewWhenItIsTheNextStep() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light",
+            "MADAR_UI_NOW": "2026-10-16T15:00:00+03:00", "MADAR_UI_QURAN_FIXTURE": "home"
+        ]
+        app.launch()
+        XCTAssertTrue(app.buttons["quran-begin"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(app.buttons["quran-step-review"].exists)
+        app.open(URL(string: "madar://quran/session/wird")!)
+        let advance = app.buttons["quran-session-advance"]
+        XCTAssertTrue(advance.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertEqual(advance.label, "سمّعته كاملًا")
+    }
     func testOutsideReadFailureOffersRetry() throws {
         continueAfterFailure = false
         let app = XCUIApplication()

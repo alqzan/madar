@@ -80,6 +80,7 @@ struct DiaryInlineComposer: View {
     @State private var notice: String?
     @State private var draftTask: Task<Void, Never>?
     @State private var photos: [PhotosPickerItem] = []
+    @State private var importingPhotos = false
     @State private var loaded = false
     /// The text last written to the store, so reopening or leaving never rewrites an unchanged draft.
     @State private var lastSaved = ""
@@ -260,7 +261,8 @@ struct DiaryInlineComposer: View {
             ToolbarItemGroup(placement: .keyboard) {
                 if focused, edit == nil, !expanded {
                     if margin == nil {
-                    PhotosPicker(selection: $photos, maxSelectionCount: 10, matching: .images) { Image(systemName: "photo") }.accessibilityLabel("أضف صورة").accessibilityIdentifier("diary-keyboard-photo")
+                    PhotosPicker(selection: $photos, maxSelectionCount: 10, selectionBehavior: .ordered, matching: .images) { Image(systemName: "photo") }.accessibilityLabel("أضف صورة").accessibilityIdentifier("diary-keyboard-photo")
+                        .disabled(importingPhotos)
                         .simultaneousGesture(TapGesture().onEnded { holdCommit = true })
                     if UIImagePickerController.isSourceTypeAvailable(.camera) {
                         Button { holdCommit = true; focused = false; cameraOpen = true } label: { Image(systemName: "camera") }
@@ -286,7 +288,11 @@ struct DiaryInlineComposer: View {
             }
         }
         .onChange(of: focusTick) { _, _ in if !expanded { focused = true } else { focusRich() } }
-        .onChange(of: photos) { _, items in if !items.isEmpty { Task { await addPhotos(items) } } }
+        .onChange(of: photos) { _, items in
+            guard !items.isEmpty, !importingPhotos else { return }
+            importingPhotos = true
+            Task { await addPhotos(items) }
+        }
         .onChange(of: expanded) { _, open in
             if open {
                 loadRichField(from: field.wrappedValue)
@@ -465,9 +471,9 @@ struct DiaryInlineComposer: View {
     private var collapsedRow: some View {
         HStack(alignment: .bottom, spacing: 8) {
             if margin == nil {
-                PhotosPicker(selection: $photos, maxSelectionCount: 10, matching: .images) {
+                PhotosPicker(selection: $photos, maxSelectionCount: 10, selectionBehavior: .ordered, matching: .images) {
                     Image(systemName: "photo").font(.system(size: 19)).frame(width: 44, height: 44).contentShape(Circle())
-                }.buttonStyle(.madarPlain).foregroundStyle(theme.color("ink3Text")).disabled(edit != nil || saving)
+                }.buttonStyle(.madarPlain).foregroundStyle(theme.color("ink3Text")).disabled(edit != nil || saving || importingPhotos)
                     .accessibilityLabel("أضف صورة").accessibilityIdentifier("diary-inline-photo")
             }
             Group {
@@ -513,9 +519,9 @@ struct DiaryInlineComposer: View {
         return HStack(spacing: 6) {
             if dictationFirst { editorRecord(primary: true) }
             if margin == nil {
-                PhotosPicker(selection: $photos, maxSelectionCount: 10, matching: .images, photoLibrary: .shared()) {
+                PhotosPicker(selection: $photos, maxSelectionCount: 10, selectionBehavior: .ordered, matching: .images, photoLibrary: .shared()) {
                     Image(systemName: "photo").frame(width: 44, height: 44).contentShape(Rectangle())
-                }.buttonStyle(.madarPlain).disabled(edit != nil || saving).accessibilityLabel("أضف صورة").accessibilityIdentifier("diary-editor-photo")
+                }.buttonStyle(.madarPlain).disabled(edit != nil || saving || importingPhotos).accessibilityLabel("أضف صورة").accessibilityIdentifier("diary-editor-photo")
             }
             if !dictationFirst { editorRecord(primary: false) }
             Spacer(minLength: 0)
@@ -735,21 +741,28 @@ struct DiaryInlineComposer: View {
     }
     /// Owner, 30 Nov 2026: several photos chosen at once are added one after another, in the order they were picked.
     private func addPhotos(_ items: [PhotosPickerItem]) async {
-        defer { photos = []; holdCommit = false }
-        for item in items { await addPhoto(item) }
-    }
-    private func addPhoto(_ item: PhotosPickerItem) async {
+        defer { photos = []; importingPhotos = false; holdCommit = false }
         do {
-            guard let data = try await item.loadTransferable(type: Data.self),
-                  let copy = await Task.detached(priority: .userInitiated, operation: { DiaryPhotoLibrary.smallCopy(of: data) }).value else {
-                failure = "تعذّر فتح الصورة. اخترها مرة أخرى."; return
-            }
             let writingDay = try service.currentDay()
-            // D8: after «اكتب بعده» the photo takes the same in-between time a written line would, on today's page only.
-            let at = insertAt.flatMap { $0 < app.prayerNow() ? $0 : nil }
-            try await service.appendMedia(data: copy, kind: "photo", contentType: "image/jpeg", day: "today", writingDay: writingDay, at: at)
-            failure = nil; saved()
-            if insertAt != nil { insertAt = nil; anchor = nil }
+            let insertion = insertAt
+            var didSave = false
+            var firstError: String?
+            for item in items {
+                do {
+                    guard let data = try await item.loadTransferable(type: Data.self),
+                          let copy = await Task.detached(priority: .userInitiated, operation: { DiaryPhotoLibrary.smallCopy(of: data) }).value else {
+                        firstError = firstError ?? "تعذّر فتح الصورة. اخترها مرة أخرى."
+                        continue
+                    }
+                    // Only the first saved photo uses the position chosen through «اكتب بعده».
+                    let at = didSave ? nil : insertion.flatMap { $0 < app.prayerNow() ? $0 : nil }
+                    try await service.appendMedia(data: copy, kind: "photo", contentType: "image/jpeg", day: "today", writingDay: writingDay, at: at)
+                    if !didSave, let insertion, insertAt == insertion { insertAt = nil; anchor = nil }
+                    didSave = true
+                } catch { firstError = firstError ?? madarUserMessage(error) }
+            }
+            if didSave { saved() }
+            failure = didSave && firstError != nil ? "حُفظت بعض الصور وتعذّر حفظ البقية." : firstError
         } catch { failure = madarUserMessage(error) }
     }
     private func linkLibraryPhoto(_ asset: PHAsset) async -> Bool {

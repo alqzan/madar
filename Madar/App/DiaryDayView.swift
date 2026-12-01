@@ -279,10 +279,14 @@ struct DiaryDayView: View {
                                             if let run = runs[line.id], run.texts.count >= 2, run.last == line.id { collapseRunButton(run) }
                                         }
                                         if line.id == pagerLine {
-                                            DiaryPhotoPager(photos: page.photos, open: { photoViewer = .init(id: $0.uuidString) })
+                                            DiaryPhotoPager(photos: page.photos, open: { photoViewer = .init(id: $0.uuidString) }) { id in
+                                                if let entry = page.media.first(where: { $0.id == id })?.entryID,
+                                                   let photoLine = flow.first(where: { $0.id == entry }) {
+                                                    lineActions(photoLine, page: page)
+                                                }
+                                            }
                                                 .padding(.vertical, 10).padding(.leading, DiaryDayMetrics.contentLeading).padding(.trailing, 18)
                                                 .id("diary-photos-" + line.id)
-                                                .contextMenu { lineActions(line, page: page) }
                                         }
                                         ForEach(attached.filter { $0.kind != "missing" && !(pagerLine != nil && $0.kind == "photo") }) { media in
                                             DiaryMediaCard(app: app, media: media, transcript: line.text, openPhoto: { photoViewer = .init(id: $0.id.uuidString) })
@@ -301,7 +305,7 @@ struct DiaryDayView: View {
                                         }
                                     }
                                     sealedLetterRows
-                                    if page.photos.count < 2, !page.media.contains(where: { $0.id == page.photoID }), let data = page.photo {
+                                    if pagerLine == nil, !page.media.contains(where: { $0.id == page.photoID }), let data = page.photo {
                                         DiaryDataThumbnail(data: data, maxPixel: 900) { image in image.resizable().scaledToFill() }
                                             .frame(maxWidth: .infinity).aspectRatio(4 / 3, contentMode: .fit)
                                             .clipShape(.rect(cornerRadius: 16)).padding(.vertical, 12)
@@ -836,6 +840,10 @@ struct DiaryDayView: View {
                 for media in mediaByEntry[line.id] ?? [] where media.kind == "photo" {
                     items.append(.init(id: media.id.uuidString, mediaID: media.id, assetID: media.assetID, lineID: line.id, comment: line.text, data: media.data))
                 }
+            }
+            if let cover = page.photoID, let photo = page.photos.first(where: { $0.id == cover }),
+               !items.contains(where: { $0.mediaID == cover }) {
+                items.insert(.init(id: cover.uuidString, mediaID: cover, comment: "", data: photo.data), at: 0)
             }
         }
         guard travel == nil else { return items }

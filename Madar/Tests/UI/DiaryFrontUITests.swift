@@ -3,10 +3,11 @@ import XCTest
 /// Owner, 29 Nov 2026: the diary opens on its front: one large write button, a quick line, the same day in earlier years only,
 /// today's question and the month (both calendars). No memory-matching menu on the front.
 @MainActor final class DiaryFrontUITests: XCTestCase {
-    private func launch(_ fixture: String, now: String = "2026-10-15T15:00:00+03:00") -> XCUIApplication {
+    private func launch(_ fixture: String, now: String = "2026-10-15T15:00:00+03:00", unreadablePhoto: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_DIARY_FIXTURE": fixture,
                                  "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": now]
+        if unreadablePhoto { app.launchEnvironment["MADAR_UI_DIARY_UNREADABLE_PHOTO"] = "1" }
         app.launch(); return app
     }
     private func capture(_ app: XCUIApplication, _ name: String) {
@@ -69,6 +70,44 @@ import XCTest
     func testTodaysPhotosPageThroughOneGallery() throws {
         continueAfterFailure = false
         let app = launch("photos")
+        let pager = openTodayGallery(in: app)
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "diary-photo-page").count, 3, "Three photos; the missing one is not a page")
+        XCTAssertEqual(pager.value as? String, "١ من ٣")
+        pager.swipeRight()
+        // In Arabic (RTL) the next photo is to the left, so the finger moves left to right; the page settles after the swipe.
+        let second = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "٢ من ٣"), object: pager)
+        XCTAssertEqual(XCTWaiter.wait(for: [second], timeout: 5), .completed, String(describing: pager.value))
+
+        let photo = pager.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        photo.tap()
+        let comment = app.staticTexts["diary-photo-comment-text"]
+        XCTAssertTrue(comment.waitForExistence(timeout: 10))
+        XCTAssertEqual(comment.label, "قارب قرب الشاطئ.")
+        app.buttons["diary-photo-viewer-close"].tap()
+        XCTAssertTrue(pager.waitForExistence(timeout: 5))
+
+        photo.press(forDuration: 1)
+        let delete = app.buttons["diary-line-delete"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 5), app.debugDescription)
+        delete.tap()
+        let firstCaption = app.staticTexts["بداية المشي على الكورنيش."].firstMatch
+        let secondCaption = app.staticTexts["قارب قرب الشاطئ."].firstMatch
+        let removed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: secondCaption)
+        XCTAssertEqual(XCTWaiter.wait(for: [removed], timeout: 8), .completed)
+        XCTAssertTrue(firstCaption.exists, "The second photo's menu must leave the first photo's entry in place")
+    }
+
+    func testUnreadablePhotoStopsLoadingAndKeepsViewerDismissible() {
+        continueAfterFailure = false
+        let app = launch("photos", unreadablePhoto: true)
+        openTodayGallery(in: app).tapCentre()
+        XCTAssertTrue(app.staticTexts["diary-photo-unavailable"].firstMatch.waitForExistence(timeout: 8), app.debugDescription)
+        capture(app, "DiaryPhoto-unavailable-L")
+        app.buttons["diary-photo-viewer-close"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["diary-photo-pager"].waitForExistence(timeout: 5))
+    }
+
+    private func openTodayGallery(in app: XCUIApplication) -> XCUIElement {
         let month = app.descendants(matching: .any)["diary-front-month"]
         for _ in 0..<4 where !month.isOnScreen(in: app) { app.swipeUp(velocity: .slow) }
         let today = app.buttons["diary-front-day-2026-10-15"]
@@ -76,11 +115,6 @@ import XCTest
         today.tapCentre()
         let pager = app.descendants(matching: .any)["diary-photo-pager"]
         XCTAssertTrue(pager.waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "diary-photo-page").count, 3, "Three photos; the missing one is not a page")
-        XCTAssertEqual(pager.value as? String, "١ من ٣")
-        pager.swipeRight()
-        // In Arabic (RTL) the next photo is to the left, so the finger moves left to right; the page settles after the swipe.
-        let second = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "٢ من ٣"), object: pager)
-        XCTAssertEqual(XCTWaiter.wait(for: [second], timeout: 5), .completed, String(describing: pager.value))
+        return pager
     }
 }

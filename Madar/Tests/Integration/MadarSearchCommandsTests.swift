@@ -16,9 +16,11 @@ final class MadarSearchCommandsTests: XCTestCase {
             XCTAssertEqual(items.first { $0.name == "amount" }?.value, "1500", text)
             XCTAssertEqual(items.first { $0.name == "merchant" }?.value, "قهوة", text)
         }
-        let bare = try XCTUnwrap(MadarSearchCommands.commands(for: "٢٥٫٥", rooms: all, currencyExponent: 2).first)
-        guard case .open(let url) = bare.action else { return XCTFail() }
-        XCTAssertEqual(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.map(\.name), ["amount"])
+        for (text, minor) in [("٢٥٫٥", "2550"), ("٥", "500")] {
+            let bare = try XCTUnwrap(MadarSearchCommands.commands(for: text, rooms: all, currencyExponent: 2).first)
+            guard case .open(let url) = bare.action else { return XCTFail(text) }
+            XCTAssertEqual(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems, [URLQueryItem(name: "amount", value: minor)])
+        }
         XCTAssertTrue(MadarSearchCommands.commands(for: "مصروف ٠", rooms: all, currencyExponent: 2).isEmpty)
     }
 

@@ -219,11 +219,13 @@ final class AppSession {
     @ObservationIgnored private var failFirstMihbaraSessionSave = false
     @ObservationIgnored private var failFirstMihbaraInkSave = false
     @ObservationIgnored private var quranLevelWriteHoldUsed = false
+    @ObservationIgnored var afterInboxRefreshForTesting: (@MainActor () async -> Void)?
     #endif
     var settingsQuery = ""
     private let bus: CommandBus
     let commandAdapter: DurableCommandAdapter
     let pendingInbox: PendingInbox
+    @ObservationIgnored private var inboxDrainRequestedAgain = false
     @ObservationIgnored private lazy var inboxDrainer = InboxDrainer(inbox: pendingInbox, bus: bus, generation: { [weak self] in
         guard let self else { throw DataError.invalidValue("session unavailable") }
         return try self.inboxGeneration()
@@ -235,6 +237,9 @@ final class AppSession {
         try self.reload(); try self.publishSnapshot()
         try (self.syncService as? AppSyncService)?.processLocalHistory()
         WidgetCenter.shared.reloadAllTimelines()
+        #if DEBUG
+        await self.afterInboxRefreshForTesting?()
+        #endif
     }, shouldPause: { [weak self] in
         self?.maintenanceInProgress != false || !MadarPlatform.isProtectedDataAvailable
     }, authorization: { [weak self] command in
@@ -903,12 +908,22 @@ final class AppSession {
         _ = try await drainInbox()
     }
     func drainInbox() async throws -> Bool {
-        guard !maintenanceInProgress, !inboxDrainer.isDraining else { return false }
+        guard !maintenanceInProgress else { return false }
+        if inboxDrainer.isDraining {
+            inboxDrainRequestedAgain = true
+            return false
+        }
         pendingWrites += 1; defer { pendingWrites -= 1 }
         let drained: Bool
         do {
             drained = try await withSerializedPrayerNotificationMutation(shouldRefresh: { $0 }) {
-                guard try await inboxDrainer.drain() else { return false }
+                // An in-process delivery can arrive after the current batch was claimed.
+                repeat {
+                    inboxDrainRequestedAgain = false
+                    let completed = try await inboxDrainer.drain()
+                    if inboxDrainer.needsWidgetHabitRefresh { widgetHabitRefreshPending = true }
+                    guard completed else { return false }
+                } while inboxDrainRequestedAgain
                 // A malformed/quarantined record may have an unreadable identity: keep all receipts.
                 let pinned: Set<UUID>
                 do { pinned = try pendingInbox.unacknowledgedCommandIDs() }
@@ -924,7 +939,6 @@ final class AppSession {
             WidgetCenter.shared.reloadTimelines(ofKind: "MadarMaker")
             throw error
         }
-        if inboxDrainer.needsWidgetHabitRefresh { widgetHabitRefreshPending = true }
         if drained, widgetHabitRefreshPending {
             // The drainer's refresh runs before acknowledgement. Publish after terminal moves,
             // including partial drains and quarantines, so a stale claim cannot remain hidden.
@@ -1005,6 +1019,7 @@ final class AppSession {
     private var moneySeed: Task<Void, Never>?
     /// D8: messages stored by an older bank reader are re-read once (the handler adds only printed extras). Cheap when none are left.
     func rereadStoredBankMessages() async {
+        guard protectedDataAuthorized, !maintenanceInProgress else { return }
         let current = BankMessageParser.version
         guard ((try? ModelContext(container).fetchCount(FetchDescriptor<BankMessage>(predicate: #Predicate { $0.parseVersion < current && $0.mergedInto == nil && $0.deletedAt == nil }))) ?? 0) > 0 else { return }
         _ = try? await executeMoneyCommand("money.rereadStoredMessages")

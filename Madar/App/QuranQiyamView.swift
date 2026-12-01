@@ -104,7 +104,7 @@ struct QuranQiyamView: View {
             .task(id: rakaat) { load() }
             .fullScreenCover(item: $session, onDismiss: load) { initial in
                 QuranHomeSessionFlow(
-                    service: service, state: Binding(get: { session ?? initial }, set: { session = $0 }),
+                    service: service, state: initial,
                     close: { session = nil }
                 ).environment(\.roomTheme, RoomTheme(room: "quran", dark: true))
             }

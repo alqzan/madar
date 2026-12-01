@@ -90,6 +90,10 @@ struct QuranHomeView: View {
     }
     private var theme: RoomTheme { RoomTheme(room: "quran", dark: colorScheme == .dark) }
     private var next: QuranUIStep? { state?.steps.first { !$0.completed && $0.available } }
+    private var readyIncomingRoute: Route? {
+        guard scenePhase == .active, isFrontRoom, state != nil else { return nil }
+        return service.app.quranRoute
+    }
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var roomWidth: CGFloat = 0
     private var wide: Bool { isPadWide(sizeClass) && roomWidth >= 960 }
@@ -207,7 +211,7 @@ struct QuranHomeView: View {
             Button("إلغاء", role: .cancel) { wholeStep = nil }
         } message: { Text("يُسجَّل التقدير نفسه لكل وجه من الورد.") }
         .refreshesAtMadarDay(service.app) { if active == nil { run(refresh: true) { try await refresh() } } }
-        .onChange(of: service.app.quranRoute, initial: true) { _, route in
+        .onChange(of: readyIncomingRoute, initial: true) { _, route in
             guard let route else { return }
             service.app.quranRoute = nil
             pendingQuranRoute = route
@@ -253,7 +257,7 @@ struct QuranHomeView: View {
             }
         }
         .fullScreenCover(item: $active, onDismiss: { run(refresh: true) { try await refresh() } }) { initial in
-            QuranHomeSessionFlow(service: service, state: Binding(get: { active ?? initial }, set: { active = $0 }), close: { active = nil })
+            QuranHomeSessionFlow(service: service, state: initial, close: { active = nil })
                 .environment(\.roomTheme, theme).environment(\.layoutDirection, .rightToLeft)
         }
         .fullScreenCover(isPresented: $showDayClose, onDismiss: { run(refresh: true) { try await refresh() } }) {
@@ -677,7 +681,8 @@ struct QuranHomeView: View {
             throw CocoaError(.fileReadUnknown)
         }
         #endif
-        if state == nil { try await refresh() }
+        let isTodayShortcut = route.path == ["session", "wird"]
+        if state == nil || isTodayShortcut { try await refresh() }
         if route.path.isEmpty {
             // The room link returns to the home; sessions, setup and free reading keep their own save paths.
             detail = nil; mushaf = nil; reference = nil; showOutside = false; showIndex = false; showWeek = false; showPlan = false; showStrength = false
@@ -704,8 +709,14 @@ struct QuranHomeView: View {
         }
         else if route.path.first == "session" {
             if route.path.last == "qiyam" { return }
-            else if let draft = state?.draft { active = try await service.resume(draftID: draft.id) }
-            else if let kind = QuranUIKind(rawValue: route.path.last == "wird" ? "hifz" : route.path.last ?? "") { let started = try await service.start(kind: kind, stepID: nil, range: nil, rakaat: nil, spotID: nil); active = kind == .hifz ? try await readGradeStart(started) : started }
+            if let draft = state?.draft {
+                active = try await service.resume(draftID: draft.id)
+            } else if isTodayShortcut {
+                if let next { active = try await beginSession(next) }
+            } else if let kind = QuranUIKind(rawValue: route.path.last ?? "") {
+                let started = try await service.start(kind: kind, stepID: nil, range: nil, rakaat: nil, spotID: nil)
+                active = kind == .hifz ? try await readGradeStart(started) : started
+            }
         }
     }
     /// Owner 22 Nov: a wird starts as «اقرأ ثم قيّم» (read, then one grade); the ayah-by-ayah coach is one tap inside the session.

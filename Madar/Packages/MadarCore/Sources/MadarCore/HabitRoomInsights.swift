@@ -35,6 +35,11 @@ public enum HabitRoomInsights {
         public let share: Double
     }
     public enum Trend: Equatable, Sendable { case rising(from: Double, to: Double), falling(from: Double, to: Double), steady(Double) }
+    public struct TrendPoint: Equatable, Sendable {
+        /// Inclusive days represented by this point, absent for blank slots before a longer habit began.
+        public let dates: ClosedRange<GregorianDay>?
+        public let rate: Double?
+    }
     public struct Mover: Equatable, Sendable {
         public let id: UUID
         public let before: Double
@@ -118,18 +123,29 @@ public enum HabitRoomInsights {
     /// The kept share of each of the last `weeks` seven-day windows of the daily habits, oldest first. A window with fewer than
     /// four countable days is nil. The newest window ends the day before `today`, so an unfinished day never drags it down.
     public static func weeklyRates(_ series: [HabitRoomSeries], today: GregorianDay, weeks: Int = 8) -> [Double?] {
+        weeklyTrendPoints(series, today: today, weeks: weeks).map(\.rate)
+    }
+
+    public static func weeklyTrendPoints(_ series: [HabitRoomSeries], today: GregorianDay, weeks: Int = 8) -> [TrendPoint] {
         (0..<weeks).reversed().map { k in
             let end = today.adding(days: -7 * k), start = end.adding(days: -7)
             var met = 0, total = 0
             for s in series where s.isDaily { for p in countedDays(s, from: start, to: end) { total += 1; if p.met { met += 1 } } }
-            return total >= 4 ? Double(met) / Double(total) : nil
+            return .init(dates: start...end.adding(days: -1), rate: total >= 4 ? Double(met) / Double(total) : nil)
         }
     }
     /// A longer habit's own last `count` closed periods, each as the share of its target reached (1 when kept), oldest first.
     public static func periodRates(_ periods: [HabitPeriodResult], today: GregorianDay, count: Int = 8) -> [Double?] {
+        periodTrendPoints(periods, today: today, count: count).map(\.rate)
+    }
+
+    public static func periodTrendPoints(_ periods: [HabitPeriodResult], today: GregorianDay, count: Int = 8) -> [TrendPoint] {
         let closed = periods.filter { $0.target > 0 && $0.outcome != .excluded && $0.end <= today.adding(days: 1) }
-        let last = closed.suffix(count).map { p -> Double? in p.met ? 1 : min(1, Double(p.value) / Double(p.target)) }
-        return Array(repeating: nil, count: count - last.count) + last
+        let last = closed.suffix(count).map { period in
+            TrendPoint(dates: period.start...period.end.adding(days: -1),
+                       rate: period.met ? 1 : min(1, Double(period.value) / Double(period.target)))
+        }
+        return Array(repeating: TrendPoint(dates: nil, rate: nil), count: count - last.count) + last
     }
     /// Rising, falling or steady: the mean of the first third against the last third of the points that exist. Needs five points.
     public static func trend(_ rates: [Double?]) -> Trend? {

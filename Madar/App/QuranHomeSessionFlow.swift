@@ -5,7 +5,8 @@ import MadarCore
 /// The home needs a durable entry/exit flow. V02 owns the detailed coach's canonical visual acceptance.
 struct QuranHomeSessionFlow: View {
     let service: AppQuranService
-    @Binding var state: QuranUISessionState
+    // The presenting cover owns the launch value. The live session stays here so a late save cannot present it again.
+    @State var state: QuranUISessionState
     let close: () -> Void
     @Environment(\.roomTheme) private var theme
     @State private var showExit = false
@@ -17,6 +18,7 @@ struct QuranHomeSessionFlow: View {
     /// closing the sheet and silently doing nothing.
     @State private var queuedFinish: QuranUISessionAction?
     @State private var finishing = false
+    @State private var keepingDraft = false
     @State private var autoAdvance: UUID?
     @State private var error: String?
     @State private var showDayClose = false
@@ -24,13 +26,13 @@ struct QuranHomeSessionFlow: View {
     var body: some View {
         Group {
             if showDayClose {
-                QuranDayCloseView(service: service, close: close)
+                QuranDayCloseView(service: service, close: closeSession)
             } else if let qiyam = state.qiyam {
-                QuranQiyamSessionView(state: state, qiyam: qiyam, busy: busy, action: perform, close: close)
+                QuranQiyamSessionView(state: state, qiyam: qiyam, busy: busy, action: perform, close: keepDraft)
             } else if state.drill != nil {
-                QuranDrillView(service: service, initial: state, close: close)
+                QuranDrillView(service: service, initial: state, close: closeSession)
             } else if let coach = state.coach {
-                QuranHifzCoachView(state: state, coach: coach, busy: busy, action: perform, close: close)
+                QuranHifzCoachView(state: state, coach: coach, busy: busy, action: perform, close: keepDraft)
             } else { legacyBody }
         }
         .alert("لم تكتمل العملية", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("تمّ") { error = nil } } message: { Text(error ?? "") }
@@ -39,6 +41,8 @@ struct QuranHomeSessionFlow: View {
                 .environment(\.roomTheme, theme)
                 .environment(\.layoutDirection, .rightToLeft)
         }
+        .disabled(keepingDraft)
+        .onDisappear { autoAdvance = nil }
         .interactiveDismissDisabled()
     }
     private var legacyBody: some View {
@@ -66,7 +70,7 @@ struct QuranHomeSessionFlow: View {
             Button(state.primaryTitle) { perform(state.primaryAction) }.buttonStyle(MadarPrimaryButton()).accessibilityIdentifier("quran-session-advance")
         }.padding(20).foregroundStyle(theme.ink).background(theme.background.ignoresSafeArea())
         .confirmationDialog("تخرج من الجلسة؟", isPresented: $showExit, titleVisibility: .visible) {
-            Button("احتفظ بها كمسودة") { close() }
+            Button("احتفظ بها كمسودة", action: keepDraft)
                 .accessibilityIdentifier("quran-session-keep")
             Button("سجّل ما أنجزته") { perform(.commitPartial) }
             Button("احذف الجلسة", role: .destructive) { perform(.discard) }
@@ -80,15 +84,28 @@ struct QuranHomeSessionFlow: View {
     /// grading at once (the suggested grade is already chosen), and a grade moves on to the next page after
     /// a short beat; another grade in that beat replaces the pending move. Saving the session stays explicit.
     private func autoStep(after action: QuranUISessionAction, _ next: QuranUISessionState) {
-        guard next.coach?.review == true else { return }
-        let token = UUID(); autoAdvance = token
+        autoAdvance = nil
+        guard !keepingDraft, next.coach?.review == true else { return }
+        var delay: Double
         switch action {
         case .reveal where next.stage != .grading && queuedReveals.isEmpty:
-            if case .advance = next.primaryAction { schedule(token, after: 0.35) }
+            guard case .advance = next.primaryAction else { return }
+            delay = 0.35
         case .grade where next.stage == .grading && next.primaryTitle == "تابع":
-            schedule(token, after: 0.7)
-        default: break
+            delay = 0.7
+        default: return
         }
+#if DEBUG
+        let environment = ProcessInfo.processInfo.environment
+        if environment["MADAR_UI_STORE_ID"].flatMap(UUID.init(uuidString:)) != nil,
+           let raw = environment["MADAR_UI_QURAN_AUTO_ADVANCE_HOLD_MS"],
+           let milliseconds = Int(raw), (1...10000).contains(milliseconds) {
+            delay = max(delay, Double(milliseconds) / 1000)
+        }
+#endif
+        let token = UUID()
+        autoAdvance = token
+        schedule(token, after: delay)
     }
     /// Only ayahs still covered on the page in front of the reader; anything else is stale.
     private func drainReveals() {
@@ -96,8 +113,23 @@ struct QuranHomeSessionFlow: View {
         if let finish = queuedFinish { queuedFinish = nil; queuedReveals = []; perform(finish); return }
         let open = (state.coach?.plannedAyahs ?? []).subtracting(state.coach?.revealedAyahs ?? [])
         queuedReveals.removeAll { !open.contains($0) }
-        guard state.stage != .grading, !queuedReveals.isEmpty else { queuedReveals = []; return }
-        perform(.reveal(ayahID: queuedReveals.removeFirst(), wordIndex: nil))
+        if state.stage != .grading, !queuedReveals.isEmpty {
+            perform(.reveal(ayahID: queuedReveals.removeFirst(), wordIndex: nil))
+        } else {
+            queuedReveals = []
+            if keepingDraft { closeSession() }
+        }
+    }
+    private func keepDraft() {
+        autoAdvance = nil
+        queuedFinish = nil
+        keepingDraft = true
+        if !busy { drainReveals() }
+    }
+    private func closeSession() {
+        autoAdvance = nil
+        keepingDraft = false
+        close()
     }
     private func schedule(_ token: UUID, after seconds: Double) {
         Task { try? await Task.sleep(for: .seconds(seconds)); guard autoAdvance == token else { return }
@@ -128,9 +160,12 @@ struct QuranHomeSessionFlow: View {
             if case .commit = action, state.coach?.pastDay != true {
                 showDayClose = true
                 showKhatmaMoment = reachedKhatm
-            } else { close() }
-        case .discarded: queuedReveals = []; queuedMistakes = []; close()
-        } } catch { self.error = quranUserMessage(error) } }
+            } else { closeSession() }
+        case .discarded: queuedReveals = []; queuedMistakes = []; closeSession()
+        } } catch {
+            keepingDraft = false
+            self.error = quranUserMessage(error)
+        } }
     }
 }
 

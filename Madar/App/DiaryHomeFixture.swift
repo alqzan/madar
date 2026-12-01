@@ -88,14 +88,21 @@ extension AppSession {
         if variant == "photos" {
             // Today with three photos and one the import did not carry, for the photo gallery (owner, 30 Nov 2026).
             let today = GregorianDay.containing(prayerUITestClock(.now), in: .riyadh), base = today.date(in: .riyadh)
-            let row = Entry(); row.dayKey = today.description; row.text = "ثلاث صور من المشي على الكورنيش."; row.eventAt = base.addingTimeInterval(9 * 3600)
-            row.tzID = "Asia/Riyadh"; row.dayPolicy = "midnight@1"; row.source = "native"
-            for n in 1...3 {
-                let media = Media(); media.kind = "photo"; media.contentType = "image/jpeg"; media.data = Self.diaryFixturePhoto(variant: n); media.sizeBytes = media.data?.count ?? 0
+            for (index, caption) in ["بداية المشي على الكورنيش.", "قارب قرب الشاطئ.", "الغروب في نهاية المشي."].enumerated() {
+                let row = Entry(); row.dayKey = today.description; row.text = caption
+                row.eventAt = base.addingTimeInterval(Double(9 + index) * 3600)
+                row.tzID = "Asia/Riyadh"; row.dayPolicy = "midnight@1"; row.source = "native"
+                let n = index + 1
+                let media = Media(); media.kind = "photo"; media.contentType = "image/jpeg"
+                media.data = n == 1 && env["MADAR_UI_DIARY_UNREADABLE_PHOTO"] == "1" ? Data([0, 1, 2]) : Self.diaryFixturePhoto(variant: n)
+                media.sizeBytes = media.data?.count ?? 0
                 context.insert(media); row.attachmentMediaIDs.append(media.id)
+                if index == 0 {
+                    let missing = Media(); missing.kind = "photo"; missing.contentType = "image/jpeg"; missing.state = "missing"
+                    context.insert(missing); row.attachmentMediaIDs.append(missing.id)
+                }
+                context.insert(row)
             }
-            let missing = Media(); missing.kind = "photo"; missing.contentType = "image/jpeg"; missing.state = "missing"; context.insert(missing)
-            row.attachmentMediaIDs.append(missing.id); context.insert(row)
             try context.save(); return
         }
         if variant == "return" {

@@ -81,6 +81,42 @@ import XCTest
         XCTAssertTrue(app.buttons["quran-resume"].waitForExistence(timeout: 20), app.debugDescription)
         app.terminate()
     }
+    func testKeepingReviewDraftCancelsPendingAutomaticAdvance() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light",
+            "MADAR_UI_NOW": "2026-10-16T15:00:00+03:00", "MADAR_UI_QURAN_FIXTURE": "home",
+            "MADAR_UI_QURAN_AUTO_ADVANCE_HOLD_MS": "8000"
+        ]
+        app.launch()
+        let begin = app.buttons["quran-begin"]
+        XCTAssertTrue(begin.waitForExistence(timeout: 20), app.debugDescription)
+        begin.tap()
+        let advance = app.buttons["quran-session-advance"]
+        XCTAssertTrue(advance.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertEqual(advance.label, "سمّعته كاملًا")
+        advance.tap()
+        let grade = app.buttons["quran-coach-grade-needs"]
+        XCTAssertTrue(grade.waitForExistence(timeout: 10), app.debugDescription)
+        grade.tap()
+        let selected = NSPredicate(format: "selected == true AND enabled == true")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: selected, object: grade)], timeout: 5), .completed)
+        XCTAssertEqual(advance.label, "تابع", app.debugDescription)
+        app.buttons["quran-session-close"].tap()
+        let keep = app.buttons["quran-session-keep"]
+        XCTAssertTrue(keep.waitForExistence(timeout: 5), app.debugDescription)
+        keep.tap()
+        XCTAssertTrue(advance.waitForNonExistence(timeout: 5), app.debugDescription)
+        let resume = app.buttons["quran-resume"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 5), app.debugDescription)
+        let reopened = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true"), object: advance)
+        reopened.isInverted = true
+        XCTAssertEqual(XCTWaiter.wait(for: [reopened], timeout: 8), .completed, app.debugDescription)
+        resume.tap()
+        XCTAssertTrue(grade.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(grade.isSelected, "The saved grade remains on the same page.")
+    }
     private func attach(_ app: XCUIApplication, _ name: String) {
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = name; shot.lifetime = .keepAlways; add(shot)
     }
