@@ -24,7 +24,7 @@ import MadarCommands
         let known = hashes
         let loaded: [Loaded] = await Task.detached(priority: .utility) {
             let context = ModelContext(container)
-            guard let rows = try? context.fetch(FetchDescriptor<Media>(predicate: #Predicate { $0.kind == "photo" && $0.deletedAt == nil && $0.mergedInto == nil })) else { return [] }
+            guard let rows = try? context.fetch(FetchDescriptor<Media>(predicate: #Predicate { $0.kind == "photo" && $0.sourceID?.starts(with: "book-cover:") == true && $0.deletedAt == nil && $0.mergedInto == nil })) else { return [] }
             var result: [Loaded] = []
             for row in rows {
                 guard let key = row.sourceID, key.hasPrefix("book-cover:"), let id = UUID(uuidString: String(key.dropFirst(11))) else { continue }

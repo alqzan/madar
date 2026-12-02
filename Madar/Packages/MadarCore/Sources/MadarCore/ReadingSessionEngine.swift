@@ -103,11 +103,49 @@ public struct ActiveReadingClock: Equatable, Sendable {
         lastTick = isForeground ? now : nil
     }
 
+    /// Starts counting again at the same reading position after a cover or scene pause.
+    public mutating func resume(at now: Date) {
+        setForeground(true, at: now)
+        interaction(at: now)
+    }
+
     /// Starts a new stored segment without granting a new idle allowance.
     public mutating func startSegment(at now: Date) {
         advance(to: now)
         activeSeconds = 0
         fractionalSeconds = 0
+    }
+}
+
+/// Admits the whole visit after one minute of active reading. Day and place transitions
+/// still end stored segments, whose payloads remain pending until the visit qualifies.
+public struct ReadingVisit: Sendable {
+    private var earlierSeconds = 0
+    private var pending: [(id: UUID, payload: [String: JSONValue])] = []
+
+    public init() {}
+
+    public func hasQualified(activeSeconds: Int) -> Bool { earlierSeconds + activeSeconds >= 60 }
+
+    public mutating func checkpoint(sessionID: UUID, activeSeconds: Int, payload: [String: JSONValue],
+                                    endsSegment: Bool) -> [(id: UUID, payload: [String: JSONValue])] {
+        guard activeSeconds > 0 else { return [] }
+        let visitSeconds = min(86_400, earlierSeconds + activeSeconds)
+        if endsSegment { earlierSeconds = visitSeconds }
+        if visitSeconds < 60 {
+            if endsSegment { pending.append((sessionID, payload)) }
+            return []
+        }
+        pending.append((sessionID, payload))
+        let accepted = pending.map { segment in
+            var payload = segment.payload
+            if case .number(let seconds) = payload["activeSeconds"], seconds < 60 {
+                payload["visitActiveSeconds"] = .number(Double(visitSeconds))
+            }
+            return (id: segment.id, payload: payload)
+        }
+        pending.removeAll()
+        return accepted
     }
 }
 

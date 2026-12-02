@@ -11,14 +11,31 @@ extension RoomReminders {
     public static let learnedTimeSample = 14
     private static let togetherMarker = ".together."
 
-    /// Median minute of the day (0..<1440, in `timeZone`) of the newest `learnedTimeSample` logged times; the mean of the
-    /// two middle values (rounded down) for an even count. Nil below `learnedTimeMinimumEvents`.
+    /// Median local minute of the newest logged times. Cut the clock at the largest gap so logs
+    /// around midnight stay together, then average the middle pair for an even sample.
     public static func learnedHabitMinute(eventTimes: [Date], timeZone: TimeZone) -> Int? {
         var calendar = Calendar(identifier: .gregorian); calendar.timeZone = timeZone
         let minutes = eventTimes.sorted(by: >).prefix(learnedTimeSample).map { calendar.component(.hour, from: $0) * 60 + calendar.component(.minute, from: $0) }.sorted()
         guard minutes.count >= learnedTimeMinimumEvents else { return nil }
+        let minutesPerDay = 24 * 60
+        var start = 0
+        var largestGap = minutes[0] + minutesPerDay - minutes[minutes.count - 1]
+        for i in 1..<minutes.count {
+            let gap = minutes[i] - minutes[i - 1]
+            if gap > largestGap {
+                largestGap = gap
+                start = i
+            }
+        }
+        func unwrappedMinute(at index: Int) -> Int {
+            let position = start + index
+            return minutes[position % minutes.count] + (position >= minutes.count ? minutesPerDay : 0)
+        }
         let middle = minutes.count / 2
-        return minutes.count % 2 == 1 ? minutes[middle] : (minutes[middle - 1] + minutes[middle]) / 2
+        let median = minutes.count % 2 == 1
+            ? unwrappedMinute(at: middle)
+            : (unwrappedMinute(at: middle - 1) + unwrappedMinute(at: middle)) / 2
+        return median % minutesPerDay
     }
 
     /// The instant of `minute` on the civil `day` in `timeZone`.

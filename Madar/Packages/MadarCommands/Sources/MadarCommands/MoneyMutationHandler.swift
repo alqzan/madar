@@ -25,6 +25,7 @@ public struct MoneyParsedFields: Codable, Sendable, Equatable {
     public var minimumDueMinor: Int?
     public var dueDate: Date?
     public var balanceMinor: Int?
+    public var balanceCurrency: String?
     public var statedHomeMinor: Int?
     // Owner, 11 Nov 2026: what the bank also printed. All optional, so rows stored before still decode.
     public var accountLast4: String?
@@ -46,7 +47,7 @@ public struct MoneyParsedFields: Codable, Sendable, Equatable {
         kind = p.kind.rawValue; amountMinor = p.amountMinor; currency = p.currency; last4 = p.last4
         cardKind = p.cardKind?.rawValue; merchant = p.merchant; biller = p.biller; provider = p.provider
         eventAt = p.eventAt; statedHomeMinor = p.statedHomeMinor; statementDueMinor = p.statementDueMinor; minimumDueMinor = p.minimumDueMinor
-        dueDate = p.dueDate; balanceMinor = p.balanceMinor
+        dueDate = p.dueDate; balanceMinor = p.balanceMinor; balanceCurrency = p.balanceCurrency
         accountLast4 = p.accountLast4; counterparty = p.counterparty; counterpartyAccountLast4 = p.counterpartyAccountLast4
         declineReason = p.declineReason?.rawValue; feeMinor = p.feeMinor; vatMinor = p.vatMinor; foreignFeeMinor = p.foreignFeeMinor
         exchangeRate = p.exchangeRate; remainingLimitMinor = p.remainingLimitMinor; availableLimitMinor = p.availableLimitMinor
@@ -56,11 +57,13 @@ public struct MoneyParsedFields: Codable, Sendable, Equatable {
     var messageKind: BankMessageKind { BankMessageKind(rawValue: kind) ?? .unknown }
     /// D8 re-read: fills only the printed extras the stored reading lacks, and only when both readings agree on the kind,
     /// the amount and the currency. Every field that made a transaction or a due (kind, amount, currency, card, merchant,
-    /// dates, statement amounts, balance) is never changed.
+    /// dates, statement amounts) and existing readings are preserved.
     func fillingPrintedExtras(from fresh: MoneyParsedFields) -> MoneyParsedFields {
         guard fresh.kind == kind, fresh.amountMinor == amountMinor, fresh.currency == currency else { return self }
         var out = self
         func fill<T>(_ key: WritableKeyPath<MoneyParsedFields, T?>) { if out[keyPath: key] == nil { out[keyPath: key] = fresh[keyPath: key] } }
+        fill(\.balanceMinor)
+        if out.balanceMinor == fresh.balanceMinor { fill(\.balanceCurrency) }
         fill(\.accountLast4); fill(\.counterparty); fill(\.counterpartyAccountLast4); fill(\.declineReason)
         fill(\.feeMinor); fill(\.vatMinor); fill(\.foreignFeeMinor); fill(\.exchangeRate)
         fill(\.remainingLimitMinor); fill(\.availableLimitMinor)
@@ -82,6 +85,12 @@ public enum MoneyDefaultCategories {
 /// later messages of the same command see them.
 @MainActor final class BankLookups {
     var accounts: [Account], cards: [Card], extra: [AccountTail], readings: [UUID: BankReading], dueIDs: Set<UUID>
+    func balanceAccount(_ fields: MoneyParsedFields, sender: String) -> Account? {
+        let subject = MoneyMutationHandler.resolve(parsed: fields, sender: sender, accounts: accounts, cards: cards, extra: extra)
+        if let card = subject.card, card.kind != "credit" { return accounts.first { $0.id == card.accountID } }
+        return subject.account
+    }
+
     init(_ context: ModelContext) throws {
         accounts = try context.fetch(FetchDescriptor<Account>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil }))
         cards = try context.fetch(FetchDescriptor<Card>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil }))
@@ -129,10 +138,12 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
             guard !stale.isEmpty else { return .init(inverse: nil, duplicate: true) }
             let prayer = try PrayerRepository(context: context)
             let homeCurrency = try SettingsStore(context: context).value(for: "core.currency").string ?? "SAR"
+            let lookups = try BankLookups(context)
             for message in stale {
                 if let bytes = message.parsedJSON, let stored = try? JSONDecoder().decode(MoneyParsedFields.self, from: bytes) {
                     let fresh = MoneyParsedFields(BankMessageParser.parse(message.text, timeZone: prayer.place(at: message.receivedAt).timeZone,
-                        homeCurrency: homeCurrency, receivedAt: message.receivedAt, sender: message.sender, arrivalKnown: false))
+                        homeCurrency: homeCurrency, receivedAt: message.receivedAt, sender: message.sender, arrivalKnown: false,
+                        accountCurrency: { lookups.balanceAccount(MoneyParsedFields($0), sender: message.sender)?.currency }))
                     let merged = stored.fillingPrintedExtras(from: fresh)
                     if merged != stored { message.parsedJSON = try JSONEncoder().encode(merged) }
                 }
@@ -637,7 +648,6 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
         let home = try SettingsStore(context: context).value(for: "core.currency").string ?? "SAR"
         let basis = try repo.basis(at: now), available = try repo.cycle(at: now)?.headline.availableNowMinor
         let other = try context.fetch(FetchDescriptor<MadarData.Category>()).first { live($0) && $0.name == "أخرى" }
-        let cycleID = try context.fetch(FetchDescriptor<Cycle>()).filter { live($0) && $0.start <= now && ($0.end == nil || now < $0.end!) }.max { $0.start < $1.start }?.id
         for (index, value) in rows.enumerated() {
             guard case .object(let r) = value, let observed = MoneyCommandPayload.integer(r["observedMinor"]), observed >= 0,
                   let shown = MoneyCommandPayload.integer(r["expectedMinor"]) else { throw MoneyCommandError.invalidAmount }
@@ -684,6 +694,7 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
                 row.merchant = name == .missedSpend ? "مصاريف فاتتني" : name == .bankFee ? "رسوم بنكية" : "تسوية مطابقة"
                 row.categoryID = resolution == "unrecordedSpend" ? other?.id : nil
                 try stampDay(row, at: now, context: context, now: now)
+                let cycleID = try MoneyCycleMembership(context: context).cycleID(for: row.dayKey)
                 row.cycleID = cycleID; row.reviewState = "ok"; row.showInDiary = false; row.createdAt = now
                 context.insert(row); try touch(row, now, writer)
                 record.adjustmentTransactionID = row.id
@@ -704,12 +715,14 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
         let trackedWallets = try context.fetch(FetchDescriptor<Account>()).filter {
             live($0) && $0.ownership == "mine" && $0.tracked && ["wallet", "savings"].contains($0.kind)
         }.flatMap { [$0.name, $0.bank] }
+        let lookups = try BankLookups(context)
         let items = raw.filter { !BankIntake.shouldDiscard(text($0, "text")) }.map { p in
             let stated = MoneyCommandPayload.date(p["receivedAt"]), at = stated ?? issuedAt
             // D5: the arrival time is known when the producer stated it, or for a single live intake (the shortcut runs on arrival).
             // A pasted batch without a stated time knows only when it was pasted.
             let parsed = BankMessageParser.parse(text(p, "text"), timeZone: prayer.place(at: at).timeZone, homeCurrency: homeCurrency,
-                receivedAt: at, sender: text(p, "sender"), trackedWallets: trackedWallets, arrivalKnown: stated != nil || batch == nil)
+                receivedAt: at, sender: text(p, "sender"), trackedWallets: trackedWallets, arrivalKnown: stated != nil || batch == nil,
+                accountCurrency: { lookups.balanceAccount(MoneyParsedFields($0), sender: text(p, "sender"))?.currency })
             return (p, at, parsed, BankDedupe.fingerprint(sender: text(p, "sender"), text: text(p, "text")))
         }
         let existing = all.map { message -> BankDedupe.Stored in
@@ -726,7 +739,6 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
         }
         let liveCategoryIDs = Set(try context.fetch(FetchDescriptor<MadarData.Category>()).filter { live($0) }.map(\.id))
         let learningIndex = MerchantCategoryLearning.makeIndex(samples: learningSamples, liveCategoryIDs: liveCategoryIDs)
-        let lookups = try BankLookups(context)
         let ruleIndex = MerchantRuleIndex(rules: try context.fetch(FetchDescriptor<MerchantRule>()).filter { live($0) })
         for (index, pair) in zip(items, placements).enumerated() {
             let (input, placement) = pair, (p, received, parsed, fingerprint) = input
@@ -808,8 +820,8 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
             lookups.readings[id] = new; return new
         }
         if let balance = fields.balanceMinor {
-            let account: Account? = subject.card.flatMap { $0.kind == "credit" ? nil : $0.accountID }.flatMap { id in lookups.accounts.first { $0.id == id } } ?? subject.account
-            if let account, account.ownership == "mine", account.tracked {
+            if let account = lookups.balanceAccount(fields, sender: sender), account.ownership == "mine", account.tracked,
+               fields.balanceCurrency == nil || fields.balanceCurrency == account.currency {
                 let reading = row(account: account.id, card: nil)
                 if BalanceMatching.replaces(storedAt: reading.balanceAt, with: at) {
                     reading.balanceMinor = balance; reading.balanceAt = at; reading.balanceMessageID = messageID; try touch(reading, now, writer)
@@ -1157,14 +1169,6 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
             old.closedReportJSON = try JSONEncoder().encode(SalaryCloseReport(start: old.start, end: salary.eventAt, carriedMinor: reading.input.closing?.availableNowMinor ?? 0,
                 offsetMinor: close.offsetMinor, carryMinor: close.carryMinor, toSurplusMinor: close.toSurplusMinor, toReserveMinor: close.toReserveMinor, nextIncomeMinor: reading.salaryMinor))
             try touch(old, now, writer)
-            // Cycle membership uses the salary day: movements already filed from that day on belong to the new cycle.
-            let first = reading.startDay.description
-            for row in try transactions(context) where row.cycleID == oldID && row.id != salaryID && row.dayKey >= first {
-                row.cycleID = command; try touch(row, now, writer)
-                for allocation in try context.fetch(FetchDescriptor<Allocation>()) where allocation.transactionID == row.id && allocation.cycleID == oldID && live(allocation) {
-                    allocation.cycleID = command; try touch(allocation, now, writer)
-                }
-            }
         }
         let zone = try PrayerRepository(context: context).place(at: salary.eventAt).timeZone
         let cycle = Cycle(); cycle.id = command; cycle.start = salary.eventAt; cycle.expectedEnd = reading.endDay.date(in: zone)
@@ -1178,6 +1182,21 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
         }
         cycle.createdAt = now; policy.createdAt = now
         context.insert(cycle); context.insert(policy); try touch(cycle, now, writer); try touch(policy, now, writer)
+        let membership = try MoneyCycleMembership(context: context)
+        let movements = try transactions(context).filter { $0.reviewState == "ok" }
+        let movedIDs = Set(movements.filter { $0.kind != "refund" && $0.cycleID != command && $0.dayKey >= policy.effectiveFromDayKey
+            && membership.cycleID(for: $0.dayKey) == command }.map(\.id))
+        let moved = movements.filter { movedIDs.contains($0.id) || ($0.kind == "refund" && $0.relatedTransactionID.map(movedIDs.contains) == true) }
+        if !moved.isEmpty {
+            let allocations = try context.fetch(FetchDescriptor<Allocation>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil }))
+            let byMovement = Dictionary(grouping: allocations, by: \.transactionID)
+            for row in moved {
+                row.cycleID = command; try touch(row, now, writer)
+                for allocation in byMovement[row.id] ?? [] {
+                    allocation.cycleID = command; try touch(allocation, now, writer)
+                }
+            }
+        }
         try writeAllocations(plan.rows, context: context, now: now, writer: writer)
         salary.kind = "salary"; salary.homeAmountMinor = reading.salaryMinor; salary.cycleID = command; salary.reviewState = "ok"; try touch(salary, now, writer)
         for message in try messages(for: salary, context) { message.status = "ok"; try touch(message, now, writer) }
@@ -1230,7 +1249,7 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
                 } else { throw MoneyCommandError.missingRate }
             }
             if row.rateSource != "message" { row.homeAmountMinor = try FX.homeAmount(amountMinor: row.amountMinor, currency: row.currency, rate: row.rateAtTime ?? "1", home: row.homeCurrency) }
-            row.cycleID = try context.fetch(FetchDescriptor<Cycle>()).filter { live($0) && $0.start <= row.eventAt && ($0.end == nil || row.eventAt < $0.end!) }.max { $0.start < $1.start }?.id
+            row.cycleID = try MoneyCycleMembership(context: context).cycleID(for: row.dayKey)
         }
         guard row.homeAmountMinor > 0 && row.homeAmountMinor <= 9_007_199_254_740_991 else { throw MoneyCommandError.invalidAmount }
         let effect = try MoneyRepository(context: context).effect(of: row)
@@ -1342,10 +1361,10 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
                 guard newTime <= now, try MoneyRepository(context: context).trip(at: newTime)?.id == row.tripID else {
                     throw MoneyCommandError.invalidReference
                 }
-                func cycle(at instant: Date) -> UUID? {
-                    cycles.filter { $0.start <= instant && ($0.end.map { instant < $0 } ?? true) }.max { $0.start < $1.start }?.id
+                // The stored day is validated below. A refund's cycle follows its original purchase.
+                if row.kind != "refund", let assigned = row.cycleID {
+                    guard try MoneyCycleMembership(context: context).cycleID(for: row.dayKey) == assigned else { throw MoneyCommandError.invalidReference }
                 }
-                guard cycle(at: newTime) == (row.cycleID ?? cycle(at: row.eventAt)) else { throw MoneyCommandError.invalidReference }
                 // A clock correction uses the movement's stored day policy and never rewrites its key or provenance.
                 let prayer = try PrayerRepository(context: context), place = prayer.place(at: row.eventAt)
                 let boundary = DayBoundary(rawValue: row.dayPolicy.components(separatedBy: "@").first ?? "") ?? .midnight

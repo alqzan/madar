@@ -25,7 +25,7 @@ private struct UnprovisionedAccountProvider: CloudAccountProviding {
         let adapter = ManagedSyncAdapter(manager: store,
             checkpointAndSuspend: { _ in
                 guard try backup.coordinator.hasConfiguredKey() else { throw SyncFailure.backupRequired }
-                let receipt = try await backup.coordinator.export(kind: .automatic)
+                let receipt = try await backup.coordinator.export(kind: .safety)
                 return VerifiedSyncCheckpoint(file: receipt.fileURL, sha256: receipt.sha256, counts: receipt.counts, generationID: receipt.generationID)
             },
             activate: { [weak session] request in
@@ -45,7 +45,7 @@ private struct UnprovisionedAccountProvider: CloudAccountProviding {
                     // already mirroring re-attaches after launch without a new backup.
                     if mirror && !store.binding.cloudEnabled && !store.mirrorBound {
                         guard try backup.coordinator.hasConfiguredKey() else { throw SyncFailure.backupRequired }
-                        _ = try await backup.coordinator.export(kind: .automatic)
+                        _ = try await backup.coordinator.export(kind: .safety)
                     }
                     try await session.quiesceWriters()
                     do {

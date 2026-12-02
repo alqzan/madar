@@ -83,6 +83,11 @@ public final class PrayerRepository {
         timesMemo[key] = .some(value)
         return value
     }
+    /// The current place and calculation options can only change at a trip start or end.
+    public func locationValidity(at date: Date) -> Range<Date> {
+        let edges = trips.flatMap { [$0.start, $0.end].compactMap { $0 } }
+        return (edges.filter { $0 <= date }.max() ?? .distantPast)..<(edges.filter { $0 > date }.min() ?? .distantFuture)
+    }
     public func place(at date: Date) -> ActivePlace { activeTrip(at: date)?.place ?? home }
     public func calculationOptions(at date: Date) -> PrayerCalculationOptions {
         activeTrip(at: date) == nil ? options : tripOptions

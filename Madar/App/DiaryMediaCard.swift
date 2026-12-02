@@ -279,21 +279,41 @@ private struct DiaryTranscriptEditor: View {
     private var ticker: Task<Void, Never>?
     func toggle(id: UUID, data: Data) throws {
         if activeID != id { stop(); player = try AVAudioPlayer(data: data); activeID = id }
-        if playing { player?.pause(); playing = false; ticker?.cancel(); return }
+        if playing {
+            player?.pause()
+            endPlayback()
+            return
+        }
         #if os(iOS)
         try AVAudioSession.sharedInstance().setCategory(.playback)
+        try AVAudioSession.sharedInstance().setActive(true)
         #endif
         playing = player?.play() == true
+        guard playing else { endPlayback(); return }
         ticker = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self, let player = self.player else { break }
                 self.position = player.duration > 0 ? player.currentTime / player.duration : 0
-                if !player.isPlaying { self.playing = false; break }
+                if !player.isPlaying { self.endPlayback(); break }
                 do { try await Task.sleep(for: .milliseconds(200)) } catch { break }
             }
         }
     }
-    func stop() { ticker?.cancel(); ticker = nil; player?.stop(); player = nil; playing = false; activeID = nil; position = 0 }
+    func stop() {
+        player?.stop()
+        if playing { endPlayback() }
+        player = nil
+        activeID = nil
+        position = 0
+    }
+    private func endPlayback() {
+        ticker?.cancel()
+        ticker = nil
+        playing = false
+        #if os(iOS)
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        #endif
+    }
 }
 
 /// A small picture of stored photo data: shrunk off the main thread when the row appears, so a list never decodes a full-size photo in `body`.

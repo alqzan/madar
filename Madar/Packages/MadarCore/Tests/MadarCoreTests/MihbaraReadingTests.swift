@@ -40,6 +40,33 @@ import Testing
         clock.advance(to: start.addingTimeInterval(60 * 60 + 35))
         #expect(clock.activeSeconds == 317)
     }
+    @Test func shortReadingIntervalsAccumulateThroughCovers() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        var clock = ActiveReadingClock(startedAt: start)
+        var visit = ReadingVisit()
+        let segment = UUID()
+        for (from, to) in [(0, 24), (120, 142), (240, 257)] {
+            clock.resume(at: start.addingTimeInterval(Double(from)))
+            clock.setForeground(false, at: start.addingTimeInterval(Double(to)))
+        }
+        #expect(clock.activeSeconds == 63)
+        let payload: [String: JSONValue] = ["activeSeconds": .number(63)]
+        let accepted = visit.checkpoint(sessionID: segment, activeSeconds: 63, payload: payload, endsSegment: false)
+        #expect(accepted.first?.id == segment)
+        #expect(accepted.first?.payload == payload)
+    }
+
+    @Test func qualifyingVisitPublishesShortSegmentsOnTheirOwnDays() {
+        var visit = ReadingVisit()
+        let earlier = UUID(), current = UUID()
+        #expect(visit.checkpoint(sessionID: earlier, activeSeconds: 32, payload: ["activeSeconds": .number(32)], endsSegment: true).isEmpty)
+        #expect(visit.checkpoint(sessionID: current, activeSeconds: 20, payload: ["activeSeconds": .number(20)], endsSegment: false).isEmpty)
+        let accepted = visit.checkpoint(sessionID: current, activeSeconds: 29, payload: ["activeSeconds": .number(29)], endsSegment: false)
+        #expect(accepted.map(\.id) == [earlier, current])
+        #expect(accepted.map { $0.payload["visitActiveSeconds"] } == [.number(61), .number(61)])
+        #expect(accepted.map { $0.payload["activeSeconds"] } == [.number(32), .number(29)])
+    }
+
     @Test func pageProgressCountsForwardOnceAndSkipsFastJumps() {
         let start = Date(timeIntervalSince1970: 0)
         var progress = ReadingPositionProgress(startingAt: 10, at: start)

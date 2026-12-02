@@ -41,14 +41,14 @@ import MadarCore
         XCTAssertEqual(app.selectedTab, "money"); XCTAssertFalse(app.moneyOpen)
         XCTAssertEqual(app.moneyRoute?.path, ["card", card.id.uuidString])
         XCTAssertEqual(app.moneyRoute?.parameters["tab"], "calendar")
-        statement.dueDate = day.day.date(in: day.place.timeZone); statement.updatedAt = .now; try c.save() // real writes stamp updatedAt
+        statement.dueDate = day.day.date(in: day.place.timeZone); statement.updatedAt = .now; try c.save(); try app.reload(domains: .money) // a real write reports its room, which moves the money revision
         let cash = try XCTUnwrap(RoomNotificationContent.cardCandidates(session: app, prayerDays: [day], now: now).first)
         XCTAssertTrue(cash.id.hasPrefix("mal.cardCash."))
         XCTAssertTrue(try RoomNotificationContent.stillRelevant(cash.id, session: app, now: now))
         RoomNotificationContent.open(cash.id, userInfo: ["dayKey": cash.dayKey], session: app)
         XCTAssertEqual(app.moneyRoute?.path, ["card", card.id.uuidString])
         XCTAssertEqual(app.moneyRoute?.parameters["tab"], "cash")
-        let payment = MoneyTransaction(); payment.kind = "cardPayment"; payment.cardID = card.id; payment.fromAccountID = account.id; payment.eventAt = now; payment.dayKey = day.day.description; payment.amountMinor = 50_000; payment.homeAmountMinor = 50_000; c.insert(payment); try c.save()
+        let payment = MoneyTransaction(); payment.kind = "cardPayment"; payment.cardID = card.id; payment.fromAccountID = account.id; payment.eventAt = now; payment.dayKey = day.day.description; payment.amountMinor = 50_000; payment.homeAmountMinor = 50_000; c.insert(payment); try c.save(); try app.reload(domains: .money)
         XCTAssertFalse(try RoomNotificationContent.stillRelevant(cash.id, session: app, now: now))
         XCTAssertTrue(RoomNotificationContent.cardCandidates(session: app, prayerDays: [day], now: now).isEmpty)
         _ = try SettingsStore(context: c).stage(["mal.cardDue": .string("off")]); try c.save(); try app.reload()
@@ -425,6 +425,18 @@ import MadarCore
         XCTAssertFalse(mine.contains { $0.dayKey == "2026-10-15" }, "a window that has passed is never asked again for today")
     }
 
+    func testCompletedHabitKeepsTomorrowsReminder() async throws {
+        let (app, _, now, prayerDay) = try fixture(["core.dayStart": .string("midnight")])
+        let context = ModelContext(app.container)
+        let habit = addPushHabit(context, name: "مشي", clockStart: 8 * 60)
+        addEvent(context, habit, day: prayerDay.day.description, at: now)
+        try context.save()
+        let days = (0...2).compactMap { PrayerTimesEngine.calculate(day: prayerDay.day.adding(days: $0), place: prayerDay.place) }
+        let candidates = try await RoomNotificationContent.candidates(session: app, prayerDays: days, now: now)
+        XCTAssertEqual(candidates.filter { $0.id.hasSuffix(habit.id.uuidString) }.map(\.id),
+                       ["habits.2026-10-16.\(habit.id.uuidString)"])
+    }
+
     func testPreFajrHabitReminderUsesTheMadarDayOfItsWindowStart() async throws {
         let (app, _, now, prayerDay) = try fixture(["core.dayStart": .string("fajr")])
         let context = ModelContext(app.container)
@@ -601,7 +613,7 @@ import MadarCore
             let context = ModelContext(app.container), secret = "زعفرانيّة"
             let entry = Entry(); entry.dayKey = "2025-10-15"; entry.text = "كتبت " + secret; entry.eventAt = now.addingTimeInterval(-365 * 86400); context.insert(entry)
             let letter = Letter(); letter.text = secret; letter.triggerKind = "date"; letter.triggerValue = "2026-10-15"; context.insert(letter)
-            try context.save(); try app.reload()
+            try context.save(); try app.reload(); app.authorizeProtectedData() // the app opens the store before any read
             let candidates = try await RoomNotificationContent.candidates(session: app, prayerDays: [day], now: now).filter { $0.id.hasPrefix("notes.") }
             XCTAssertEqual(Set(candidates.map(\.id)), ["notes.2026-10-15.niyya", "notes.2026-10-15.letter", "notes.2026-10-15.onThisDay", "notes.2026-10-15.line"])
             XCTAssertEqual(candidates.first { $0.id.hasSuffix(".niyya") }?.dueAt, day.fajr.addingTimeInterval(1800 + 180))

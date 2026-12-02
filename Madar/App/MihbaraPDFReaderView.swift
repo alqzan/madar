@@ -25,6 +25,8 @@ struct MihbaraPDFReaderView: View {
     @State private var pageIndex = 0
     @State private var error: String?
     @State private var readingClock: ActiveReadingClock?
+    @State private var readerIsRunning = false
+    @State private var readingVisit = ReadingVisit()
     @State private var sessionStart: Date?
     @State private var sessionStartIndex = 0
     @State private var sessionID = UUID()
@@ -103,7 +105,7 @@ struct MihbaraPDFReaderView: View {
             .background(paper.ignoresSafeArea())
             .environment(\.layoutDirection, .rightToLeft)
             .onChange(of: tick.date) { _, now in
-                guard scenePhase == .active, canRead else { return }
+                guard readerIsRunning else { return }
                 advanceClock(to: now)
             }
         }
@@ -122,7 +124,7 @@ struct MihbaraPDFReaderView: View {
             else if !authorized { searching = false; flowing = false; pause(at: Date()) }
         }
         .onChange(of: readerCovered) { _, covered in
-            if covered { pause(at: Date()) }
+            if covered { pause(at: Date(), checkpoint: false) }
             else { resume(at: Date()) }
         }
         .sheet(isPresented: $searching) {
@@ -295,8 +297,10 @@ struct MihbaraPDFReaderView: View {
     @MainActor private func pageChanged(_ index: Int, _ explicitJump: Bool) {
         guard (0..<pageCount).contains(index), index != pageIndex else { return }
         let now = Date()
-        advanceClock(to: now)
-        readingClock?.interaction(at: now)
+        if readerIsRunning {
+            advanceClock(to: now)
+            readingClock?.interaction(at: now)
+        }
         positionProgress.observe(position: index + 1, at: now, explicitJump: explicitJump)
         pageIndex = index
         saveLocator(index)
@@ -322,9 +326,15 @@ struct MihbaraPDFReaderView: View {
     }
 
     @MainActor private func resume(at now: Date) {
-        guard document != nil, canRead, scenePhase == .active, !readerCovered, !closing, readingClock == nil else { return }
-        beginSegment(at: now)
-        readingClock = ActiveReadingClock(startedAt: now)
+        guard document != nil, canRead, scenePhase == .active, !readerCovered, !closing, !readerIsRunning else { return }
+        if readingClock == nil {
+            beginSegment(at: now)
+            readingClock = ActiveReadingClock(startedAt: now)
+        } else {
+            advanceClock(to: now)
+            readingClock?.resume(at: now)
+        }
+        readerIsRunning = true
     }
 
     @MainActor private func dayStamp(at date: Date) -> String? {
@@ -357,7 +367,7 @@ struct MihbaraPDFReaderView: View {
            ) {
             clock.advance(to: boundary.endsPreviousAt)
             readingClock = clock
-            queueSessionSave(at: boundary.endsPreviousAt)
+            queueSessionSave(at: boundary.endsPreviousAt, endsSegment: true)
             clock.startSegment(at: boundary.startsNextAt)
             readingClock = clock
             beginSegment(at: boundary.startsNextAt)
@@ -371,14 +381,14 @@ struct MihbaraPDFReaderView: View {
         }
     }
 
-    @MainActor private func queueSessionSave(at date: Date) {
-        guard let clock = readingClock, clock.activeSeconds >= 60, let start = sessionStart else { return }
+    @MainActor private func queueSessionSave(at date: Date, endsSegment: Bool = false) {
+        guard let clock = readingClock, clock.activeSeconds > 0, let start = sessionStart else { return }
         let first = locator(sessionStartIndex), last = locator(pageIndex)
         let firstProgress = pageCount > 1 ? Double(sessionStartIndex) / Double(pageCount - 1) : 1.0
         let lastProgress = pageCount > 1 ? Double(pageIndex) / Double(pageCount - 1) : 1.0
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        saveCoordinator.enqueue(sessionID: sessionID, payload: [
+        let payload: [String: MadarCore.JSONValue] = [
             "id": .string(sessionID.uuidString), "bookID": .string(book.id.uuidString),
             "start": .string(formatter.string(from: start)), "end": .string(formatter.string(from: date)),
             "activeSeconds": .number(Double(min(86_400, clock.activeSeconds))),
@@ -386,18 +396,21 @@ struct MihbaraPDFReaderView: View {
             "startLocator": .string(first), "endLocator": .string(last),
             "startProgression": .number(firstProgress), "endProgression": .number(lastProgress),
             "pagesCounted": .number(Double(positionProgress.pagesCounted))
-        ])
+        ]
+        let segments = readingVisit.checkpoint(sessionID: sessionID, activeSeconds: clock.activeSeconds,
+                                              payload: payload, endsSegment: endsSegment)
+        for segment in segments { saveCoordinator.enqueue(sessionID: segment.id, payload: segment.payload) }
     }
 
-    @MainActor private func pause(at now: Date) {
-        advanceClock(to: now)
-        guard var clock = readingClock else { return }
-        clock.setForeground(false, at: now)
-        readingClock = nil
+    @MainActor private func pause(at now: Date, checkpoint: Bool = true) {
+        if readerIsRunning {
+            advanceClock(to: now)
+            readingClock?.setForeground(false, at: now)
+            readerIsRunning = false
+        }
+        guard checkpoint, readingClock != nil else { return }
         saveLocator(pageIndex)
-        readingClock = clock
-        queueSessionSave(at: now)
-        readingClock = nil
+        queueSessionSave(at: lastClockSample ?? now)
     }
 
     #if os(iOS) || os(macOS)

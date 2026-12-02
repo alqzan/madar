@@ -60,7 +60,7 @@ struct MadarHealthView: View {
                         if let lastBackup = report.backup?.lastSuccess { MadarDateLabel(session.dateLabels(GregorianDay.containing(lastBackup, in: session.activePlace.timeZone))) }
                     }
                     Divider().overlay(theme.line)
-                    row("arrow.triangle.2.circlepath", "طلبات الودجة والاختصارات",
+                    row("arrow.triangle.2.circlepath", "الطلبات الواردة",
                         report.actions.map { actionsLine(pending: $0.pending, rejected: $0.rejected) } ?? "تعذّرت قراءة حالة الطلبات",
                         attention: report.actions.map { $0.rejected > 0 } ?? true, id: "health-actions")
                     if report.notifications != .unavailable {
@@ -78,7 +78,7 @@ struct MadarHealthView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: "\(scenePhase)-\(attempt)-\(ObjectIdentifier(session.container))-\(session.bool("notif.thisDeviceReminders"))") {
+        .task(id: "\(scenePhase)-\(attempt)-\(ObjectIdentifier(session.container))-\(session.inboxReviewRevision)-\(session.bool("notif.thisDeviceReminders"))") {
             if scenePhase == .active { await load() }
         }
         .accessibilityIdentifier("health-page")
@@ -121,7 +121,7 @@ struct MadarHealthView: View {
     }
     private func actionsLine(pending: Int, rejected: Int) -> String {
         if rejected > 0 { return "\(digits.string(rejected)) لم تُطبَّق؛ راجعها من الصفحة الرئيسية للإعدادات" }
-        if pending > 0 { return "\(digits.string(pending)) تنتظر دورها وتُطبَّق وحدها" }
+        if pending > 0 { return "\(digits.string(pending)) تنتظر المعالجة" }
         return "لا شيء ينتظر"
     }
     private func sizeText(_ bytes: Int) -> String {
@@ -133,7 +133,7 @@ struct MadarHealthView: View {
     @MainActor private func load() async {
         let inbox = session.pendingInbox
         let counts = Task.detached(priority: .utility) {
-            (pending: try inbox.unacknowledgedCommandIDs().count, rejected: try inbox.rejectedDeliveries().count)
+            (pending: try inbox.pendingCommandIDs().count, rejected: try inbox.rejectedDeliveries().count)
         }
         defer { counts.cancel() }
         let backup: (lastSuccess: Date?, estimatedBytes: Int?)?

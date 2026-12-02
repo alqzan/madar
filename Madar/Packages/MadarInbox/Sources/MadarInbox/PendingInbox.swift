@@ -24,11 +24,13 @@ public struct InboxGeneration: Codable, Equatable, Sendable {
     public let version: Int
     public let generationID: UUID
     public let acceptsUnstampedDeliveries: Bool
-    public init(generationID: UUID, acceptsUnstampedDeliveries: Bool) {
+    public let previousSchemaGenerationID: UUID?
+    public init(generationID: UUID, acceptsUnstampedDeliveries: Bool, previousSchemaGenerationID: UUID? = nil) {
+        self.previousSchemaGenerationID = previousSchemaGenerationID
         version = 1; self.generationID = generationID; self.acceptsUnstampedDeliveries = acceptsUnstampedDeliveries
     }
     public func permits(_ record: InboxRecord) -> Bool {
-        if let expected = record.expectedGenerationID { return expected == generationID }
+        if let expected = record.expectedGenerationID { return expected == generationID || expected == previousSchemaGenerationID }
         return acceptsUnstampedDeliveries
     }
 }
@@ -77,8 +79,9 @@ public struct PendingInbox: Sendable {
         }
         return resumed + claimed
     }
-    public func read(_ file: URL) throws -> InboxRecord {
-        try validate(file, folder: "processing")
+    public func read(_ file: URL) throws -> InboxRecord { try read(file, folder: "processing") }
+    private func read(_ file: URL, folder: String) throws -> InboxRecord {
+        try validate(file, folder: folder)
         let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
         guard size > 0, size <= 1_048_576 else { throw InboxError.malformedRecord }
         let data = try Data(contentsOf: file)
@@ -126,10 +129,11 @@ public struct PendingInbox: Sendable {
     }
     public func quarantine(_ file: URL, reason: String) throws { try retain(file, folder: "quarantine", reason: reason) }
     public func retainForResolution(_ file: URL, reason: String) throws { try retain(file, folder: "unresolved", reason: reason) }
-    /// A widget or Siri action the app refused for good (`quarantine`), shown so it never disappears silently.
+    /// An outside action awaiting a user decision, from either retained folder.
     public struct RejectedDelivery: Equatable, Sendable, Identifiable {
-        public var id: String { fileName }
+        public var id: String { requiresResolution ? "unresolved/\(fileName)" : fileName }
         public let fileName: String
+        public let requiresResolution: Bool
         /// Nil when the record itself is unreadable; such a delivery can only be dismissed.
         public let commandName: String?
         public let issuedAt: Date?
@@ -137,41 +141,60 @@ public struct PendingInbox: Sendable {
         public var canRetry: Bool { commandName != nil && reason != "unknownVersion" }
     }
     public func rejectedDeliveries() throws -> [RejectedDelivery] {
-        try files(in: "quarantine").map { file in
-            let record = (try? Data(contentsOf: file)).flatMap { $0.count <= 1_048_576 ? try? JSONDecoder().decode(InboxRecord.self, from: $0) : nil }
-            let diagnostic = diagnosticURL(for: file)
-            let reason = (try? Data(contentsOf: diagnostic)).flatMap { try? JSONDecoder().decode(InboxDiagnostic.self, from: $0) }?.reason
-            return RejectedDelivery(fileName: file.lastPathComponent, commandName: record?.command.name, issuedAt: record?.command.issuedAt, reason: reason)
+        try ["unresolved", "quarantine"].flatMap { folder in
+            try files(in: folder).map { file in
+                let record = try? read(file, folder: folder)
+                let diagnostic = diagnosticURL(for: file)
+                let reason = (try? Data(contentsOf: diagnostic)).flatMap { try? JSONDecoder().decode(InboxDiagnostic.self, from: $0) }?.reason
+                return RejectedDelivery(fileName: file.lastPathComponent, requiresResolution: folder == "unresolved",
+                                        commandName: record?.command.name, issuedAt: record?.command.issuedAt, reason: reason)
+            }
         }
+    }
+    /// Rebind only an explicitly selected unresolved delivery. If a prior commit is known,
+    /// the caller supplies a new stable command identity for that deliberate retry.
+    /// Nil means the identity already committed in the active generation.
+    public func retryUnresolved(fileName: String, generationID: UUID, commandID: (UUID) throws -> UUID?) throws {
+        let file = try rejectedFile(named: fileName, folder: "unresolved")
+        let old = try read(file, folder: "unresolved").command
+        if let retryID = try commandID(old.commandID) {
+            let command = CommandEnvelope(commandID: retryID, name: old.name, payload: old.payload,
+                                          source: old.source, issuedAt: old.issuedAt, schemaVersion: old.schemaVersion)
+            try enqueue(.init(expectedGenerationID: generationID, command: command))
+        }
+        try dismissRejected(fileName: fileName, requiresResolution: true)
     }
     /// Puts a refused delivery back in the queue; the next drain tries it again with the same command ID, so dedupe still holds.
     public func retryRejected(fileName: String) throws {
-        let file = try rejectedFile(named: fileName)
+        let file = try rejectedFile(named: fileName, folder: "quarantine")
         let destination = directory.appending(path: "pending/\(file.lastPathComponent)")
         guard renamex_np(file.path, destination.path, UInt32(RENAME_EXCL)) == 0 else { throw InboxError.io(errno) }
         try? FileManager.default.removeItem(at: diagnosticURL(for: file))
         try syncDirectory(file.deletingLastPathComponent()); try syncDirectory(destination.deletingLastPathComponent())
     }
-    public func dismissRejected(fileName: String) throws {
-        let file = try rejectedFile(named: fileName)
+    public func dismissRejected(fileName: String, requiresResolution: Bool = false) throws {
+        let file = try rejectedFile(named: fileName, folder: requiresResolution ? "unresolved" : "quarantine")
         try FileManager.default.removeItem(at: file)
         try? FileManager.default.removeItem(at: diagnosticURL(for: file))
         try syncDirectory(file.deletingLastPathComponent())
     }
     private func diagnosticURL(for file: URL) -> URL { file.deletingPathExtension().appendingPathExtension("diagnostic.json") }
-    private func rejectedFile(named name: String) throws -> URL {
-        guard let file = try files(in: "quarantine").first(where: { $0.lastPathComponent == name }) else { throw InboxError.invalidLocation }
+    private func rejectedFile(named name: String, folder: String) throws -> URL {
+        guard let file = try files(in: folder).first(where: { $0.lastPathComponent == name }) else { throw InboxError.invalidLocation }
         return file
     }
     /// Conservative GC: unreadable files throw so callers cannot accidentally collect dedupe IDs.
     public func unacknowledgedCommandIDs() throws -> Set<UUID> {
         Set(try unacknowledgedRecords().map { $0.command.commandID })
     }
-    /// Habit IDs with a delivery still pending, processing or unresolved.
+    public func pendingCommandIDs() throws -> Set<UUID> {
+        Set(try records(in: ["pending", "processing"]).map { $0.command.commandID })
+    }
+    /// Habit IDs with a delivery still pending or processing.
     /// A malformed record throws so a publisher can fail closed instead of restoring a stale action.
     public func unacknowledgedHabitIDs() throws -> Set<UUID> {
         var result: Set<UUID> = []
-        for record in try records(in: ["pending", "processing", "unresolved"]) {
+        for record in try records(in: ["pending", "processing"]) {
             guard record.command.name == "habit.complete",
                   case .object(let fields) = record.command.payload,
                   case .string(let rawID)? = fields["id"],

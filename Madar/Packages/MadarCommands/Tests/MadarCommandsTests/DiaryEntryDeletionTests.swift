@@ -59,7 +59,8 @@ import MadarData
         #expect(try ModelContext(container).fetch(FetchDescriptor<Media>()).first { $0.id == mediaID }?.data == Data("private-photo-bytes".utf8))
     }
 
-    @Test func expiredDeletionPurgesOnlyUnreferencedMediaWithoutKeepingTextReceipt() async throws {
+    @Test(arguments: [true, false])
+    func expiredDeletionPurgesOnlyUnreferencedMediaEvenWhenReceiptIdentitiesAreUnreadable(_ unreadableInbox: Bool) async throws {
         let (container, adapter, bus, root) = try fixture(); defer { try? FileManager.default.removeItem(at: root) }
         let now = date("2026-10-15T15:00:00+03:00"), entryID = UUID(), deleteID = UUID()
         let exclusiveID = UUID(), sharedID = UUID()
@@ -74,13 +75,16 @@ import MadarData
         other.attachmentMediaIDs = [sharedID]; other.source = "native"; context.insert(other); try context.save()
 
         #expect(try await run(bus, "diary.deleteEntry", ["entryID": .string(entryID.uuidString)], at: now, id: deleteID).status == .applied)
-        try adapter.purgeExpiredReceipts(pinnedIDs: [], now: now.addingTimeInterval(601))
+        let expiry = now.addingTimeInterval(unreadableInbox ? 8 * 86400 : 601)
+        try adapter.purgeExpiredReceipts(pinnedIDs: unreadableInbox ? nil : [], now: expiry)
         let fresh = ModelContext(container)
         let media = try fresh.fetch(FetchDescriptor<Media>())
         let exclusive = try #require(media.first { $0.id == exclusiveID }), shared = try #require(media.first { $0.id == sharedID })
         #expect(exclusive.deletedAt != nil); #expect(exclusive.data == nil)
         #expect(shared.deletedAt == nil); #expect(shared.data == Data("media-\(sharedID.uuidString)".utf8))
         #expect(try fresh.fetch(FetchDescriptor<Entry>()).first { $0.id == entryID }?.deletedAt != nil)
-        #expect(try fresh.fetch(FetchDescriptor<CommandReceipt>()).first { $0.commandID == deleteID }?.undoJSON == nil)
+        let receipt = try #require(try fresh.fetch(FetchDescriptor<CommandReceipt>()).first { $0.commandID == deleteID })
+        #expect(receipt.undoJSON == nil)
+        if unreadableInbox { #expect(receipt.expiresAt <= expiry, "An expired receipt stays pinned while media is purged.") }
     }
 }

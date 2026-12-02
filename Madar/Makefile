@@ -1,9 +1,11 @@
 .DEFAULT_GOAL := generate
-SIMULATOR := 390840AD-4FF0-476F-8E1D-E0C521A58E45
-ifneq ($(SIMULATOR),390840AD-4FF0-476F-8E1D-E0C521A58E45)
-$(error Only the approved Madar 15 Pro Max iOS 27.0 simulator may be used)
+IPHONE_SIMULATOR := 390840AD-4FF0-476F-8E1D-E0C521A58E45
+IPAD_SIMULATOR := 85FA4D17-2DBF-46D6-837E-9221597B89DD
+SIMULATOR := $(IPHONE_SIMULATOR)
+ifeq ($(filter $(SIMULATOR),$(IPHONE_SIMULATOR) $(IPAD_SIMULATOR)),)
+$(error Only the two approved Madar iOS 27.0 simulators may be used)
 endif
-.PHONY: fonts generate build preview check test test-ios test-links cloud-device
+.PHONY: fonts generate build preview check test test-ios test-ipad test-links cloud-device cloud-mac
 fonts:
 	python3 scripts/prepare-workspace.py
 generate: fonts
@@ -24,6 +26,9 @@ check:
 	swift test --package-path Packages/MadarCore
 	swift test --package-path Packages/MadarPrayer
 	swift test --package-path Packages/MadarQuran
+	swift test --package-path Packages/MadarMoney
+	swift test --package-path Packages/MadarInbox
+	swift test --package-path Packages/MadarSnapshots
 
 test:
 	swift test --package-path Packages/MadarCore
@@ -38,6 +43,8 @@ test:
 	python3 scripts/inbox-process-test.py
 test-ios: generate
 	xcodebuild -project Madar.xcodeproj -scheme Madar -destination 'platform=iOS Simulator,id=$(SIMULATOR)' -derivedDataPath DerivedData -resultBundlePath Artifacts/M0-tests-$$(date +%s).xcresult CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES test
+test-ipad:
+	$(MAKE) test-ios SIMULATOR=$(IPAD_SIMULATOR)
 test-links: generate
 	SIMULATOR=$(SIMULATOR) python3 scripts/deep-link-test.py
 # Owner authorized development-environment testing with synthetic stores on 15 Nov; keep the guard to prevent accidental use later.

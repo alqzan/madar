@@ -192,7 +192,7 @@ struct MihbaraEPUBImportView: View {
                             shelfButton("finished", title: "أنهيتها")
                         }
                         HStack(spacing: 10) {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(theme.color("sunnah"))
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(theme.color("ribbonRead"))
                             VStack(alignment: .trailing, spacing: 3) {
                                 Text("نسخة محلية على جهازك").font(MadarTypography.section())
                                 Text("تقرأه بلا إنترنت").font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk)
@@ -290,7 +290,7 @@ struct MihbaraEPUBImportView: View {
         HStack(alignment: .top, spacing: 10) {
             // Found → filled check; absent from the file → a quiet dash, so information never reads as an unfinished task.
             Image(systemName: detected ? "checkmark.circle.fill" : "minus.circle")
-                .font(.system(size: 20, weight: .regular)).foregroundStyle(detected ? theme.color("sunnah") : theme.secondaryInk.opacity(0.6))
+                .font(.system(size: 20, weight: .regular)).foregroundStyle(detected ? theme.color("ribbonRead") : theme.secondaryInk.opacity(0.6))
                 .frame(width: 25).padding(.top, 2)
             VStack(alignment: .trailing, spacing: 4) {
                 Text(title).font(MadarTypography.section())

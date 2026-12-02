@@ -374,7 +374,7 @@ struct DiaryHomeView: View {
     private func todayCard(_ snapshot: DiaryHomeSnapshot) -> some View {
         let day = snapshot.todayPage
         let lines = day.lines.filter { $0.kind != "intention" && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.suffix(3)
-        let travelling = (try? service.travel(day.day)) != nil
+        let travelling = snapshot.travellingToday
         let empty = lines.isEmpty && day.media.isEmpty && day.photo == nil && !travelling
         let auto: Set<String> = ["salah", "quran", "mihbara", "mal", "habits"]
         return VStack(alignment: .leading, spacing: 12) {
@@ -586,11 +586,10 @@ struct DiaryHomeView: View {
     }
     /// 12 Nov: one control (it used to be two that opened the same page). A tap opens today's page with the cursor in the composer;
     /// the latest line and its time say what is already there.
-    private func todayBar(_ day: DiaryDisplayDay) -> some View {
-        todayButton(day).padding(.horizontal, 14).padding(.vertical, 8).background(theme.background)
+    private func todayBar(_ day: DiaryDisplayDay, travelling: Bool) -> some View {
+        todayButton(day, travelling: travelling).padding(.horizontal, 14).padding(.vertical, 8).background(theme.background)
     }
-    private func todayButton(_ day: DiaryDisplayDay) -> some View {
-        let travelling = (try? service.travel(day.day)) != nil
+    private func todayButton(_ day: DiaryDisplayDay, travelling: Bool) -> some View {
         let empty = day.lines.isEmpty && day.media.isEmpty && day.photo == nil && !travelling
         let latest = day.lines.last(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
         return Button { writeToday(day.day) } label: {

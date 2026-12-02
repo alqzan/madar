@@ -70,6 +70,11 @@ struct MihbaraReaderView: View {
     @State private var sessionID = UUID()
     @State private var pendingLocatorSave: Task<Void, Never>?
     @State private var readerIsRunning = false
+    @State private var readingVisit = ReadingVisit()
+    private var readerCovered: Bool {
+        showingContents || showingReaderSettings || noteDraft != nil || lookupTerm != nil
+            || translationRequest != nil || wordCard != nil || quoteCard != nil || footnote != nil
+    }
     @State private var sessionDayStamp: String?
     @State private var lastClockSample: Date?
     @State private var isClosing = false
@@ -273,7 +278,7 @@ struct MihbaraReaderView: View {
         .foregroundStyle(palette.ink)
             .environment(\.layoutDirection, .rightToLeft)
             .onChange(of: tick.date) { _, date in
-                advanceClock(to: date)
+                if readerIsRunning { advanceClock(to: date) }
             }
         }
         .task { await openPublication() }
@@ -324,8 +329,8 @@ struct MihbaraReaderView: View {
             if authorized, scenePhase == .active { resumeReader(at: Date()); synchronizeAutoScroll() }
             else if !authorized { pauseReader(at: Date()); stopNarration(); cancelAutoScroll(clearActive: false) }
         }
-        .onChange(of: showingContents || showingReaderSettings || noteDraft != nil || lookupTerm != nil || translationRequest != nil || wordCard != nil || quoteCard != nil || footnote != nil) { _, covered in
-            if covered { pauseReader(at: Date()); stopNarration(); cancelAutoScroll(clearActive: false) }
+        .onChange(of: readerCovered) { _, covered in
+            if covered { pauseReader(at: Date(), checkpoint: false); stopNarration(); cancelAutoScroll(clearActive: false) }
             else if scenePhase == .active { resumeReader(at: Date()); synchronizeAutoScroll() }
         }
         .onChange(of: speechController.isActive) { _, isActive in
@@ -568,7 +573,7 @@ struct MihbaraReaderView: View {
                     }
                     Spacer(minLength: 4)
                     if readerFooter == .full || speechController.isActive {
-                        Text(speechController.isActive ? (isSpeaking ? "تُقرأ الفقرة بصوت \(isEnglish ? "إنجليزي" : "عربي")" : "القراءة الصوتية متوقفة مؤقتًا") : (readingClock?.activeSeconds ?? 0) >= 60 ? "الجلسة بدأت · تُسجَّل وحدها" : "تُسجَّل الجلسة بعد دقيقة نشاط")
+                        Text(speechController.isActive ? (isSpeaking ? "تُقرأ الفقرة بصوت \(isEnglish ? "إنجليزي" : "عربي")" : "القراءة الصوتية متوقفة مؤقتًا") : readingVisit.hasQualified(activeSeconds: readingClock?.activeSeconds ?? 0) ? "الجلسة بدأت · تُسجَّل وحدها" : "تُسجَّل الجلسة بعد دقيقة نشاط")
                             .font(MadarTypography.fine()).foregroundStyle(palette.ink2)
                     }
                 }
@@ -598,7 +603,7 @@ struct MihbaraReaderView: View {
             guard let readerProgress, readerProgress < 0.99 else { return readerProgress == nil ? "نحسب الوقت مع تقدّم القراءة" : "بقي أقل من دقيقة" }
             let activeSeconds = readingHistorySeconds + Int(readingClock?.activeSeconds ?? 0)
             let measuredProgress = max(readerProgress, readingHistoryProgression)
-            guard activeSeconds >= 60, measuredProgress > 0 else { return "نقدّر الوقت بعد دقيقة قراءة" }
+            guard activeSeconds > 0, measuredProgress > 0 else { return "نقدّر الوقت بعد دقيقة قراءة" }
             let minutes = max(0, Int(ceil(Double(activeSeconds) * (1 - readerProgress) / measuredProgress / 60)))
             return minutes == 0 ? "بقي أقل من دقيقة" : "بقي نحو " + PrayerCopy.minutes(minutes, digits: digits)
         }
@@ -678,7 +683,7 @@ struct MihbaraReaderView: View {
             readingHistoryProgression = sessions.reduce(0.0) { max($0, $1.endProgression) }
             sessionStartLocator = startLocator
             sessionStart = now
-            readerIsRunning = saveCoordinator.canWrite && scenePhase == .active
+            readerIsRunning = saveCoordinator.canWrite && scenePhase == .active && !readerCovered
             readingClock = ActiveReadingClock(startedAt: now, foreground: readerIsRunning)
             sessionDayStamp = dayStamp(at: now)
             lastClockSample = now
@@ -1386,6 +1391,7 @@ struct MihbaraReaderView: View {
     @MainActor private func recordInteraction() { recordInteraction(at: Date()) }
 
     @MainActor private func recordInteraction(at date: Date) {
+        guard readerIsRunning else { return }
         advanceClock(to: date)
         guard var readingClock else { return }
         readingClock.interaction(at: date)
@@ -1435,7 +1441,7 @@ struct MihbaraReaderView: View {
             } else { lower = date; upper = date }
             clock.advance(to: lower)
             readingClock = clock
-            queueSessionSave(at: lower)
+            queueSessionSave(at: lower, endsSegment: true)
             clock.startSegment(at: upper)
             beginSegment(at: upper)
         }
@@ -1456,11 +1462,11 @@ struct MihbaraReaderView: View {
 
     @MainActor private func resumeReader(at date: Date) {
         saveCoordinator.flush()
-        guard !readerIsRunning, !showingContents, !showingReaderSettings, !isClosing,
-              publication != nil, saveCoordinator.canWrite else { return }
+        guard !readerIsRunning, !readerCovered, !isClosing,
+              publication != nil, saveCoordinator.canWrite, scenePhase == .active else { return }
+        advanceClock(to: date)
+        readingClock?.resume(at: date)
         readerIsRunning = true
-        beginSegment(at: date)
-        readingClock = ActiveReadingClock(startedAt: date)
     }
 
     @MainActor private func scheduleLocatorSave(_ locator: Locator) {
@@ -1472,16 +1478,13 @@ struct MihbaraReaderView: View {
         }
     }
 
-    @MainActor private func pauseReader(at date: Date) {
-        guard readerIsRunning else { return }
-        readerIsRunning = false
-        advanceClock(to: date)
-        guard var clock = readingClock else { return }
-        clock.setForeground(false, at: date)
-        readingClock = clock
-        queueSessionSave(at: date)
-        beginSegment(at: date)
-        readingClock = ActiveReadingClock(startedAt: date, foreground: false)
+    @MainActor private func pauseReader(at date: Date, checkpoint: Bool = true) {
+        if readerIsRunning {
+            advanceClock(to: date)
+            readingClock?.setForeground(false, at: date)
+            readerIsRunning = false
+        }
+        if checkpoint { queueSessionSave(at: lastClockSample ?? date) }
     }
 
     /// The converted book's page markers are the PDF's pages in order, so the page on screen is the same page there.
@@ -1564,12 +1567,18 @@ struct MihbaraReaderView: View {
     }
 
     /// The coordinator owns this immutable snapshot before the reader starts another segment.
-    @MainActor private func queueSessionSave(at date: Date) {
+    @MainActor private func queueSessionSave(at date: Date, endsSegment: Bool = false) {
         pendingLocatorSave?.cancel()
-        if let payload = sessionPayload(at: date) {
-            saveCoordinator.enqueue(sessionID: sessionID, payload: payload)
-            readingHistorySeconds += readingClock?.activeSeconds ?? 0
-            readingHistoryProgression = max(readingHistoryProgression, currentLocator?.locations.totalProgression ?? 0)
+        if let payload = sessionPayload(at: date), let readingClock {
+            let segments = readingVisit.checkpoint(sessionID: sessionID, activeSeconds: readingClock.activeSeconds,
+                                                  payload: payload, endsSegment: endsSegment)
+            for segment in segments {
+                saveCoordinator.enqueue(sessionID: segment.id, payload: segment.payload)
+                if endsSegment || segment.id != sessionID {
+                    if case .number(let seconds) = segment.payload["activeSeconds"] { readingHistorySeconds += Int(seconds) }
+                    if case .number(let progress) = segment.payload["endProgression"] { readingHistoryProgression = max(readingHistoryProgression, progress) }
+                }
+            }
         }
         if let currentLocator { saveCoordinator.enqueueLocator(currentLocator, bookID: book.id) }
     }

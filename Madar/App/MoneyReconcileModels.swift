@@ -77,8 +77,9 @@ extension AppMoneyService {
             var inflow = 0, outflow = 0
             for row in confirmed where row.eventAt > (baseAt ?? .distantPast) && (row.fromAccountID == account.id || row.toAccountID == account.id) {
                 if let card = cards.first(where: { $0.id == row.cardID }), card.kind == "credit", ["expense", "fee", "refund", "cashback"].contains(row.kind) { continue }
-                if row.fromAccountID == account.id { outflow += row.amountMinor }
-                if row.toAccountID == account.id { inflow += row.amountMinor }
+                let amount = account.currency == row.currency ? row.amountMinor : row.homeAmountMinor
+                if row.fromAccountID == account.id { outflow += amount }
+                if row.toAccountID == account.id { inflow += amount }
             }
             let sinceAt = last?.at ?? account.balanceAt
             let moved = confirmed.filter { touches($0) && $0.eventAt > (sinceAt ?? .distantPast) }
@@ -88,6 +89,7 @@ extension AppMoneyService {
                newest.eventAt > (last?.at ?? .distantPast),
                let message = messages.first(where: { $0.id == newest.messageID }), let data = message.parsedJSON,
                let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any], parsed["cardKind"] as? String != "credit", parsed["cardKind"] as? String != "prepaid", let balance = (parsed["balanceMinor"] as? NSNumber)?.intValue, balance >= 0,
+               (parsed["balanceCurrency"] as? String ?? account.currency) == account.currency,
                try repo.accountBalance(account, at: newest.eventAt) == item.homeMinor {
                 suggestion = .init(observedMinor: balance, at: newest.eventAt, day: day(newest), text: message.text)
             }

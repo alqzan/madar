@@ -1,4 +1,6 @@
-# Current work — 1 December 2026
+# Current work — 2 December 2026
+
+- **تقرير التدقيق العميق كاملًا (٢ ديسمبر).** نُفّذت البنود ١–١٢ والإصلاحات الصغيرة: أجيال صندوق الوارد، النسخ (دمج وتقليم نسخة الأمان)، قراءة الرصيد المطبوع ودورة الراتب، تذكيرات العادات، أداء الودجت والبهو، وقراءة المحبرة القصيرة. التسع المؤجلة في «Ideas — for the owner». الأدلة في أحدث تسليم.
 
 - **متابعة بناء ٨٧ (البند ٣٣).** لكل صورة في معرض يوم المذكرات قائمة سطرها، ويظهر إخفاق جزء من دفعة الصور، وينتهي التحميل برسالة عند تعذّر العرض. يظهر التسجيل في البحث للعادات التي تقبل التسجيل في الفترة المعروضة؛ والرقم الواحد يفتح مسودة مصروف. الأدلة في أحدث تسليم.
 
@@ -264,6 +266,15 @@ Bigger improvement ideas from Claude or Codex (new features, rule or data-model 
 
 | Idea | What and why | From | Owner |
 |---|---|---|---|
+| حراسة أوامر الصلاة المتبقية | راجع إغلاق أوامر `prayer.logPair` و`logQiyam` و`setHeart` و`editTrackingStart` التي ما زالت تكتب بلا حارس. | تدقيق ٢ ديسمبر ٢٠٢٦ | مؤجل لقرار المالك |
+| مفتاح الأنشطة الحية | اختر مفتاحًا ظاهرًا للرسالة والإفطار والسفر أو احذف الأنشطة. تتحكم بها حاليًا `salah.liveActivity` المخفية. | تدقيق ٢ ديسمبر ٢٠٢٦ | مؤجل لقرار المالك |
+| صلاحية الودجات | قرّر تمديد صلاحية اللقطات من ساعة إلى نهاية يوم مدار. | تدقيق ٢ ديسمبر ٢٠٢٦ | مؤجل لقرار المالك |
+| إعدادات بلا قارئ | راجع نحو ٣٠ مفتاحًا لتحديد ما يُنقل إلى `removedKeys`. | تدقيق ٢ ديسمبر ٢٠٢٦ | مؤجل لقرار المالك |
+| منذ ذاك اليوم | قرّر وصل القراءة الموجودة في خدمة المذكرات بالواجهة أو حذفها. | تدقيق ٢ ديسمبر ٢٠٢٦ | مؤجل لقرار المالك |
+| مواعيد البنك في البهو | قرّر إظهار مواعيد البنك ضمن «موعد» البهو. | تدقيق ٢ ديسمبر ٢٠٢٦ | مؤجل لقرار المالك |
+| التعظيم في الكتب الممسوحة | استبدال ضوضاء OCR بنص التعظيم الصحيح. موافقة ٢٧ أكتوبر مسجلة في بند Honorifics in scanned books أدناه. | تدقيق ٢ ديسمبر ٢٠٢٦ | موافق عليه سابقًا، مؤجل من هذه الدفعة |
+| نسخ iCloud بعد إعادة التثبيت | قرّر سياسة دورة حياة النسخ ومفاتيحها التي تتراكم بعد إعادة التثبيت. | تدقيق ٢ ديسمبر ٢٠٢٦ | مؤجل لقرار المالك |
+| حارس الأرقام في ذكاء المال | راجع دعم ألفاظ الكميات والأعداد مثل «آلاف» و«عشرات» و«مائة» و«اربعة». | تدقيق ٢ ديسمبر ٢٠٢٦ | مؤجل لقرار المالك |
 | ليلتك في سطر | بعد العشاء تتحول تحية البهو إلى سطر واحد يجمع يومك من الغرف: عادات أتممتها، ما صرفت من يوميتك، ما قرأت، وهل كتبت في المذكرات، مع زخرفة ليلية هادئة. يقرأ ما تملكه الغرف فقط بلا بيانات جديدة، لكنه عنصر جديد في البهو. | Claude 28 Nov (بند ٤٠) | **Owner 28 Nov: yes — build** |
 | بطاقة الختمة | حين تُختم القراءة أو الحفظ: بطاقة تذكارية بتاريخي البداية والختم (ميلادي وهجري)، وعدد الأيام والجلسات، بزخرفة غرفة القرآن، تُحفظ صورة أو تُشارك. ميزة جديدة. | Claude 28 Nov (بند ٤٠) | **Owner 28 Nov: yes — build** |
 | صوت الورق | صوت ورق خافت جدًا عند قلب الصفحة في المصحف والمحبرة، مطفأ افتراضيًا. يحتاج مفتاح إعداد جديدًا. | Claude 28 Nov (بند ٤٠) | **Owner 28 Nov: yes — build** |
@@ -335,6 +346,47 @@ M7 still needs owner-device/system acceptance, measured real-device Release perf
 
 # Handovers
 
+## Handover — تقرير التدقيق العميق كاملًا (١٢ بندًا) — 2026-12-02 — Claude
+
+### Works now
+
+- **صندوق الوارد (١٠، ١، ١٢).** فحص العمليتين في `make test` يعمل بأمر عادة حي بعد حذف مسبار الصلاة القديم. يقبل الترحيل الجيل السابق للمخطط فلا يعلق سجل الودجت وSiri ورسائل البنك. بعد الاستعادة تظهر السجلات المختومة بالمخزن السابق في «الإجراءات المرفوضة» مع «أعد» و«تجاهل» ولا تُطبَّق وحدها، ولا تحجب زر العادة. السجل التالف في الحجر يثبّت الإيصالات فقط ولا يوقف كنس وسائط المذكرات المنتهية.
+- **النسخ (٢، ٣).** دمج «استعد نسخة» لا يحذف سجلًا حيًا محليًا ويُرجع المحذوف محليًا والحي في النسخة، والعدد المعروض هو المتغيّر فعلًا. نسخة الأمان نوع مستقل (يُحتفظ باثنتين)، فلا تطرد النسخ التلقائية الأربع ولا الملف الذي تجري استعادته. لا تُحفظ نسخة تلقائية جديدة إذا مرّت أقل من خمس دقائق على نسخة بالبصمة نفسها.
+- **المال (٤، ٥).** مصروف يوم الراتب المؤكَّد بعد الراتب يذهب إلى الدورة الحية بحسب اليوم. كسور الرصيد المطبوع تُقرأ بعملته المطبوعة (محلل بإصدار أعلى)، وتفصيل المطابقة لا يخلط العملات.
+- **التذكيرات (٦).** العادة المنجزة اليوم تحتفظ بتذكير الغد، والوسيط الليلي دائري عبر منتصف الليل، وتنبيه «آخر فرصة» قبل نهاية يوم مدار.
+- **الأداء (٧، ٨).** تُبنى حمولة الودجت مرة وتُمرَّر، وحمولة المال خارج الخيط الرئيسي ومفتاح كاش المال `moneyRevision`، وذكريات المذكرات خارج الخيط. مفتاح كاش البهو بلا دقيقة، واقتراحات البهو تُقرأ في مهمة منفصلة، وبلاطة المحبرة تتبع `booksRevision`، والسفر يُقرأ مرة مع لقطة المذكرات.
+- **المحبرة (٩).** الأغطية (حاشية، بطاقة كلمة، ترجمة، فهرس) توقف العدّ مؤقتًا ولا تبدأ قطعة جديدة، وحدّ الستين ثانية على الزيارة كلها في القارئين.
+- **الصغيرة.** عدّ الحركات الحية في فحص تغيير العملة، تحرير جلسة الصوت عند الإيقاف، مسند أغلفة الكتب، معرّف محاكي الآيباد و`test-ipad` في `Makefile` وحزم `make check`، حذف `.bak`، `build/` في `.gitignore`، رموز الألوان الموجودة، ونص README.
+- أُضيفت تسع نقاط للمالك في «Ideas — for the owner» ولم تُبنَ.
+
+### Verified
+
+- حزم المحركات: MadarCore 281، MadarData 150، MadarInbox 25، MadarMoney 311، MadarPrayer 35، MadarCommands 351 من 352.
+- فحص العمليتين `scripts/inbox-process-test.py` نجح (٣ تسليمات، ٢ أمر، صفر غير مُقرّ).
+- بناء التطبيق ناجح. الاختبارات المتكاملة `MadarTests` 358/358 (`Artifacts/claude-20261202/integration3.xcresult`). قبل ذلك ظهر فيها ١٠ إخفاقات: ثلاثة اختبارات كانت تكتب مباشرة في المخزن أو تعمل على جلسة لم تُفتح، واختبار نسخ كان يعدّ نسخة الأمان تلقائية؛ حُدّثت لتطابق التصميم الجديد.
+- تشغيل فعلي على `Madar 15 Pro Max` بمخزن اصطناعي: `verify-smoke.sh` ناجح. واجهات `BahwLobbyUITests` و`FoundationUITests` و`MihbaraHomeUITests`: انظر سطر `Verified:` في الكومت للعدد النهائي. أظهرت اقتراح «قرارات البنك» مفقودًا بعد تبديل مستوى الحضور (الحقائق المخزّنة لا تعرف المستوى)، فأُصلح بإضافة المستوى وتفعيل الغرفتين إلى مفتاح التخزين.
+
+### Differences left
+
+- اختبار `PDFBookTextReaderTests` للتعرّف على الصورة يفشل في بيئة الجهاز (`e5rt` من محرك العصبون) في ملف لم يُلمس؛ لا علاقة له بالدفعة.
+- رقعة العملة في المحلل ترفع الإصدار فتُعاد قراءة الرسائل المخزّنة مرة واحدة عند أول إقلاع.
+
+### Not verified
+
+- قبول الواجهة على آيفون المالك، زمن اللقطات وبناء الودجت على سجل كبير، وسلوك الاستعادة على نسخة iCloud حقيقية.
+
+### Next
+
+- مراجعة المالك لنقاط «Ideas — for the owner» التسع المؤجلة، وأولها حراسة أوامر الصلاة المتبقية.
+
+### Model/effort
+
+- أكمل Claude (Sonnet 5.5) عمل Codex غير المثبّت: التحقق وإصلاح ما كشفه (حارس العزل في قراءة المستحقات، ثلاثة اختبارات، مفتاح تخزين اقتراحات البهو، قراءة السفر مرة واحدة). الجهد غير ظاهر.
+
+### Usage
+
+- غير ظاهر.
+
 ## Handover — استكمال بناء ٨٧ — 2026-12-01 — Codex
 
 ### Works now
@@ -398,38 +450,3 @@ claude-opus-5-5, effort not exposed.
 
 ### Usage
 5-hour 22% used, weekly 82% used, before archiving.
-
-## Handover — إقفال المتوقف، أيقونة المحبرة كتب، قراءات المال والمحبرة عند الإقلاع — 2026-11-30 — Claude
-
-### Works now
-- Tour: the diary step tells the iPhone flow as it really is: today's page, «المزيد» → «اقرأ», past days in «كل الذكريات».
-- Diary on iPhone: with nothing written on this date in earlier years, «كل الذكريات» still shows. Before, there was no way to reach past days.
-- Mihbara glyph: a shelf of books (two upright, one leaning), outline and filled forms, everywhere the inkwell was. The owner asked for it mid-request.
-- Money room right after launch: it opens with its data. Its reads now wait only for a user write or a backup (`AppSession.roomReadBlocked`), not for notification bookkeeping. It reopens itself when a backup ends. The category seed no longer raises «مدار يحدّث مخزن البيانات».
-- Mihbara shelf: it waits for the launch backup instead of showing a read error.
-- Screen gallery: it waits 6 s per state (`GALLERY_SETTLE`, using the new `SMOKE_SETTLE` in verify-smoke). The full run captures 26 of 26 states.
-
-### Verified
-- UI: tour test 1/1; MoneyHomeUITests 13/13; MoneyAnalysisUITests 6/6; Mihbara read-retry and goal tests 2/2. Run earlier in this request: HabitsUITests 29/29, DiaryFront 4/4, DiaryToday 3/3, lobby search commands 1/1, MihbaraHomeUITests 63/64.
-- Integration: MadarGlyphTests 2/2.
-- Smoke: Money showcase opens with its data and no alert, checked in the simulator. Gallery: 26 of 26 states captured and reviewed by eye.
-
-### Differences left
-- Settings-search tests fail on a hittable check while a real tap works (blocker on board row 47): the plurals, lean-foundation and quiet-hours tests.
-- `testEnglishWordCardSavesItsContextAndOnlyOffersSupportedTranslation`: after a relaunch, a long press selects eight words instead of the saved word (row 47).
-- Launch notification bookkeeping holds a writer for over a minute on a fresh simulator store. Rooms no longer wait on it; why it takes so long is not yet looked at.
-
-### Not verified
-- Chart scrub bubbles on screen: they show only while the finger is down.
-- Owner iPhone; dark-mode gallery.
-
-### Next
-- Fix the settings-search helper or rewrite the three tests.
-- Check by hand whether a long press in the Mihbara reader selects a phrase after a relaunch.
-- Find what keeps the notification writer open at launch.
-
-### Model/effort
-claude-opus-5-5, effort not exposed.
-
-### Usage
-5-hour 22% used, weekly 78% used, at the last check.

@@ -85,6 +85,19 @@ import Testing
         #expect(s.counterparty == "سالم")
     }
 
+    @Test func foreignPurchaseKeepsThePrintedBalanceCurrency() {
+        let yen = BankMessageParser.parse("شراء مدى\nمبلغ: 500 JPY\nالرصيد: SAR 123.45", timeZone: riyadh)
+        #expect(yen.currency == "JPY" && yen.amountMinor == 500)
+        #expect(yen.balanceMinor == 12_345)
+        let dinar = BankMessageParser.parse("شراء مدى\nمبلغ: 3.125 KWD\nالرصيد: -123.45 SAR", timeZone: riyadh)
+        #expect(dinar.currency == "KWD" && dinar.amountMinor == 3_125)
+        #expect(dinar.balanceMinor == -12_345)
+        let unlabelled = BankMessageParser.parse("شراء مدى\nمبلغ: 500 JPY\nالرصيد: 123.45", timeZone: riyadh, homeCurrency: "SAR")
+        #expect(unlabelled.balanceMinor == 12_345)
+        let nonHome = BankMessageParser.parse("شراء مدى\nمبلغ: 5 SAR\nالرصيد: KWD 12.345", timeZone: riyadh)
+        #expect(nonHome.balanceMinor == 12_345)
+    }
+
     @Test func aPurchaseWhoseDigitsSitInsideTheBalanceKeepsItsAmount() {
         // «50.00 SAR» is a substring of «150.00 SAR»; the balance is excluded by position, not by text.
         let lines = BankMessageParser.parse("شراء عبر مدى\nبطاقة: 1111*\nمبلغ: 50.00 SAR\nلدى: مطعم الريف\nالرصيد: 150.00 SAR", timeZone: riyadh)

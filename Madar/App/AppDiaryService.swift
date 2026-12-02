@@ -52,6 +52,8 @@ struct DiaryHomeSnapshot {
     let days: [DiaryDisplayDay]
     let echoes: [DiaryEcho]
     let todayPage: DiaryDisplayDay
+    /// Read once with the snapshot: the card must not ask the travel service on every redraw.
+    var travellingToday = false
 }
 private struct DiaryHomePlan: Sendable {
     let selection: DiaryMemorySelection
@@ -205,7 +207,8 @@ struct DiaryDayReadConfiguration: Sendable {
     private func renderHome(today: GregorianDay, plan: DiaryHomePlan, automaticLines: [String: [DiaryAutoLine]]) throws -> DiaryHomeSnapshot {
         try .init(today: today, selection: plan.selection,
             days: plan.visible.sorted(by: >).map { try self.day($0, liveAutoLines: automaticLines[$0.description] ?? []) }, echoes: plan.echoes,
-            todayPage: day(today, liveAutoLines: automaticLines[today.description] ?? []))
+            todayPage: day(today, liveAutoLines: automaticLines[today.description] ?? []),
+            travellingToday: (try? travel(today)) != nil)
     }
     var dayReadConfiguration: DiaryDayReadConfiguration {
         let auto = app.values["notes.autoLines"]?.object ?? [:]
@@ -239,9 +242,10 @@ struct DiaryDayReadConfiguration: Sendable {
             return page
         }
         guard let todayPage = pages[today.description] else { throw DataError.invalidValue("Diary today snapshot") }
-        return .init(today: today, selection: plan.selection, days: visible, echoes: plan.echoes, todayPage: todayPage)
+        return .init(today: today, selection: plan.selection, days: visible, echoes: plan.echoes, todayPage: todayPage,
+                     travellingToday: (try? travel(today)) != nil)
     }
-    private func memoryFactsOffMain() async throws -> [DiaryMemoryDay] {
+    func memoryFactsOffMain() async throws -> [DiaryMemoryDay] {
         let container = app.container
         let worker = Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()

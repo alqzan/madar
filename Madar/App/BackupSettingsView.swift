@@ -140,7 +140,7 @@ struct BackupSettingsView: View {
                         .accessibilityElement(children: .combine).accessibilityIdentifier("backup-progress")
                 }
                 if let message {
-                    Label(message, systemImage: "checkmark.circle.fill").font(MadarTypography.caption()).foregroundStyle(theme.color("done"))
+                    Label(message, systemImage: "checkmark.circle.fill").font(MadarTypography.caption()).foregroundStyle(theme.ink)
                         .accessibilityIdentifier("backup-result")
                 }
                 if let errorMessage {

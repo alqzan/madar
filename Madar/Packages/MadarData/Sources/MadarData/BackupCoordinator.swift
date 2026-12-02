@@ -145,11 +145,12 @@ import Darwin
             try validation(); try cancellation.check()
             guard try hasConfiguredKey() else { throw BackupOperationError.backupNotConfigured }
             progress(.init(phase:.automaticBackup,completedUnits:0,totalUnits:1))
-            let safety = try await exportUnderLease(kind:.automatic,passphrase:nil,progress:progress,cancellation:cancellation,now:now)
+            let safety = try await exportUnderLease(kind:.safety,passphrase:nil,progress:progress,cancellation:cancellation,now:now,retaining:preview.fileHash)
             progress(.init(phase:.automaticBackup,completedUnits:1,totalUnits:1)); try validation(); try cancellation.check()
             let writerContext = ModelContext(store.container); writerContext.autosaveEnabled = false
             let writer = try SettingsStore(context:writerContext).writerIDForWrite(now:now); try writerContext.save()
             let planned = try Self.plan(existing:current,incoming:preview.validated.records,mode:mode,now:now,writerID:writer)
+            let restoredCount = RecordFingerprint.changeCount(from: current, to: planned)
             let id = UUID(); stagedGeneration = id
             var journal = RestoreJournal(operationID:UUID(),oldGenerationID:store.binding.generationID,newGenerationID:id,phase:.preparing,hooksPending:true,keepSessionDrafts:mode == .merge)
             try DurableFiles.encode(journal,to:store.journalURL); try checkpoint(.afterJournal)
@@ -165,7 +166,7 @@ import Darwin
             try checkpoint(.afterHooks)
             if warnings.isEmpty { try FileManager.default.removeItem(at:store.journalURL) }
             progress(.init(phase:.completed,completedUnits:1,totalUnits:1))
-            return .init(generationID:id,restoredCount:planned.count,skippedCount:0,automaticBackup:safety,warnings:warnings,container:store.container)
+            return .init(generationID:id,restoredCount:restoredCount,skippedCount:0,automaticBackup:safety,warnings:warnings,container:store.container)
         } catch {
             if case BackupOperationError.simulatedInterruption = error { preserveRecovery = true }
             else if let journal = store.journal(), store.binding.generationID == journal.newGenerationID { preserveRecovery = true }
@@ -196,7 +197,7 @@ import Darwin
         do {
             guard !store.isCloudBacked else { throw BackupOperationError.cloudRestoreUnsupported }
             guard try hasConfiguredKey() else { throw BackupOperationError.backupNotConfigured }
-            let safety = try await exportUnderLease(kind:.automatic,passphrase:nil,progress:progress,cancellation:cancellation,now:now)
+            let safety = try await exportUnderLease(kind:.safety,passphrase:nil,progress:progress,cancellation:cancellation,now:now)
             let records = preservingCurrentRows ? try currentRecords() : []
             var journal = RestoreJournal(operationID:UUID(),oldGenerationID:store.binding.generationID,newGenerationID:id,phase:.preparing,hooksPending:true)
             try DurableFiles.encode(journal,to:store.journalURL); try checkpoint(.afterJournal)
@@ -224,12 +225,12 @@ import Darwin
         lease.release(); store.setBusy(false); if !preserveRecovery { lifecycle.resume() }
     }
     private func currentRecords() throws -> [DataRecord] { let context = ModelContext(store.container); context.autosaveEnabled = false; return try RecordBridge.all(context) }
-    private func exportUnderLease(kind: BackupKind, passphrase: String?, progress: @escaping @Sendable (BackupProgress) -> Void, cancellation: BackupCancellation, now: Date) async throws -> BackupReceipt {
+    private func exportUnderLease(kind: BackupKind, passphrase: String?, progress: @escaping @Sendable (BackupProgress) -> Void, cancellation: BackupCancellation, now: Date, retaining sourceHash: String? = nil) async throws -> BackupReceipt {
         try cancellation.check()
         let generationID = store.binding.generationID
         let rows = try currentRecords(), budget = bookBudget
         // SwiftData stays on its owning actor. The immutable projection needs only the captured rows and budget.
-        let (archived, excludedBooks, counts, incremental, count) = try await background(cancellation) {
+        let (archived, excludedBooks, counts, incremental, count, recordsHash) = try await background(cancellation) {
             // The archive writer verifies each media payload's hash and size. Validate the row shape without copying those bytes.
             try cancellation.check()
             try RecordValidator.validate(rows.map { row in
@@ -240,24 +241,41 @@ import Darwin
             })
             try cancellation.check()
             let fitted = BackupBookFiles.fitting(rows, budget: budget)
-            let incremental = kind == .automatic && fitted.records.contains { $0.model == "Media" && $0.fields["data"] != .null }
+            let incremental = kind != .manual && fitted.records.contains { $0.model == "Media" && $0.fields["data"] != .null }
             let count = incremental ? BackupArtifact.envelopeCount(records: fitted.records) : 1
-            return (fitted.records, fitted.excluded, Self.counts(rows), incremental, count)
+            let recordsHash = kind == .automatic && passphrase == nil ? try RecordFingerprint.hash(fitted.records) : nil
+            return (fitted.records, fitted.excluded, Self.counts(rows), incremental, count, recordsHash)
         }
         try cancellation.check()
+        var entries = try catalog()
+        var recordsFingerprint: String?
         let credential: BackupCredential; let prefixes: [Data]
         if let passphrase {
             var fresh = try await background(cancellation) { try BackupCredential.derive(passphrase:passphrase) }
             prefixes = try (0..<count).map { _ in try fresh.reserveNoncePrefix() }; credential = fresh
         } else {
             guard var stored = try keyStore.load() else { throw BackupOperationError.backupNotConfigured }
+            if let recordsHash {
+                let fingerprint = BackupCodec.hash(stored.salt + Data(recordsHash.utf8))
+                recordsFingerprint = fingerprint
+                if let latest = entries.first(where: { $0.kind == .automatic }),
+                   latest.generationID == generationID, latest.recordsFingerprint == fingerprint,
+                   (0..<300).contains(now.timeIntervalSince(latest.createdAt)),
+                   try await background(cancellation, operation: {
+                       (try? BackupArtifact.fingerprint(file: latest.fileURL)) == latest.sha256
+                   }) {
+                    try cancellation.check()
+                    progress(.init(phase: .completed, completedUnits: 1, totalUnits: 1))
+                    return latest
+                }
+            }
             prefixes = try (0..<count).map { _ in try stored.reserveNoncePrefix() }
             try keyStore.save(stored); credential = stored
         }
         let prefix = prefixes[0]
         let directory = backupDirectory; let id = UUID()
-        let previous = incremental ? try catalog().first(where: { $0.fileURL.pathExtension == "madarbackupset" })?.fileURL : nil
-        let receipt: BackupReceipt
+        let previous = incremental ? entries.first(where: { $0.fileURL.pathExtension == "madarbackupset" })?.fileURL : nil
+        var receipt: BackupReceipt
         if incremental {
             receipt = try await background(cancellation) {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -296,16 +314,25 @@ import Darwin
                 return BackupReceipt(id:id,fileURL:destination,createdAt:now,kind:kind,generationID:generationID,sha256:BackupCodec.hash(encrypted),counts:counts)
             }
         }
-        var entries = try catalog(); entries.append(receipt)
+        receipt.recordsFingerprint = recordsFingerprint
+        entries.append(receipt)
         try DurableFiles.encode(entries,to:catalogURL)
-        try DurableFiles.encode(BackupStatus(lastSuccessAt:now,lastResult:"success",localOnly:localOnly,excludedBooks:excludedBooks),to:statusURL)
-        try persistDeviceBackupStatus(at:now,result:"success")
-        try prune(entries)
+        if kind != .safety {
+            try DurableFiles.encode(BackupStatus(lastSuccessAt:now,lastResult:"success",localOnly:localOnly,excludedBooks:excludedBooks),to:statusURL)
+            try persistDeviceBackupStatus(at:now,result:"success")
+        }
+        try prune(entries, after: receipt, retaining: sourceHash)
         progress(.init(phase:.completed,completedUnits:1,totalUnits:1)); return receipt
     }
-    private func prune(_ entries: [BackupReceipt]) throws {
-        let automatic = entries.filter { $0.kind == .automatic }.sorted { a,b in a.createdAt == b.createdAt ? a.id.uuidString > b.id.uuidString : a.createdAt > b.createdAt }
-        let removed = automatic.dropFirst(4)
+    private func prune(_ entries: [BackupReceipt], after receipt: BackupReceipt, retaining sourceHash: String?) throws {
+        guard let limit = receipt.kind.retentionLimit else { return }
+        let group = entries.filter { $0.kind == receipt.kind }
+        let protectedIDs = Set(group.filter { $0.id == receipt.id || $0.sha256 == sourceHash }.map(\.id))
+        let others = group.filter { !protectedIDs.contains($0.id) }.sorted { a, b in
+            a.createdAt == b.createdAt ? a.id.uuidString > b.id.uuidString : a.createdAt > b.createdAt
+        }
+        let removed = others.dropFirst(max(0, limit - protectedIDs.count))
+        guard !removed.isEmpty else { return }
         let allowedParent = backupDirectory.standardizedFileURL.path
         for receipt in removed where receipt.fileURL.deletingLastPathComponent().standardizedFileURL.path == allowedParent {
             if FileManager.default.fileExists(atPath:receipt.fileURL.path) { try FileManager.default.removeItem(at:receipt.fileURL) }
@@ -403,6 +430,17 @@ import Darwin
             }
         }
     }
+    private static func replacement(_ incoming: DataRecord, over current: DataRecord?, now: Date, writerID: String) throws -> DataRecord {
+        var row = incoming
+        let previous = max(row.date("updatedAt") ?? .distantPast, current?.date("updatedAt") ?? .distantPast)
+        let stamp = StableIdentity.monotonic(now:now,previous:previous)
+        let barrier = [row.deletedAt, row.date("deletionBarrierAt"), current?.deletedAt, current?.date("deletionBarrierAt")].compactMap { $0 }.max()
+        try row.set(stamp, for: "updatedAt")
+        try row.set(writerID, for: "writerID")
+        try row.set(barrier, for: "deletionBarrierAt")
+        if row.isLive { try row.set(max(stamp, (barrier ?? .distantPast).addingTimeInterval(0.001)), for: "restoredAt") }
+        return row
+    }
     private static func planned(existing: [DataRecord], incoming: [DataRecord], mode: RestoreMode, now: Date, writerID: String) throws -> [DataRecord] {
         let incomingKept = Self.droppingPurgedBookDependents(incoming, existing: existing)
         // Old stores can contain duplicate identities. Match the first row, as in a linear lookup.
@@ -413,7 +451,14 @@ import Darwin
             for record in incomingKept {
                 let key = RecordFingerprint.key(record)
                 if let index = indices[key] {
-                    rows[index] = try RowMerger.mergeVersions(rows[index], record)
+                    let local = rows[index]
+                    if local.isLive && record.deletedAt != nil { continue }
+                    if local.deletedAt != nil && record.isLive {
+                        if local.model == "Book" && local.fields["title"] == .string("") { continue }
+                        rows[index] = try replacement(record, over: local, now: now, writerID: writerID)
+                    } else {
+                        rows[index] = try RowMerger.mergeVersions(local, record)
+                    }
                 } else {
                     indices[key] = rows.endIndex
                     rows.append(record)
@@ -429,14 +474,7 @@ import Darwin
             if row.model == "Book", row.isLive, let current, current.deletedAt != nil, current.fields["title"] == .string("") {
                 row = current
             }
-            let previous = max(row.date("updatedAt") ?? .distantPast, current?.date("updatedAt") ?? .distantPast)
-            let stamp = StableIdentity.monotonic(now:now,previous:previous)
-            let barrier = [row.deletedAt, row.date("deletionBarrierAt"), current?.deletedAt, current?.date("deletionBarrierAt")].compactMap { $0 }.max()
-            try row.set(stamp, for: "updatedAt")
-            try row.set(writerID, for: "writerID")
-            try row.set(barrier, for: "deletionBarrierAt")
-            if row.isLive { try row.set(max(stamp, (barrier ?? .distantPast).addingTimeInterval(0.001)), for: "restoredAt") }
-            return row
+            return try replacement(row, over: current, now: now, writerID: writerID)
         }
         for var absent in existing where !keys.contains(RecordFingerprint.key(absent)) {
             let stamp = StableIdentity.monotonic(now:now,previous:absent.date("updatedAt") ?? .distantPast)

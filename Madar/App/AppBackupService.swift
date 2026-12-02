@@ -185,7 +185,7 @@ import WidgetKit
         }
         let result = try await coordinator.restore(preview: preview, mode: mode == .merge ? .merge : .replace,
             progress: reporter(progress), cancellation: token, authorization: authorization, validation: validation)
-        try? await retryFolderDelivery()
+        try? await retryFolderDelivery(retaining: preview.fileHash)
         await refreshBackgroundSchedule()
         previewPasswords.removeValue(forKey: previewID)
         previews.removeValue(forKey: previewID)
@@ -345,12 +345,13 @@ import WidgetKit
         guard folderTask == nil, let undo = folderUndo else { return }
         try saveFolderConfiguration(undo.configuration); folderUndo = nil; folderMessage = nil
     }
-    func retryFolderDelivery() async throws {
+    func retryFolderDelivery() async throws { try await retryFolderDelivery(retaining: nil) }
+    private func retryFolderDelivery(retaining sourceHash: String?) async throws {
         guard folderTask == nil, let configuration = try folderConfiguration() else { return }
         let receipts = try coordinator.catalog()
         guard !receipts.isEmpty else { return }
         let directory = coordinator.backupDirectory
-        let task = Task { try await BackupFolderDelivery.deliver(receipts, from: directory, to: configuration) }
+        let task = Task { try await BackupFolderDelivery.deliver(receipts, from: directory, to: configuration, retaining: sourceHash) }
         folderTask = task
         defer { folderTask = nil }
         do {

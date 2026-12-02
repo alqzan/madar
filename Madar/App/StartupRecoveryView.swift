@@ -68,6 +68,7 @@ struct StartupRecoveryView: View {
         switch item.source {
         case .manual: "نسخة يدوية"
         case .automatic: "نسخة تلقائية"
+        case .safety: "نسخة أمان"
         case .preMigration: "نسخة قبل الترحيل"
         }
     }

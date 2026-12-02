@@ -4,7 +4,7 @@ import Foundation
 /// backup folder and the pre-migration copies, and it never deletes the store that failed to open.
 public enum StartupRecovery {
     public struct Candidate: Equatable, Sendable, Identifiable {
-        public enum Source: String, Sendable { case manual, automatic, preMigration }
+        public enum Source: String, Sendable { case manual, automatic, safety, preMigration }
         public let url: URL, date: Date, bytes: Int64, source: Source
         public var id: String { url.path }
     }
@@ -20,7 +20,12 @@ public enum StartupRecovery {
                 // The container path can change between launches, so the file is found again by its name.
                 let url = backups.appendingPathComponent(receipt.fileURL.lastPathComponent)
                 guard fm.fileExists(atPath: url.path) else { continue }
-                result.append(.init(url: url, date: receipt.createdAt, bytes: size(of: url), source: receipt.kind == .manual ? .manual : .automatic))
+                let source: Candidate.Source = switch receipt.kind {
+                case .manual: .manual
+                case .automatic: .automatic
+                case .safety: .safety
+                }
+                result.append(.init(url: url, date: receipt.createdAt, bytes: size(of: url), source: source))
             }
         }
         // A missing or damaged catalogue must not hide backups that are still on disk: unlisted files are found by their extension.

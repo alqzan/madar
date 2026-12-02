@@ -338,7 +338,9 @@ private struct ReceiptWire: Codable {
                 }
             case .replaceSettings(let values):
                 if let currency = values["core.currency"], currency != (try JSONDecoder().decode(MadarCore.JSONValue.self, from: store.value(for: "core.currency").canonicalData())),
-                   !(try context.fetch(FetchDescriptor<MoneyTransaction>())).isEmpty { return .init(status: .rejected, reason: "currencyRequiresMigration") }
+                   try context.fetchCount(FetchDescriptor<MoneyTransaction>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil })) > 0 {
+                    return .init(status: .rejected, reason: "currencyRequiresMigration")
+                }
                 let typed = try convert(values)
                 try HabitContextProvenance.recordSettingChange(typed, store: store, context: context, now: now, writer: writer)
                 try HabitWeekHistory.record(typed, store: store, context: context, now: now, writer: writer)
@@ -486,14 +488,27 @@ private struct ReceiptWire: Codable {
         if normalized.fields["fridayKind"] == nil { normalized.fields["fridayKind"] = .null }
         return normalized
     }
-    public func hasReceipt(commandID: UUID) throws -> Bool {
+    public func hasReceipt(commandID: UUID, generationID: UUID? = nil) throws -> Bool {
         let lease = StoreLease(lockURL: lockDirectory.appending(path: "CommandBus.lock"))
         try lease.acquire(); defer { lease.release() }
-        return try ModelContext(containerProvider()).fetch(FetchDescriptor<MadarData.CommandReceipt>()).contains { $0.commandID == commandID && $0.deletedAt == nil && $0.mergedInto == nil }
+        let context = ModelContext(try containerProvider())
+        let receipts = try context.fetch(FetchDescriptor<MadarData.CommandReceipt>(predicate: #Predicate {
+            $0.commandID == commandID && $0.deletedAt == nil && $0.mergedInto == nil
+        }))
+        guard let generationID else { return !receipts.isEmpty }
+        return try receipts.contains { receipt in
+            let key = "sys.commandReceiptScope:\(receipt.id.uuidString)"
+            let scopes = try context.fetch(FetchDescriptor<DeviceSetting>(predicate: #Predicate {
+                $0.key == key && $0.deletedAt == nil && $0.mergedInto == nil
+            }))
+            guard scopes.count == 1,
+                  let scope = try? JSONDecoder().decode(ReceiptNamespace.self, from: scopes[0].valueJSON) else { return false }
+            return scope.version == 1 && scope.generationID == generationID
+        }
     }
-    /// Called only after the inbox acknowledges its durable files. Malformed/unresolved files
-    /// conservatively block collection; inverse expiry remains independent of replay identity.
-    public func purgeExpiredReceipts(pinnedIDs: Set<UUID>, now: Date = Date()) throws {
+    /// Unreadable inbox records make the pinned identities unknown. Keep all receipts in
+    /// that case while still expiring diary inverses and their unreferenced media.
+    public func purgeExpiredReceipts(pinnedIDs: Set<UUID>?, now: Date = Date()) throws {
         let lease = StoreLease(lockURL: lockDirectory.appending(path: "CommandBus.lock"))
         try lease.acquire(); defer { lease.release() }
         let context = ModelContext(try containerProvider()); context.autosaveEnabled = false
@@ -505,7 +520,7 @@ private struct ReceiptWire: Codable {
                 row.undoExpiresAt = now
                 row.updatedAt = StableIdentity.monotonic(now: now, previous: row.updatedAt)
             }
-            guard let id = row.commandID, row.expiresAt <= now, !pinnedIDs.contains(id) else { continue }
+            guard let pinnedIDs, let id = row.commandID, row.expiresAt <= now, !pinnedIDs.contains(id) else { continue }
             for scope in try context.fetch(FetchDescriptor<DeviceSetting>()) where scope.key == "sys.commandReceiptScope:\(row.id.uuidString)" { context.delete(scope) }
             context.delete(row)
         }

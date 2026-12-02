@@ -132,6 +132,104 @@ import MadarSnapshots
         XCTFail("resumeWriters did not acknowledge the queued delivery within five seconds")
     }
 
+    func testSchemaMigrationDrainsShortcutStampedWithPreviousGeneration() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "MadarMigratedInbox-\(UUID())")
+        let dataRoot = root.appending(path: "Data")
+        let oldID = UUID()
+        let oldDirectory = dataRoot.appending(path: "Generations/\(oldID.uuidString)")
+        try FileManager.default.createDirectory(at: oldDirectory, withIntermediateDirectories: true)
+        try autoreleasepool {
+            let oldContainer = try ModelContainer(for: MadarSchemaV2.schema, configurations: [
+                ModelConfiguration("synced", schema: Schema(MadarSchemaV2.syncedTypes),
+                                   url: oldDirectory.appending(path: "Madar.store"), cloudKitDatabase: .none),
+                ModelConfiguration("deviceOnly", schema: Schema(MadarSchemaV2.deviceTypes),
+                                   url: dataRoot.appending(path: "Device.store"), cloudKitDatabase: .none)
+            ])
+            oldContainer.mainContext.autosaveEnabled = false
+            try oldContainer.mainContext.save()
+        }
+        try DurableFiles.encode(2, to: oldDirectory.appending(path: "SchemaVersion.json"))
+        try DurableFiles.encode(1, to: dataRoot.appending(path: "DeviceSchemaVersion.json"))
+        try DurableFiles.encode(GenerationReady(version: 1, generationID: oldID,
+            recordsHash: try RecordFingerprint.hash([]), createdAt: Date()),
+            to: oldDirectory.appending(path: "GenerationReady.json"))
+        try DurableFiles.encode(ManagedPointer(version: 1, generationID: oldID, previousGenerationID: nil,
+            accountHash: nil, cloudKitContainerIdentifier: nil), to: dataRoot.appending(path: "ActiveGeneration.json"))
+
+        let inbox = PendingInbox(directory: root.appending(path: "PendingInbox"))
+        try inbox.publishGeneration(.init(generationID: oldID, acceptsUnstampedDeliveries: false))
+        let ticket = try XCTUnwrap(MoneyInboxCommandWriter.ingest(inbox: inbox,
+            text: "شراء مدى\n*1111\n23.00 SAR\nلدى: متجر الترحيل", sender: "بنك الاختبار", receivedAt: Date()))
+
+        let managed = try ManagedDataStore(root: dataRoot, commandLockURL: root.appending(path: "CommandBus.lock"))
+        let session = try AppSession(container: managed.container, managedStore: managed, groupDirectory: root)
+        session.authorizeProtectedData()
+        XCTAssertNotEqual(managed.binding.generationID, oldID)
+        try await session.drainInbox()
+        XCTAssertTrue(try inbox.wasCommitted(commandID: ticket.commandID, generationID: managed.binding.generationID))
+        XCTAssertEqual(try ModelContext(managed.container).fetchCount(FetchDescriptor<BankMessage>()), 1)
+        XCTAssertTrue(try inbox.rejectedDeliveries().isEmpty)
+    }
+
+    func testRestoreListsOldDeliveriesAndOnlyExplicitRetryAppliesThem() async throws {
+        let fixture = try fixture()
+        let inbox = fixture.session.pendingInbox
+        fixture.session.authorizeProtectedData()
+        let coordinator = BackupCoordinator(store: fixture.managed, backupDirectory: fixture.root.appending(path: "Backups"),
+            keyStore: MemoryBackupKeyStore(), lifecycle: BackupLifecycle(bindContainer: fixture.session.bindContainer))
+        try await coordinator.configurePassphrase("synthetic fixture password")
+        let backup = try await coordinator.export()
+        let preview = try await coordinator.preview(file: backup.fileURL)
+        try inbox.publishGeneration(.init(generationID: fixture.managed.binding.generationID, acceptsUnstampedDeliveries: false))
+        let ticket = try XCTUnwrap(MoneyInboxCommandWriter.ingest(inbox: inbox,
+            text: "شراء مدى\n*1111\n23.00 SAR\nلدى: متجر الاستعادة", sender: "بنك الاختبار", receivedAt: Date()))
+        let ignored = try XCTUnwrap(MoneyInboxCommandWriter.ingest(inbox: inbox,
+            text: "شراء مدى\n*2222\n41.00 SAR\nلدى: متجر التجاهل", sender: "بنك الاختبار", receivedAt: Date()))
+
+        _ = try await coordinator.restore(preview: preview, mode: .replace)
+        let reviewBeforeDrain = fixture.session.inboxReviewRevision
+        try await fixture.session.drainInbox()
+        XCTAssertNotEqual(fixture.session.inboxReviewRevision, reviewBeforeDrain)
+        XCTAssertEqual(try ModelContext(fixture.managed.container).fetchCount(FetchDescriptor<BankMessage>()), 0)
+        let listed = try await fixture.session.rejectedActions()
+        XCTAssertEqual(listed.count, 2)
+        XCTAssertTrue(listed.allSatisfy { $0.requiresResolution && $0.canRetry })
+        let retry = try XCTUnwrap(listed.first { $0.fileName.hasPrefix(ticket.deliveryID.uuidString) })
+        let dismiss = try XCTUnwrap(listed.first { $0.fileName.hasPrefix(ignored.deliveryID.uuidString) })
+        try await fixture.session.dismissRejectedAction(dismiss)
+        try await fixture.session.retryRejectedAction(retry)
+
+        XCTAssertEqual(try ModelContext(fixture.managed.container).fetchCount(FetchDescriptor<BankMessage>()), 1)
+        XCTAssertTrue(try inbox.wasCommitted(commandID: ticket.commandID, generationID: fixture.managed.binding.generationID))
+        XCTAssertFalse(try inbox.wasCommitted(commandID: ignored.commandID))
+        let remaining = try await fixture.session.rejectedActions()
+        XCTAssertTrue(remaining.isEmpty)
+    }
+
+    func testExplicitRetryRecognizesItsPriorCommitAfterReceiptExpiry() async throws {
+        let fixture = try fixture()
+        let session = fixture.session
+        let inbox = session.pendingInbox
+        let active = fixture.managed.binding.generationID
+        let previous = UUID()
+        try inbox.publishGeneration(.init(generationID: previous, acceptsUnstampedDeliveries: false))
+        let ticket = try XCTUnwrap(MoneyInboxCommandWriter.ingest(inbox: inbox,
+            text: "شراء مدى\n*1111\n23.00 SAR\nلدى: متجر الاختبار", sender: "بنك الاختبار", receivedAt: Date()))
+        let retryID = StableIdentity.uuid(for: "InboxRetry:\(active.uuidString):\(ticket.commandID.uuidString)")
+        try inbox.markCommitted(commandID: ticket.commandID, generationID: previous)
+        // The durable marker survives receipt expiry and a duplicate old delivery can still arrive.
+        try inbox.markCommitted(commandID: retryID, generationID: active)
+        try await session.drainInbox()
+        let listed = try await session.rejectedActions()
+        let item = try XCTUnwrap(listed.first)
+        XCTAssertTrue(item.requiresResolution)
+        try await session.retryRejectedAction(item)
+        let remaining = try await session.rejectedActions()
+        XCTAssertTrue(remaining.isEmpty)
+        XCTAssertTrue(try inbox.pendingCommandIDs().isEmpty)
+        XCTAssertTrue(try receipts(fixture).isEmpty)
+    }
+
     func testRejectedActionsSurfaceAReadFailureAndCanBeReadAfterRecovery() async throws {
         let isolated = try fixture()
         let inbox = isolated.session.pendingInbox

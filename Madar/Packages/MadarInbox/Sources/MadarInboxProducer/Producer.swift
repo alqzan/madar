@@ -25,11 +25,15 @@ import MadarInbox
             catch NotificationBudgetError.duplicate { print("duplicate") }
             return
         }
-        guard args.count == 6, let commandID = UUID(uuidString: args[2]),
+        guard args.count == 7, let commandID = UUID(uuidString: args[2]),
               let source = CommandSource(rawValue: args[3]), let generationID = UUID(uuidString: args[4]),
-              let deliveryID = UUID(uuidString: args[5]) else { throw InboxError.malformedRecord }
+              let deliveryID = UUID(uuidString: args[5]),
+              let habitID = UUID(uuidString: args[6]) else { throw InboxError.malformedRecord }
         let inbox = PendingInbox(directory: URL(fileURLWithPath: args[1], isDirectory: true))
-        let command = CommandEnvelope(commandID: commandID, name: "prayer.log", payload: .object(["dayKey": .string("2026-10-10"), "prayer": .string("fajr"), "status": .string("jamaah")]), source: source)
+        let issuedAt = ISO8601DateFormatter().date(from: "2026-10-09T14:00:00+03:00")!
+        let command = CommandEnvelope(commandID: commandID, name: "habit.complete",
+                                      payload: .object(["id": .string(habitID.uuidString), "day": .string("2026-10-09"), "delta": .number(1)]),
+                                      source: source, issuedAt: issuedAt)
         let ticket = try inbox.enqueue(.init(deliveryID: deliveryID, expectedGenerationID: generationID, command: command))
         print("enqueued \(ticket.commandID.uuidString)")
     }

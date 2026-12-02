@@ -152,7 +152,7 @@ struct MihbaraPDFImportView: View {
         HStack(alignment: .top, spacing: 10) {
             // Found → filled check; not in this file → a quiet dash, so information never reads as an unfinished task.
             Image(systemName: detected ? "checkmark.circle.fill" : "minus.circle")
-                .font(.system(size: 20, weight: .regular)).foregroundStyle(detected ? theme.color("sunnah") : theme.secondaryInk.opacity(0.6))
+                .font(.system(size: 20, weight: .regular)).foregroundStyle(detected ? theme.color("ribbonRead") : theme.secondaryInk.opacity(0.6))
                 .frame(width: 25).padding(.top, 2)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(MadarTypography.section())

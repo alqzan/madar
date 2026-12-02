@@ -62,7 +62,24 @@ struct TransportTests {
         let diagnostic = try Data(contentsOf: inbox.directory.appending(path: "unresolved/\(old.deliveryID).diagnostic.json"))
         #expect(!String(decoding: diagnostic, as: UTF8.self).contains("jamaah"))
     }
-    @Test func unacknowledgedHabitIDsCoverLiveAndUnresolvedDeliveryStates() throws {
+    @Test func unresolvedDeliveryIsVisibleAndRequeuedOnlyByExplicitRetry() throws {
+        let inbox = fixture(), old = record(), active = UUID()
+        try inbox.enqueue(old)
+        let claimed = try #require(try inbox.claimBatch().first)
+        try inbox.retainForResolution(claimed, reason: "generationChanged")
+
+        let listed = try #require(try inbox.rejectedDeliveries().first)
+        #expect(listed.requiresResolution && listed.canRetry)
+        #expect(try inbox.pendingCommandIDs().isEmpty)
+        #expect(try inbox.unacknowledgedCommandIDs() == [old.command.commandID])
+        #expect(try inbox.claimBatch().isEmpty)
+        try inbox.retryUnresolved(fileName: listed.fileName, generationID: active) { $0 }
+        #expect(try inbox.rejectedDeliveries().isEmpty)
+        let retry = try inbox.read(#require(try inbox.claimBatch().first))
+        #expect(retry.expectedGenerationID == active)
+        #expect(retry.command == old.command)
+    }
+    @Test func onlyPendingAndProcessingDeliveriesHoldHabitActions() throws {
         let inbox = fixture(), unresolvedID = UUID(), quarantinedID = UUID(), acknowledgedID = UUID()
         _ = try inbox.enqueue(habitRecord(unresolvedID))
         #expect(try inbox.unacknowledgedHabitIDs() == [unresolvedID])
@@ -73,13 +90,13 @@ struct TransportTests {
         _ = try inbox.enqueue(habitRecord(quarantinedID))
         let quarantined = try #require(try inbox.claimBatch().first)
         try inbox.quarantine(quarantined, reason: "invalidCommand")
-        #expect(try inbox.unacknowledgedHabitIDs() == [unresolvedID], "A terminal rejection must release the widget action on the next publication.")
+        #expect(try inbox.unacknowledgedHabitIDs().isEmpty, "Actions awaiting a decision do not hold the widget action.")
 
         _ = try inbox.enqueue(habitRecord(acknowledgedID))
         let processing = try #require(try inbox.claimBatch().first)
-        #expect(try inbox.unacknowledgedHabitIDs() == [unresolvedID, acknowledgedID])
+        #expect(try inbox.unacknowledgedHabitIDs() == [acknowledgedID])
         try inbox.acknowledge(processing)
-        #expect(try inbox.unacknowledgedHabitIDs() == [unresolvedID])
+        #expect(try inbox.unacknowledgedHabitIDs().isEmpty)
     }
     @Test func rejectedDeliveriesAreListedAndCanBeRetriedOrDismissed() throws {
         let inbox = fixture(), first = record(), second = record()

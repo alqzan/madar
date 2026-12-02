@@ -13,7 +13,7 @@ import MadarPrayer
     static let roomPrefixes = ["quran.", "digest.", "qada.", "habits.", "notes.", "nudge.", "mal.alert80.", "mal.cardDue.", "mal.cardCash.", "mal.billDue.", "mal.reconcile.", "mal.zakat."]
     static func isRoomRequest(_ id: String) -> Bool { roomPrefixes.contains { id.hasPrefix($0) } }
 
-    /// Push habit window starts today (custom, due, unmet, not paused).
+    /// The next push habit window that needs a reminder (custom and not paused).
     static func candidates(session: AppSession, prayerDays: [PrayerDay], now: Date) async throws -> [NotificationCandidate] {
         var result: [NotificationCandidate] = []
         let service = AppBahwService(session: session, evaluationDate: now), today = service.today
@@ -27,12 +27,14 @@ import MadarPrayer
         let readings = try await Task.detached(priority: .utility) { try HabitRepository(context: ModelContext(container)).readings(at: now) }.value
         for reading in readings {
             guard reading.reminder == "push", reading.source == nil, !reading.archived, !reading.paused,
-                  let current = reading.summary.current, current.target > 0, !current.met else { continue }
+                  let current = reading.summary.current else { continue }
             // Owner, 17 Nov 2026 (idea 9): a push habit with no window is asked at the median time of its last 14 logged times.
             let learned = current.rule.windowStart == nil ? RoomReminders.learnedHabitMinute(eventTimes: reading.eventTimes, timeZone: place.timeZone) : nil
             guard current.rule.windowStart != nil || learned != nil else { continue }
             func isDue(_ day: GregorianDay) -> Bool {
-                current.dueDays.contains(day) || (day == nextDay && HabitEngine.schedulesDay(current.rule, day))
+                if day == today { return current.target > 0 && !current.met && current.dueDays.contains(day) }
+                return HabitEngine.schedulesDay(current.rule, day)
+                    || (current.target > 0 && !current.met && current.dueDays.contains(day))
             }
             // Like the habit itself, a reminder belongs to the Madar day in which its window starts.
             let window = (-1...2).compactMap { offset -> (start: Date, day: GregorianDay, eveningBefore: Bool)? in
@@ -64,15 +66,18 @@ import MadarPrayer
         for reading in readings {
             guard reading.summary.atRisk, reading.reminder != "none", !reading.archived, !reading.paused,
                   let current = reading.summary.current, current.rule.frequency == .daily, current.target > 0, !current.met,
-                  current.dueDays.contains(today), let isha = prayerByDay[today]?.isha else { continue }
-            let due = SanctityGuard(prayerDays: prayerDays).clamp(isha.addingTimeInterval(90 * 60))
-            guard due > now else { continue }
+                  current.dueDays.contains(today), let isha = prayerByDay[today]?.isha,
+                  let end = DiaryFreeze.dayEnd(day: today, boundary: boundary, timeZone: place.timeZone,
+                                               nextDay: prayerByDay[nextDay]) else { continue }
+            let latest = end.addingTimeInterval(-1)
+            let due = SanctityGuard(prayerDays: prayerDays).clamp(min(isha.addingTimeInterval(90 * 60), latest))
+            guard due > now, due >= isha, due < end else { continue }
             result.append(.init(id: "habits.\(today).final.\(reading.id.uuidString)", room: .habits, dueAt: due, dayKey: today.description))
         }
         // Idea 4: habit reminders within 15 minutes of each other arrive as one notification.
         result = RoomReminders.groupHabitReminders(result)
         // Each family may read a whole room on the main thread: yield between them so a tap is never held behind all of them.
-        result += try diaryCandidates(session: session, prayerDays: prayerDays, now: now); await Task.yield()
+        result += try await diaryCandidates(session: session, prayerDays: prayerDays, now: now); await Task.yield()
         result += limitCandidates(session: session, prayerDays: prayerDays, now: now); await Task.yield()
         result += cardCandidates(session: session, prayerDays: prayerDays, now: now); await Task.yield()
         result += billCandidates(session: session, prayerDays: prayerDays, now: now); await Task.yield()
@@ -210,7 +215,7 @@ import MadarPrayer
     }
 
     /// Reads day keys, booleans and letter triggers only; no diary text is read for scheduling.
-    static func diaryCandidates(session: AppSession, prayerDays: [PrayerDay], now: Date) throws -> [NotificationCandidate] {
+    static func diaryCandidates(session: AppSession, prayerDays: [PrayerDay], now: Date) async throws -> [NotificationCandidate] {
         guard session.number("notes.dailyCap") > 0 else { return [] }
         let diary = AppDiaryService(app: session, clock: { now })
         let today: GregorianDay
@@ -241,8 +246,9 @@ import MadarPrayer
         }
         // «في مثل هذا اليوم» only when today truly has a memory on its date, not an echo or a random page.
         let time = RoomReminders.PrayerReminderTime(rawValue: session.string("notes.onThisDay")) ?? .afterIsha
-        if time != .off, let day = prayerDays.first(where: { $0.day == today }),
-           [.gregorian, .hijri].contains(diary.memorySelection(facts: try diary.memoryFacts(), today: today).match),
+        if time != .off, session.protectedDataAuthorized, !session.maintenanceInProgress,
+           let day = prayerDays.first(where: { $0.day == today }),
+           [.gregorian, .hijri].contains(diary.memorySelection(facts: try await diary.memoryFactsOffMain(), today: today).match),
            let candidate = RoomReminders.diary(.onThisDay, day: day, time: time, prayerDays: prayerDays, now: now) { result.append(candidate) }
         return result
     }
@@ -513,12 +519,9 @@ enum QuranReminderCopy {
 }
 
 /// Money readings for reminder planning, kept while the money tables, the money settings, the day and the store are unchanged.
-/// Owner 7 Nov 2026 («أول ما أفتح التطبيق يعلق»): every refresh rebuilt the whole money home four times on the main thread, about
-/// two seconds with real data, after each habit tap, Quran save and return to the app. The key is a cheap fingerprint (row count and newest
-/// `updatedAt` of each money table, one row fetched per table), so any write, through a command or not, is seen. Ledger rows stay live,
-/// and the foreground «still relevant» checks keep reading live.
+/// A money revision covers money writes, settings reloads and store replacement. Ledger and foreground relevance checks stay live.
 @MainActor final class MoneyReadingCache {
-    struct Key: Equatable { let container: ObjectIdentifier; let day: String; let unlocked: Bool; let settings: String; let tables: [Double] }
+    struct Key: Equatable { let container: ObjectIdentifier; let day: String; let unlocked: Bool; let settings: [String: MadarData.JSONValue]; let revision: Int }
     struct Slots {
         var cards: MoneyCardsReading??; var obligations: MoneyObligationsReading??
         var categories: MoneyCategoriesReading??; var reconcile: MoneyReconcileReading??
@@ -535,7 +538,7 @@ enum QuranReminderCopy {
     static func read<T>(_ session: AppSession, _ now: Date, _ slot: WritableKeyPath<Slots, T??>, _ load: () throws -> T) -> T? {
         let cache = session.moneyReadingCache
         if cache.liveReads > 0 { return try? load() }
-        guard let current = try? currentKey(session, now) else { return try? load() }
+        let current = currentKey(session, now)
         if cache.key != current { cache.key = current; cache.slots = Slots() }
         if let cached = cache.slots[keyPath: slot] { return cached }
         // A failed read (busy store, locked data) is not kept: the next refresh tries again.
@@ -543,23 +546,10 @@ enum QuranReminderCopy {
         cache.slots[keyPath: slot] = .some(value)
         return value
     }
-    private static func currentKey(_ session: AppSession, _ now: Date) throws -> Key {
-        let context = ModelContext(session.container)
-        var tables: [Double] = []
-        func mark<M: PersistentModel>(_ type: M.Type, _ updated: any KeyPath<M, Date> & Sendable) throws {
-            var newest = FetchDescriptor<M>(sortBy: [SortDescriptor(updated, order: .reverse)]); newest.fetchLimit = 1
-            tables.append(Double(try context.fetchCount(FetchDescriptor<M>())))
-            tables.append(try context.fetch(newest).first?[keyPath: updated].timeIntervalSince1970 ?? 0)
-        }
-        try mark(Account.self, \.updatedAt); try mark(Card.self, \.updatedAt); try mark(Statement.self, \.updatedAt)
-        try mark(CashbackEntry.self, \.updatedAt); try mark(MoneyTransaction.self, \.updatedAt); try mark(Allocation.self, \.updatedAt)
-        try mark(Reconciliation.self, \.updatedAt); try mark(BankMessage.self, \.updatedAt); try mark(AccountTail.self, \.updatedAt); try mark(BankReading.self, \.updatedAt); try mark(UpcomingDue.self, \.updatedAt); try mark(Cycle.self, \.updatedAt)
-        try mark(CyclePolicy.self, \.updatedAt); try mark(Envelope.self, \.updatedAt); try mark(EnvelopePlan.self, \.updatedAt)
-        try mark(Obligation.self, \.updatedAt); try mark(InstallmentItem.self, \.updatedAt); try mark(MadarData.Category.self, \.updatedAt)
-        try mark(CategoryLimit.self, \.updatedAt); try mark(MerchantRule.self, \.updatedAt); try mark(Trip.self, \.updatedAt)
+    private static func currentKey(_ session: AppSession, _ now: Date) -> Key {
         let settings = session.values.filter { $0.key.hasPrefix("mal.") || $0.key.hasPrefix("core.") }
-            .sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ";")
-        return Key(container: ObjectIdentifier(session.container), day: GregorianDay.containing(now, in: session.activePlace.timeZone).description,
-                   unlocked: session.protectedDataAuthorized, settings: settings, tables: tables)
+        return Key(container: ObjectIdentifier(session.container),
+                   day: GregorianDay.containing(now, in: session.activePlace.timeZone).description,
+                   unlocked: session.protectedDataAuthorized, settings: settings, revision: session.moneyRevision)
     }
 }

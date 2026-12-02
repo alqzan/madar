@@ -64,6 +64,38 @@ import MadarMoney
         #expect(reading.balanceMinor == 1_989_000)
     }
 
+    @Test func unlabelledBalanceUsesTheIdentifiedAccountCurrency() async throws {
+        let f = try ReadingFixture(); defer { f.clean() }; try await f.setup()
+        let setup = f.context
+        let account = try #require(try setup.fetch(FetchDescriptor<Account>()).first { $0.id == f.bank })
+        account.currency = "KWD"; try setup.save()
+        try await f.ingest("شراء مدى\nبطاقة: 3333*\nمبلغ: 500 JPY\nالرصيد: 12.345")
+        let reading = try #require(try f.context.fetch(FetchDescriptor<BankReading>()).first)
+        #expect(reading.accountID == f.bank && reading.balanceMinor == 12_345)
+        try await f.ingest("شراء مدى\nبطاقة: 3333*\nمبلغ: 550 JPY\nالرصيد: 80.00 SAR")
+        #expect(try f.context.fetch(FetchDescriptor<BankReading>()).first?.balanceMinor == 12_345)
+    }
+
+    @Test func rereadFillsMissingPrintedBalanceWithoutOverwritingAnExistingReading() async throws {
+        let f = try ReadingFixture(); defer { f.clean() }; try await f.setup()
+        try await f.ingest("شراء مدى\nبطاقة: 3333*\nمبلغ: 500 JPY\nالرصيد: 123.45 SAR")
+        try await f.ingest("شراء مدى\nبطاقة: 3333*\nمبلغ: 3.125 KWD\nالرصيد: 120.00 SAR")
+        let setup = f.context
+        for message in try setup.fetch(FetchDescriptor<BankMessage>()) {
+            var fields = try JSONDecoder().decode(MoneyParsedFields.self, from: #require(message.parsedJSON))
+            fields.balanceMinor = fields.currency == "JPY" ? nil : 120_000
+            message.parsedJSON = try JSONEncoder().encode(fields); message.parseVersion = 3
+        }
+        try setup.save()
+        #expect(try await f.run("money.rereadStoredMessages", [:]).status == .applied)
+        for message in try f.context.fetch(FetchDescriptor<BankMessage>()) {
+            let fields = try JSONDecoder().decode(MoneyParsedFields.self, from: #require(message.parsedJSON))
+            #expect(message.parseVersion == BankMessageParser.version)
+            #expect(fields.balanceMinor == (fields.currency == "JPY" ? 12_345 : 120_000))
+        }
+        #expect(try await f.run("money.rereadStoredMessages", [:]).status == .duplicate)
+    }
+
     @Test func mismatchWaitsForReviewThenIsOneQuietReadingThatSettlesThroughReconcile() async throws {
         let f = try ReadingFixture(); defer { f.clean() }; try await f.setup()
         try await f.ingest(purchase)

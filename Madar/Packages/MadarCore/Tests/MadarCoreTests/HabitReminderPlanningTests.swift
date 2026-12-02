@@ -41,11 +41,22 @@ struct HabitReminderPlanningTests {
         // Two are too few.
         #expect(RoomReminders.learnedHabitMinute(eventTimes: [at(1, 8, 10), at(2, 7, 50)], timeZone: zone) == nil)
         // Even count: 08:00 and 09:00 around the middle → 08:30 = 510.
-        #expect(RoomReminders.learnedHabitMinute(eventTimes: [at(1, 7, 0), at(2, 8, 0), at(3, 9, 0), at(4, 22, 0)], timeZone: zone) == 510)
+        #expect(RoomReminders.learnedHabitMinute(eventTimes: [at(1, 7, 0), at(2, 8, 0), at(3, 9, 0), at(4, 11, 0)], timeZone: zone) == 510)
         // Only the newest 14 count: 14 days at 20:00 are newer than 5 old ones at 06:00.
         let newest = (11...24).map { at($0, 20, 0) }, old = (1...5).map { at($0, 6, 0) }
         #expect(RoomReminders.learnedHabitMinute(eventTimes: old + newest, timeZone: zone) == 1200)
         let start = try #require(RoomReminders.habitLearnedStart(minute: 480, on: try GregorianDay("2026-10-16"), timeZone: zone))
         #expect(start == at(16, 8, 0))
     }
+    @Test func learnedMinuteWrapsAroundMidnight() throws {
+        let zone = ActivePlace.riyadh.timeZone
+        func time(_ day: Int, _ hour: Int, _ minute: Int) throws -> Date {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = zone
+            return try #require(calendar.date(from: DateComponents(year: 2026, month: 10, day: day, hour: hour, minute: minute)))
+        }
+        let samples = try [time(1, 23, 30), time(2, 23, 40), time(3, 0, 10), time(4, 0, 20)]
+        #expect(RoomReminders.learnedHabitMinute(eventTimes: samples, timeZone: zone) == 23 * 60 + 55)
+    }
+
 }

@@ -248,10 +248,12 @@ public enum BookCommand: Codable, Equatable, Sendable {
             return .readerLocator(id: id, locatorJSON: locator)
         case "reading.saveSession":
             let required: Set<String> = ["id", "bookID", "start", "end", "activeSeconds", "fromPage", "toPage", "startLocator", "endLocator", "startProgression", "endProgression", "pagesCounted"]
-            guard Set(p.keys) == required,
+            let acceptedKeys = p["visitActiveSeconds"] == nil ? required : required.union(["visitActiveSeconds"])
+            guard Set(p.keys) == acceptedKeys,
                   let sessionBookID = text("bookID").flatMap(UUID.init(uuidString:)),
                   let start = date("start"), let end = date("end"), end >= start,
-                  let activeSeconds = integer("activeSeconds", max: 86_400), activeSeconds >= 60,
+                  let activeSeconds = integer("activeSeconds", max: 86_400), activeSeconds > 0,
+                  activeSeconds >= 60 || (integer("visitActiveSeconds", max: 86_400) ?? 0) >= 60,
                   let fromPage = integer("fromPage"), let toPage = integer("toPage"),
                   toPage >= fromPage,
                   let startLocator = locatorData("startLocator"), let endLocator = locatorData("endLocator"),

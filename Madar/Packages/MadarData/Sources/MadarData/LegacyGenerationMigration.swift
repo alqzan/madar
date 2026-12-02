@@ -98,12 +98,15 @@ import SwiftData
             guard rows.count == expected.count, try RecordFingerprint.hash(rows) == RecordFingerprint.hash(expected) else { throw BackupOperationError.invalidManagedStore }
         }
         try validateDevice()
-        let replacement = ManagedPointer(version:pointer.version,generationID:journal.newID,previousGenerationID:pointer.generationID,accountHash:pointer.accountHash,cloudKitContainerIdentifier:pointer.cloudKitContainerIdentifier)
+        let replacement = ManagedPointer(version:pointer.version,generationID:journal.newID,previousGenerationID:pointer.generationID,accountHash:pointer.accountHash,cloudKitContainerIdentifier:pointer.cloudKitContainerIdentifier, previousGenerationIsSchemaMigration: true)
         let hooks = RestoreJournal(operationID:UUID(),oldGenerationID:journal.oldID,newGenerationID:journal.newID,phase:.ready,hooksPending:true,preserveDeviceRows:journal.preserveDeviceRows)
         try DurableFiles.encode(hooks,to:root.appendingPathComponent("RestoreJournal.json"))
         if interruption == .afterHooksJournal { throw BackupOperationError.simulatedInterruption("migration afterHooksJournal") }
         try DurableFiles.encode(replacement,to:root.appendingPathComponent("ActiveGeneration.json"))
         if interruption == .afterPointer { throw BackupOperationError.simulatedInterruption("migration afterPointer") }
+        if journal.preserveDeviceRows == true {
+            try retagReceiptScopes(in: staging, root: root, from: journal.oldID, to: journal.newID)
+        }
         try FileManager.default.removeItem(at:journalURL)
         return replacement
     }
@@ -161,7 +164,8 @@ import SwiftData
 
         let replacement = ManagedPointer(version: pointer.version, generationID: journal.newID,
             previousGenerationID: oldID, accountHash: pointer.accountHash,
-            cloudKitContainerIdentifier: pointer.cloudKitContainerIdentifier)
+            cloudKitContainerIdentifier: pointer.cloudKitContainerIdentifier,
+            previousGenerationIsSchemaMigration: true)
         let hooks = RestoreJournal(operationID: UUID(), oldGenerationID: oldID, newGenerationID: journal.newID,
             phase: .ready, hooksPending: true, preserveDeviceRows: journal.preserveDeviceRows)
         try DurableFiles.encode(hooks, to: restoreURL)

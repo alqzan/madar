@@ -194,6 +194,82 @@ import Testing
         #expect(store.binding.generationID == oldID); #expect(try RecordBridge.all(store.container.mainContext).isEmpty)
         #expect(try coordinator.catalog().count == 1); #expect(!FileManager.default.fileExists(atPath:store.journalURL.path)); try StoreLease.checkMaintenance(lockURL:store.commandLockURL)
     }
+    @Test func auditMergeKeepsLiveRestoresDeletedAndCountsChangedRecords() async throws {
+        let base = try scratch()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let (store, coordinator, _) = try await makeCoordinator(base: base)
+        let context = store.container.mainContext
+        let kept = Entry(), revived = Entry(), unchanged = Entry(), localOnly = Entry()
+        for row in [kept, revived, unchanged, localOnly] { context.insert(row) }
+        kept.text = "Keep this local entry"
+        revived.text = "Recover the saved version"
+        let savedLive = try revived.record()
+        let barrier = Date(timeIntervalSince1970: 2_000_000_000)
+        revived.deletedAt = barrier
+        revived.updatedAt = barrier
+        revived.deletionBarrierAt = barrier
+        revived.text = ""
+        try context.save()
+        let keptRecord = try kept.record()
+        var savedDeletion = keptRecord
+        try savedDeletion.set(barrier, for: "deletedAt")
+        try savedDeletion.set(barrier, for: "updatedAt")
+        let addition = Entry()
+        let incoming = try [savedDeletion, savedLive, unchanged.record(), addition.record()]
+        let file = try backupFile(incoming, base: base)
+        let preview = try await coordinator.preview(file: file, passphrase: "correct long password")
+        let result = try await coordinator.restore(preview: preview, mode: .merge, now: barrier.addingTimeInterval(-100))
+        let rows = try RecordBridge.all(ModelContext(result.container))
+        #expect(rows.first { $0.id == keptRecord.id } == keptRecord)
+        let restored = try #require(rows.first { $0.id == savedLive.id })
+        #expect(restored.isLive)
+        #expect(restored.fields["text"] == .string("Recover the saved version"))
+        #expect(restored.date("deletionBarrierAt") == barrier)
+        #expect((restored.date("restoredAt") ?? .distantPast) > barrier)
+        #expect(result.restoredCount == 2)
+        let replay = try await coordinator.preview(file: file, passphrase: "correct long password")
+        #expect(try await coordinator.restore(preview: replay, mode: .merge).restoredCount == 0)
+    }
+
+    @Test func auditSafetyKeepsGenerationsAndRestoreSource() async throws {
+        let base = try scratch()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let (_, coordinator, _) = try await makeCoordinator(base: base)
+        let start = Date(timeIntervalSince1970: 2_000_000_000)
+        var snapshots: [BackupReceipt] = []
+        for day in 0..<4 {
+            snapshots.append(try await coordinator.export(kind: .automatic, now: start.addingTimeInterval(Double(day) * 86400)))
+        }
+        let source = snapshots[0]
+        let preview = try await coordinator.preview(file: source.fileURL)
+        let restored = try await coordinator.restore(preview: preview, mode: .merge, now: start.addingTimeInterval(4 * 86400))
+        #expect(restored.automaticBackup.kind.rawValue == "safety")
+        #expect(try Set(coordinator.catalog().filter { $0.kind == .automatic }.map(\.id)) == Set(snapshots.map(\.id)))
+        #expect(FileManager.default.fileExists(atPath: source.fileURL.path))
+    }
+
+    @Test func auditRecentAutomaticIsReusedOnlyWhenRecordsMatch() async throws {
+        let base = try scratch()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let (store, coordinator, keys) = try await makeCoordinator(base: base)
+        let entry = Entry()
+        store.container.mainContext.insert(entry)
+        try store.container.mainContext.save()
+        let start = Date(timeIntervalSince1970: 2_000_000_000)
+        let first = try await coordinator.export(kind: .automatic, now: start)
+        let nonce = try keys.load()?.nextNonceCounter
+        let second = try await coordinator.export(kind: .automatic, now: start.addingTimeInterval(60))
+        #expect(first.id == second.id)
+        #expect(try keys.load()?.nextNonceCounter == nonce)
+        entry.text = "changed synthetic entry"
+        try store.container.mainContext.save()
+        let edited = try await coordinator.export(kind: .automatic, now: start.addingTimeInterval(61))
+        #expect(edited.id != second.id)
+        let nextDay = try await coordinator.export(kind: .automatic, now: start.addingTimeInterval(86400))
+        #expect(nextDay.id != edited.id)
+        #expect(try coordinator.catalog().count == 3)
+    }
+
     @Test func retentionScheduleCredentialNonceAndCancelExportKeepPreviousBackup() async throws {
         let base = try scratch(); defer { try? FileManager.default.removeItem(at:base) }
         let (_,coordinator,keys) = try await makeCoordinator(base:base,seed:true); let initial = try keys.load()!.nextNonceCounter

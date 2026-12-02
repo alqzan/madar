@@ -8,6 +8,7 @@ import MadarInbox
     /// A habit delivery or unreadable record reached a terminal state in the most recent drain.
     /// App publishers use this to reconcile snapshot actions after acknowledgement or rejection.
     public private(set) var needsWidgetHabitRefresh = false
+    public private(set) var needsReviewRefresh = false
     private let inbox: PendingInbox
     private let bus: CommandBus
     private let generation: @MainActor () throws -> InboxGeneration
@@ -25,15 +26,18 @@ import MadarInbox
     @discardableResult
     public func drain(now: Date = Date()) async throws -> Bool {
         guard !isDraining, !shouldPause() else { return false }
-        isDraining = true; needsWidgetHabitRefresh = false; defer { isDraining = false }
+        isDraining = true
+        needsWidgetHabitRefresh = false
+        needsReviewRefresh = false
+        defer { isDraining = false }
         try Task.checkCancellation()
         let recovering = Set(try inbox.processingFiles().map(\.path))
         let files = try inbox.claimBatch()
         var records: [(URL, InboxRecord)] = []
         for file in files {
             do { records.append((file, try inbox.read(file))) }
-            catch InboxError.malformedRecord { try inbox.quarantine(file, reason: "malformedRecord"); needsWidgetHabitRefresh = true }
-            catch InboxError.unknownVersion { try inbox.quarantine(file, reason: "unknownVersion"); needsWidgetHabitRefresh = true }
+            catch InboxError.malformedRecord { try quarantine(file, reason: "malformedRecord"); needsWidgetHabitRefresh = true }
+            catch InboxError.unknownVersion { try quarantine(file, reason: "unknownVersion"); needsWidgetHabitRefresh = true }
         }
         // Preserve processing recovery priority, then deterministic order inside each batch.
         records.sort {
@@ -48,19 +52,19 @@ import MadarInbox
             guard !shouldPause() else { return false }
             let active = try generation()
             guard active.permits(record) else {
-                try inbox.retainForResolution(file, reason: "generationChanged"); continue
+                try unresolved(file, record: record, reason: "generationChanged"); continue
             }
             // The embedded source is a value, never proof of a user-authorized app call.
             // Foundation app-only writes use the direct UI bus; transport cannot disable locks.
             guard CommandBus.supportedCommandNames.contains(record.command.name) else {
-                try inbox.quarantine(file, reason: "invalidCommand")
+                try quarantine(file, reason: "invalidCommand")
                 if habitID(in: record.command) != nil { needsWidgetHabitRefresh = true }
                 continue
             }
             if CommandBus.appOnlyCommandNames.contains(record.command.name) { continue } // needsApp; retain for explicit app resolution
             if let denial = authorization(record.command) {
                 if denial.status == .rejected {
-                    try inbox.quarantine(file, reason: "invalidCommand")
+                    try quarantine(file, reason: "invalidCommand")
                     if habitID(in: record.command) != nil { needsWidgetHabitRefresh = true }
                 }
                 continue // needsUnlock/needsApp preserve the accepted delivery
@@ -69,16 +73,16 @@ import MadarInbox
             // Check only when no receipt survives: scoped receipt replay remains authoritative
             // during recovery after save but before the refresh/completion-marker checkpoint.
             if !(try hasReceipt(record.command.commandID)), try inbox.wasCommitted(commandID: record.command.commandID) {
-                try inbox.retainForResolution(file, reason: "legacyIdentityAmbiguous"); continue
+                try unresolved(file, record: record, reason: "legacyIdentityAmbiguous"); continue
             }
             let outcome = try await bus.execute(record.command, now: now, generationID: active.generationID)
             switch outcome.status {
             case .needsApp, .needsUnlock:
-                if outcome.reason == "receiptGenerationMismatch" { try inbox.retainForResolution(file, reason: "generationChanged") }
-                else if outcome.reason == "receiptGenerationUnknown" { try inbox.retainForResolution(file, reason: "legacyIdentityAmbiguous") }
+                if outcome.reason == "receiptGenerationMismatch" { try unresolved(file, record: record, reason: "generationChanged") }
+                else if outcome.reason == "receiptGenerationUnknown" { try unresolved(file, record: record, reason: "legacyIdentityAmbiguous") }
                 continue // recoverable; no deletion or false success
             case .rejected:
-                try inbox.quarantine(file, reason: "invalidCommand")
+                try quarantine(file, reason: "invalidCommand")
                 if habitID(in: record.command) != nil { needsWidgetHabitRefresh = true }
             case .applied, .duplicate:
                 try Task.checkCancellation()
@@ -86,7 +90,7 @@ import MadarInbox
                 try Task.checkCancellation()
                 // Restore cannot run during an app drain, but guard unexpected rebinding too.
                 guard try generation().generationID == active.generationID else {
-                    try inbox.retainForResolution(file, reason: "generationChanged"); continue
+                    try unresolved(file, record: record, reason: "generationChanged"); continue
                 }
                 try inbox.markCommitted(commandID: record.command.commandID, generationID: active.generationID)
                 try inbox.acknowledge(file)
@@ -94,6 +98,17 @@ import MadarInbox
             }
         }
         return true
+    }
+
+    private func quarantine(_ file: URL, reason: String) throws {
+        try inbox.quarantine(file, reason: reason)
+        needsReviewRefresh = true
+    }
+
+    private func unresolved(_ file: URL, record: InboxRecord, reason: String) throws {
+        try inbox.retainForResolution(file, reason: reason)
+        needsReviewRefresh = true
+        if habitID(in: record.command) != nil { needsWidgetHabitRefresh = true }
     }
 
     private func habitID(in command: CommandEnvelope) -> UUID? {

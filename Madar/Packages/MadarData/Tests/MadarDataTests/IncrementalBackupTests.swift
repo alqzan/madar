@@ -155,7 +155,7 @@ import Testing
         let prior = try await coordinator.export(kind: .automatic), fingerprint = try BackupArtifact.fingerprint(file: prior.fileURL)
         let cancel = BackupCancellation()
         await #expect(throws: BackupOperationError.cancelled) {
-            try await coordinator.export(kind: .automatic, progress: { if $0.phase == .writing { cancel.cancel() } }, cancellation: cancel)
+            try await coordinator.export(kind: .automatic, progress: { if $0.phase == .writing { cancel.cancel() } }, cancellation: cancel, now: prior.createdAt.addingTimeInterval(3600))
         }
         #expect(try coordinator.catalog().map(\.id) == [prior.id]); #expect(try BackupArtifact.fingerprint(file: prior.fileURL) == fingerprint)
         #expect(try FileManager.default.contentsOfDirectory(atPath: coordinator.backupDirectory.path).allSatisfy { !$0.hasSuffix(".partial") })

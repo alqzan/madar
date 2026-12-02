@@ -124,7 +124,7 @@ import MadarData
         _ = try await fixture.backup.restore(previewID: preview.id, mode: .replace, progress: { _ in })
         XCTAssertEqual(fixture.keys.reads, 1); XCTAssertEqual(fixture.keys.writes, 2)
         XCTAssertNotEqual(fixture.store.binding.generationID, generation)
-        XCTAssertEqual(try fixture.backup.coordinator.catalog().filter { $0.kind == .automatic }.count, 1)
+        XCTAssertEqual(try fixture.backup.coordinator.catalog().filter { $0.kind == .safety }.count, 1)
         XCTAssertFalse(fixture.session.maintenanceInProgress)
     }
 }

@@ -27,6 +27,7 @@ public struct ParsedBankMessage: Equatable, Sendable {
     public var minimumDueMinor: Int?
     public var dueDate: Date?
     public var balanceMinor: Int?
+    public var balanceCurrency: String?
     public var statedHomeMinor: Int?
     /// The owner's own account tail when the message prints it apart from the card: the debited account of a purchase or
     /// outgoing transfer, the receiving account of an incoming transfer. Never inferred; nil when not printed.
@@ -110,8 +111,8 @@ public enum BankWalletIdentity {
 }
 
 public enum BankMessageParser {
-    /// 3 (11 Nov 2026): printed extras, instalments and service-word merchants; stored rows below it are re-read once (D8).
-    public static let version = 3
+    /// 4: balances carry their own currency. Earlier messages receive the one-time D8 re-read.
+    public static let version = 4
 
     /// Digits and separators unified (Arabic-Indic → ASCII, «٫» → ".", «٬» → ","), tatweel removed; lines kept.
     public static func clean(_ text: String) -> String {
@@ -300,7 +301,8 @@ public enum BankMessageParser {
 
     /// `receivedAt` (the phone's receive time) settles two-digit dates that read both ways, «25-10-19» vs «19-10-25».
     /// `arrivalKnown` is false when `receivedAt` is only the time the owner pasted the message: a relative due day is then left undated.
-    public static func parse(_ text: String, timeZone: TimeZone, exponents: CurrencyExponents = .specified, homeCurrency: String = "SAR", receivedAt: Date? = nil, sender: String? = nil, trackedWallets: [String] = [], arrivalKnown: Bool = true) -> ParsedBankMessage {
+    public static func parse(_ text: String, timeZone: TimeZone, exponents: CurrencyExponents = .specified, homeCurrency: String = "SAR", receivedAt: Date? = nil, sender: String? = nil, trackedWallets: [String] = [], arrivalKnown: Bool = true,
+                             accountCurrency: ((ParsedBankMessage) -> String?)? = nil) -> ParsedBankMessage {
         let t = clean(text)
         // Owner, 19 Oct: the telecom sender «stc» (not stc pay / STC Bank) sends balance and offers only — ignore it all.
         let kind = ["stc", "stc-ad"].contains(sender?.lowercased().trimmingCharacters(in: .whitespaces) ?? "") ? .marketing : classify(text)
@@ -326,16 +328,6 @@ public enum BankMessageParser {
         }
         if let stated = labelledAmount(t, ["بما يعادل", "ما يعادل", "equivalent", "المبلغ بالريال"], exponents), stated.currency == homeCurrency, result.currency != homeCurrency {
             result.statedHomeMinor = stated.minor
-        }
-        // The balance is the figure that follows its own label («الرصيد المتوفر: SAR -12.50», «رصيد: 1250.00», «والرصيد USD 10.00»),
-        // never another figure on the same line, and the printed sign is kept. A currency word before the number is allowed.
-        if let raw = first(#"(?mi)^[^\n]*?(?:الرصيد المتوفر|الرصيد المتاح|رصيد المحفظ[هة]|الرصيد|رصيد|(?<!الحد )المتاح|Avl\.?\s*Bal(?:ance)?|Available\s+Balance|Wallet\s+balance|Balance)\s*[:：]?\s*(?:(?:SAR|SR|USD|EUR|AED|GBP|ر\.س)\s*)?(-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|-?\d+(?:\.\d+)?)"#, in: t),
-           let exp = exponents.exponent(result.currency ?? homeCurrency), let minor = minorUnits(raw.replacingOccurrences(of: "-", with: ""), exponent: exp) {
-            result.balanceMinor = raw.hasPrefix("-") ? -minor : minor
-            // BSF credit card: «الرصيد المتوفر» printed after the «total due» line is the available credit, not a balance.
-            if matches(t, #"ائتمانية"#), matches(t, #"(?:المبلغ\s+)?الإجمالي\s+المستحق|إجمالي\s+المبلغ\s+المستحق"#), matches(t, #"الرصيد\s+المتوفر|الرصيد\s+المتاح"#) {
-                result.availableLimitMinor = result.balanceMinor; result.balanceMinor = nil
-            }
         }
         // A starred number after the word «بطاقة» is the card even when an account tail is printed first («من حساب *1234 / الى بطاقة **5678»).
         result.last4 = first(#"(?:بطاقة|ببطاقة|للبطاقة)\s*:?\s*\*+\s?(\d{4})(?!\d)"#, in: t)
@@ -508,6 +500,17 @@ public enum BankMessageParser {
             let notice = matches(t, #"تحديث|يسري\s+العرض|الشروط\s+والأحكام|لعدم\s+السداد|استمتع|ترشيحك|للاستثمار|بعائد|طرح|مبروك|Congratulations|https?://"#)
             return ParsedBankMessage(kind: notice ? .marketing : .unknown)
         }
+        if let balance = balanceField(t, exponents) {
+            let code = balance.currency ?? accountCurrency?(result) ?? homeCurrency
+            if let exponent = exponents.exponent(code), let absolute = minorUnits(balance.number.trimmingCharacters(in: CharacterSet(charactersIn: "-")), exponent: exponent) {
+                let amount = balance.number.hasPrefix("-") ? -absolute : absolute
+                if matches(t, #"ائتمانية"#), matches(t, #"(?:المبلغ\s+)?الإجمالي\s+المستحق|إجمالي\s+المبلغ\s+المستحق"#), matches(t, #"الرصيد\s+المتوفر|الرصيد\s+المتاح"#) {
+                    result.availableLimitMinor = amount
+                } else {
+                    result.balanceMinor = amount; result.balanceCurrency = code
+                }
+            }
+        }
         return result
     }
 
@@ -546,13 +549,34 @@ public enum BankMessageParser {
         return text[end...].range(of: "^\\s+(?:\(alternatives))(?![\\u0621-\\u064A])", options: .regularExpression) != nil
     }
 
-    /// "42.00 SAR", "SAR 42", "بـ 18.50 ر.س", "15,000.00 ريال" → minor units by the currency's exponent.
-    static func amounts(_ text: String, _ exponents: CurrencyExponents) -> [(minor: Int, currency: String, range: Range<String.Index>)] {
-        let number = #"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"#
+    private static func currencyTokens(_ exponents: CurrencyExponents) -> ([(String, String)], String) {
         let knownWords = Set(currencyWords.map(\.0))
         let words = currencyWords + exponents.exponents.keys.sorted().filter { !knownWords.contains($0) }.map { ($0, $0) }
         // A multi-word name tolerates any run of spaces between its words («ريال  عماني»).
         let codes = words.map { NSRegularExpression.escapedPattern(for: $0.0).replacingOccurrences(of: " ", with: "\\s+") }.joined(separator: "|")
+        return (words, codes)
+    }
+
+    /// Only the amount adjacent to the balance label can supply its sign, digits and currency.
+    private static func balanceField(_ text: String, _ exponents: CurrencyExponents) -> (number: String, currency: String?)? {
+        let label = #"(?mi)(?:الرصيد المتوفر|الرصيد المتاح|رصيد المحفظ[هة]|الرصيد|رصيد|(?<!الحد )المتاح|Avl\.?\s*Bal(?:ance)?|Available\s+Balance|Wallet\s+balance|Balance)\s*[:：]?\s*"#
+        let (words, codes) = currencyTokens(exponents)
+        let number = #"(-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|-?\d+(?:\.\d+)?)"#
+        let pattern = label + #"(?:(\#(codes))\h*)?"# + number + #"(?:\h*(\#(codes))(?![A-Za-z]))?"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let amount = Range(match.range(at: 2), in: text) else { return nil }
+        let rawCurrency = [1, 3].compactMap { Range(match.range(at: $0), in: text) }.first
+        let word = rawCurrency.map { text[$0].split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+        let code = word.flatMap { token in words.first { $0.0.caseInsensitiveCompare(token) == .orderedSame }?.1 }
+        if let rawCurrency, let word, nationalityNouns.contains(word), followedByNationality(text, after: rawCurrency.upperBound) { return nil }
+        return (String(text[amount]), code)
+    }
+
+    /// "42.00 SAR", "SAR 42", "بـ 18.50 ر.س", "15,000.00 ريال" → minor units by the currency's exponent.
+    static func amounts(_ text: String, _ exponents: CurrencyExponents) -> [(minor: Int, currency: String, range: Range<String.Index>)] {
+        let number = #"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"#
+        let (words, codes) = currencyTokens(exponents)
         let pattern = "(?:\(number)\\s*(\(codes))(?![A-Za-z]))|(?:(?<![A-Za-z])(\(codes))\\s*\(number))"
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return [] }
         let ns = text as NSString

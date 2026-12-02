@@ -25,8 +25,9 @@ assert 'SwiftData' not in links and 'CoreData' not in links, links
 with tempfile.TemporaryDirectory(prefix='MadarInboxSynthetic-') as folder:
     directory = Path(folder)
     generation = str(uuid.uuid4())
+    habit = str(uuid.uuid4())
     ids = [str(uuid.uuid4()), str(uuid.uuid4())]
-    processes = [subprocess.Popen([producer, str(directory / 'PendingInbox'), identity, source, generation, str(uuid.uuid4())],
+    processes = [subprocess.Popen([producer, str(directory / 'PendingInbox'), identity, source, generation, str(uuid.uuid4()), habit],
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
                  for identity, source in zip(ids, ['notification', 'widget'])]
     outputs = [process.communicate(timeout=20) for process in processes]
@@ -34,14 +35,11 @@ with tempfile.TemporaryDirectory(prefix='MadarInboxSynthetic-') as folder:
     assert not list(directory.rglob('*.store')), 'A producer opened a writable store'
     assert len(list((directory / 'PendingInbox/pending').glob('*.jsonl'))) == 2
     # Same stable command identity may arrive in another immutable delivery file.
-    subprocess.run([producer, str(directory / 'PendingInbox'), ids[0], 'notification', generation, str(uuid.uuid4())], check=True, capture_output=True)
-    counts = json.loads(subprocess.check_output([consumer, folder, generation], text=True))
-    assert counts == {'rows': 1, 'receipts': 2, 'statuses': ['applied', 'duplicate'], 'refreshes': 3, 'unacknowledged': 0}, counts
-    report = {'fixtureVersion': 1, 'platform': 'macOS independent producer processes / one app consumer',
+    subprocess.run([producer, str(directory / 'PendingInbox'), ids[0], 'notification', generation, str(uuid.uuid4()), habit], check=True, capture_output=True)
+    counts = json.loads(subprocess.check_output([consumer, folder, generation, habit], text=True))
+    assert counts == {'rows': 2, 'receipts': 2, 'statuses': ['applied', 'applied'], 'refreshes': 3, 'unacknowledged': 0}, counts
+    report = {'fixtureVersion': 2, 'platform': 'macOS independent producer processes / one app consumer',
               'producerStoreFiles': 0, 'producerLinksSwiftData': False, 'sources': ['notification', 'widget'],
               'deliveries': 3, 'commandIDs': 2, 'counts': counts, 'passed': True,
               'boundary': 'Synthetic durable inbox and production bus/drainer only; no physical notification, widget, protection or app lifecycle test.'}
-    output = root / 'Artifacts/inbox-process.json'
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
     print(json.dumps(report, ensure_ascii=False))

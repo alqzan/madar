@@ -28,7 +28,7 @@ struct RejectedActionsRow: View {
                         Image(systemName: "exclamationmark.arrow.trianglehead.2.clockwise.rotate.90").font(.system(size: 18)).frame(width: 28).foregroundStyle(theme.accent)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(title).font(MadarTypography.body().bold())
-                            Text(readFailed ? "تعذّرت قراءة الطلبات. افتح الصفحة لإعادة المحاولة." : "طلبات من الودجة أو الاختصارات رفضها التطبيق")
+                            Text(readFailed ? "تعذّرت قراءة الطلبات. افتح الصفحة لإعادة المحاولة." : "طلبات تحتاج مراجعتك")
                                 .font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk)
                         }
                         Spacer(minLength: 8)
@@ -39,10 +39,8 @@ struct RejectedActionsRow: View {
                 .buttonStyle(.madarPlain).accessibilityIdentifier("settings-rejected-actions")
             }
         }
-        .task(id: scenePhase) {
-            guard scenePhase == .active, !updating else { return }
-            updating = true
-            defer { updating = false }
+        .task(id: "\(scenePhase)-\(ObjectIdentifier(session.container))-\(session.inboxReviewRevision)") {
+            guard scenePhase == .active else { return }
             do {
                 #if DEBUG
                 let environment = ProcessInfo.processInfo.environment
@@ -53,11 +51,11 @@ struct RejectedActionsRow: View {
                 }
                 #endif
                 let listed = try await session.rejectedActions()
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, !updating else { return }
                 items = listed
                 readFailed = false
             } catch {
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, !updating else { return }
                 readFailed = true
             }
         }
@@ -75,6 +73,7 @@ private struct RejectedActionsPage: View {
     @Binding var items: [PendingInbox.RejectedDelivery]
     @Binding var readFailed: Bool
     @Binding var updating: Bool
+    @State private var actionFailed = false
     @Environment(\.roomTheme) private var theme
     @Environment(\.dismiss) private var dismiss
 
@@ -87,12 +86,20 @@ private struct RejectedActionsPage: View {
                     .buttonStyle(.bordered).frame(minHeight: 44)
                     .disabled(updating).accessibilityIdentifier("rejected-actions-reload")
             } else {
-                Text("هذه طلبات وصلت من الودجة أو الاختصارات ولم يقبلها التطبيق. أعد المحاولة أو تجاهلها.")
+                Text("راجع الطلبات الواردة من الودجات والاختصارات، ثم أعد المحاولة أو تجاهلها.")
+                    .font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk)
+            }
+            if actionFailed {
+                Text("تعذّر إكمال الإجراء. أعد المحاولة.")
                     .font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk)
             }
             ForEach(items) { item in
                 VStack(alignment: .leading, spacing: 10) {
                     Text(Self.title(item.commandName)).font(MadarTypography.body().bold())
+                    if item.requiresResolution {
+                        Text("تحقّق من تسجيله في بياناتك الحالية قبل إعادته.")
+                            .font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk)
+                    }
                     if let issuedAt = item.issuedAt {
                         Text(session.dateLabels(GregorianDay.containing(issuedAt, in: session.activePlace.timeZone)).combined)
                             .font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk)
@@ -113,9 +120,15 @@ private struct RejectedActionsPage: View {
     private func act(_ item: PendingInbox.RejectedDelivery, retry: Bool) {
         guard !readFailed, !updating else { return }
         updating = true
+        actionFailed = false
         Task {
             defer { updating = false }
-            if retry { await session.retryRejectedAction(item) } else { await session.dismissRejectedAction(item) }
+            do {
+                if retry { try await session.retryRejectedAction(item) }
+                else { try await session.dismissRejectedAction(item) }
+            } catch {
+                actionFailed = true
+            }
             await load()
         }
     }
@@ -153,13 +166,30 @@ extension AppSession {
         let inbox = pendingInbox
         return try await Task.detached(priority: .utility) { try inbox.rejectedDeliveries() }.value
     }
-    func retryRejectedAction(_ item: PendingInbox.RejectedDelivery) async {
+    func retryRejectedAction(_ item: PendingInbox.RejectedDelivery) async throws {
+        guard !maintenanceInProgress else { throw BackupOperationError.busy }
         let inbox = pendingInbox, name = item.fileName
-        _ = await Task.detached { try? inbox.retryRejected(fileName: name) }.value
-        _ = try? await drainInbox()
+        if item.requiresResolution {
+            let generation = try inboxGeneration().generationID
+            try inbox.retryUnresolved(fileName: name, generationID: generation) { id in
+                if try inbox.wasCommitted(commandID: id, generationID: generation) { return nil }
+                if try commandAdapter.hasReceipt(commandID: id, generationID: generation) { return id }
+                if try inbox.wasCommitted(commandID: id) || commandAdapter.hasReceipt(commandID: id) {
+                    let retryID = StableIdentity.uuid(for: "InboxRetry:\(generation.uuidString):\(id.uuidString)")
+                    return try inbox.wasCommitted(commandID: retryID, generationID: generation) ? nil : retryID
+                }
+                return id
+            }
+        } else {
+            try await Task.detached { try inbox.retryRejected(fileName: name) }.value
+        }
+        _ = try await drainInbox()
     }
-    func dismissRejectedAction(_ item: PendingInbox.RejectedDelivery) async {
-        let inbox = pendingInbox, name = item.fileName
-        _ = await Task.detached { try? inbox.dismissRejected(fileName: name) }.value
+
+    func dismissRejectedAction(_ item: PendingInbox.RejectedDelivery) async throws {
+        let inbox = pendingInbox
+        try await Task.detached {
+            try inbox.dismissRejected(fileName: item.fileName, requiresResolution: item.requiresResolution)
+        }.value
     }
 }

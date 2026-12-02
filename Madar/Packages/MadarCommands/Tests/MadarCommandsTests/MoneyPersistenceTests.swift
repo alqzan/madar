@@ -860,10 +860,13 @@ import MadarInbox
         // Once a movement is filed in the new cycle, its undo is refused.
         let again = UUID()
         #expect(try await f.run("money.confirmSalary", ["id": .string(salary.id.uuidString)], id: again).status == .applied)
-        _ = try await f.ingest("شراء مدى Apple Pay\nبطاقة *3333\n12.00 SAR\nلدى: Water\n2026-10-16 14:00")
+        // Confirm a morning purchase after opening the noon salary; both confirmation orders assign the salary day to it.
+        _ = try await f.ingest("شراء مدى Apple Pay\nبطاقة *3333\n12.00 SAR\nلدى: Water\n2026-10-16 08:00")
         let water = try #require(try ModelContext(f.container).fetch(FetchDescriptor<MoneyTransaction>()).first { $0.amountMinor == 1_200 })
         #expect(try await f.run("money.confirmTransaction", ["id": .string(water.id.uuidString)]).status == .applied)
         #expect(try f.transaction(water.id).cycleID == again)
+        let waterAllocations = try ModelContext(f.container).fetch(FetchDescriptor<Allocation>()).filter { $0.transactionID == water.id && $0.deletedAt == nil }
+        #expect(!waterAllocations.isEmpty && waterAllocations.allSatisfy { $0.cycleID == again })
         await #expect(throws: MoneyCommandError.undoSuperseded) { try await f.run("system.undo", ["undoToken": .string(again.uuidString)]) }
         #expect(try ModelContext(f.container).fetch(FetchDescriptor<Cycle>()).first { $0.id == again }?.deletedAt == nil)
         // A salary dated before the open cycle never opens a second cycle beside it.
@@ -873,6 +876,34 @@ import MadarInbox
         #expect(try ModelContext(f.container).fetch(FetchDescriptor<Cycle>()).filter { $0.deletedAt == nil && $0.closedAt == nil }.count == 1)
         #expect(!MoneyCommandPayload.validate(name: "money.confirmSalary", payload: ["id": .string(salary.id.uuidString), "remainderTo": .string("goal")]))
     }
+    @Test func openingSalaryMovesRefundsWithTheirOriginalPurchases() async throws {
+        let f = try MoneyFixture(); defer { f.clean() }; try await f.setup()
+        let setup = ModelContext(f.container)
+        let old = Cycle(); old.start = try GregorianDay("2026-09-26").date(in: ActivePlace.riyadh.timeZone)
+        old.expectedEnd = f.now; old.dailyAllowanceMinor = 20_000; setup.insert(old); try setup.save()
+        var pairs: [(purchase: UUID, refund: UUID)] = []
+        for (shop, date, amount) in [("Earlier", "2026-10-14", "30"), ("Morning", "2026-10-16", "40")] {
+            _ = try await f.ingest("شراء مدى\nبطاقة *3333\nمبلغ: \(amount) SAR\nلدى: \(shop)\n\(date) 08:00")
+            let purchase = try #require(try ModelContext(f.container).fetch(FetchDescriptor<MoneyTransaction>()).first { $0.kind == "expense" && $0.reviewState != "ok" })
+            #expect(try await f.run("money.confirmTransaction", ["id": .string(purchase.id.uuidString)]).status == .applied)
+            _ = try await f.ingest("استرداد مبلغ\nبطاقة *3333\nمبلغ: \(amount) SAR\nمن: \(shop)\n2026-10-16 09:00")
+            let refund = try #require(try ModelContext(f.container).fetch(FetchDescriptor<MoneyTransaction>()).first { $0.kind == "refund" && $0.reviewState != "ok" })
+            #expect(try await f.run("money.confirmTransaction", ["id": .string(refund.id.uuidString), "relatedTransactionID": .string(purchase.id.uuidString)]).status == .applied)
+            pairs.append((purchase.id, refund.id))
+        }
+        _ = try await f.ingest("راتب\n*1111\n15000.00 SAR\n2026-10-16 12:00")
+        let salary = try #require(try ModelContext(f.container).fetch(FetchDescriptor<MoneyTransaction>()).first { $0.kind == "salary" })
+        let opened = UUID()
+        #expect(try await f.run("money.confirmSalary", ["id": .string(salary.id.uuidString)], id: opened).status == .applied)
+        let allocations = try ModelContext(f.container).fetch(FetchDescriptor<Allocation>()).filter { $0.deletedAt == nil }
+        for (pair, expected) in zip(pairs, [old.id, opened]) {
+            #expect(try f.transaction(pair.purchase).cycleID == expected)
+            #expect(try f.transaction(pair.refund).cycleID == expected)
+            let postings = allocations.filter { $0.transactionID == pair.refund }
+            #expect(!postings.isEmpty && postings.allSatisfy { $0.cycleID == expected })
+        }
+    }
+
     /// M5-V27: an incoming transfer becomes a learned salary source only after the owner opens and confirms the salary flow.
     @Test func confirmingIncomingTransferLearnsSourceAndUndoRemovesIt() async throws {
         let f = try MoneyFixture(); defer { f.clean() }; try await f.setup()

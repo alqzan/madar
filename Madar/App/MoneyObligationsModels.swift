@@ -6,8 +6,8 @@ import MadarMoney
 import MadarCommands
 
 /// One due amount: an unpaid instalment, a bill's or subscription's next occurrence, or a card statement.
-struct MoneyObligationDue: Identifiable, Equatable {
-    enum Group: String { case loan, installment, bill, subscription, statement }
+struct MoneyObligationDue: Identifiable, Equatable, Sendable {
+    enum Group: String, Sendable { case loan, installment, bill, subscription, statement }
     var id: String
     var obligationID: UUID?
     var group: Group
@@ -81,18 +81,23 @@ extension AppMoneyService {
 
     func loadObligations(at instant: Date? = nil) throws -> MoneyObligationsReading {
         try requireReadableStore()
-        let context = ModelContext(app.container), now = instant ?? app.prayerNow(), zone = app.activePlace.timeZone, home = app.string("core.currency")
+        return try Self.readObligations(context: ModelContext(app.container), now: instant ?? app.prayerNow(),
+                                        zone: app.activePlace.timeZone, home: app.string("core.currency"), digits: digits)
+    }
+
+    nonisolated static func readObligations(context: ModelContext, now: Date, zone: TimeZone, home: String,
+                                            digits: MadarNumberFormatter, includesSubscriptionSuggestions: Bool = true) throws -> MoneyObligationsReading {
         let repo = MoneyRepository(context: context)
         let today = try DiaryLineRenderer.today(context: context, now: now)
         let cycle = try repo.cycle(at: now)
         let start = cycle?.startDay ?? today, end = cycle?.expectedEndDay ?? today.adding(days: 30)
-        func live<T: MadarRecordModel>(_ row: T) -> Bool { (try? row.record().isLive) == true }
-        let liveObligations = try context.fetch(FetchDescriptor<Obligation>()).filter(live)
+        // Stored properties only: this runs off the main actor, and a live row is one never deleted or merged away.
+        let liveObligations = try context.fetch(FetchDescriptor<Obligation>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil }))
         let obligations = liveObligations.filter { $0.currency == home }
-        let items = try context.fetch(FetchDescriptor<InstallmentItem>()).filter(live)
+        let items = try context.fetch(FetchDescriptor<InstallmentItem>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil }))
         let confirmed = try repo.confirmedTransactions()
         let paidBills = confirmed.filter { $0.obligationID != nil }
-        let subscriptionSuggestions = SubscriptionSuggestionEngine.suggestions(
+        let subscriptionSuggestions = includesSubscriptionSuggestions ? SubscriptionSuggestionEngine.suggestions(
             charges: confirmed.filter { $0.currency.uppercased() == home.uppercased() }.map {
                 .init(id: $0.id.uuidString, kind: $0.kind, reviewState: $0.reviewState, source: $0.source,
                       merchant: $0.merchant, counterparty: $0.counterparty, currency: $0.currency, amountMinor: $0.amountMinor,
@@ -100,7 +105,7 @@ extension AppMoneyService {
                       obligationID: $0.obligationID?.uuidString, at: $0.eventAt)
             },
             existingObligationNames: liveObligations.filter { $0.kind == "bill" || $0.kind == "subscription" }.map(\.name),
-            now: now, timeZone: zone)
+            now: now, timeZone: zone) : []
         var calendar = Calendar(identifier: .gregorian); calendar.timeZone = zone
 
         // Every unpaid instalment, with its plan's progress.
@@ -123,7 +128,6 @@ extension AppMoneyService {
         }
         // A bill falls once a month on its day (clamped); a month already paid by a linked movement is skipped.
         // M5-X00: a free schedule (bill or subscription) lists every unpaid due day the engine gives over the same months.
-        let digits = MadarNumberFormatter(style: app.string("core.numerals") == "western" ? .western : .hindi)
         func occurrences(_ bill: Obligation, months: Int) -> [MoneyObligationDue] {
             if let schedule = bill.recurrence {
                 guard let horizon = calendar.date(byAdding: .month, value: months, to: start.date(in: zone)) else { return [] }

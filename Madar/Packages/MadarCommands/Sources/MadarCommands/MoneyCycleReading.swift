@@ -19,6 +19,32 @@ public struct MoneyCycleReading: Sendable {
     public var planEnvelopes: [String: UUID]
 }
 
+/// A movement belongs to the newest salary day on or before its stored Madar day.
+struct MoneyCycleMembership {
+    private let starts: [(id: UUID, dayKey: String)]
+
+    init(context: ModelContext) throws {
+        let cycles = try context.fetch(FetchDescriptor<Cycle>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil },
+            sortBy: [SortDescriptor(\.start, order: .reverse), SortDescriptor(\.id)]))
+        guard !cycles.isEmpty else { starts = []; return }
+        let policies = try context.fetch(FetchDescriptor<CyclePolicy>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil }))
+        let firstPolicies = Dictionary(grouping: policies, by: \.cycleID).compactMapValues { $0.map(\.effectiveFromDayKey).min() }
+        var prayer: PrayerRepository?
+        starts = try cycles.map { cycle in
+            if let day = firstPolicies[cycle.id] { return (cycle.id, day) }
+            // Legacy cycles without a frozen policy use their start's local day, as the cycle reading does.
+            let repository = try prayer ?? PrayerRepository(context: context)
+            prayer = repository
+            let day = GregorianDay.containing(cycle.start, in: repository.place(at: cycle.start).timeZone)
+            return (cycle.id, day.description)
+        }
+    }
+
+    func cycleID(for dayKey: String) -> UUID? {
+        starts.first { $0.dayKey <= dayKey }?.id
+    }
+}
+
 extension MoneyRepository {
     public func pendingDecisionCount() throws -> Int {
         // B2-15: two counting queries with the conditions in the store, not two whole-table reads filtered in memory.
@@ -28,8 +54,7 @@ extension MoneyRepository {
         return messages + manual
     }
 
-    /// Cycle membership uses the salary instant. Stored transaction days and the first policy's
-    /// day are authoritative, so later boundary/calendar choices cannot move old spending.
+    /// The instant selects the cycle to display or close. Movements and daily spending use their stored Madar days.
     public func cycle(at now: Date) throws -> MoneyCycleReading? {
         guard let cycle = try context.fetch(FetchDescriptor<Cycle>()).filter({ $0.deletedAt == nil && $0.mergedInto == nil && $0.start <= now && ($0.end == nil || now < $0.end!) }).max(by: { $0.start < $1.start }),
               let expectedEnd = cycle.expectedEnd else { return nil }

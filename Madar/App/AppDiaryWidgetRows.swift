@@ -29,10 +29,22 @@ extension AppSession {
             let labels = dateLabels(day)
             rows.append(.init(id: "thatDay", title: "في مثل هذا اليوم", value: excerpt(line.text), detail: labels.primary, secondDate: labels.secondary, route: "madar://notes"))
         }
-        let entries = AppDiaryService.visible((try? context.fetch(FetchDescriptor<Entry>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil }))) ?? [])
-        if let last = entries.filter({ !moneyEntries.contains($0.id.uuidString) && !excerpt($0.text).isEmpty }).max(by: { $0.eventAt < $1.eventAt }), let day = try? GregorianDay(last.dayKey) {
-            let labels = dateLabels(day)
-            rows.append(.init(id: "lastLine", title: "آخر سطر", value: excerpt(last.text), detail: labels.primary, secondDate: labels.secondary, route: route))
+        var revisions = FetchDescriptor<Entry>(predicate: #Predicate { $0.source == "revision" && $0.deletedAt == nil && $0.mergedInto == nil })
+        revisions.propertiesToFetch = [\.sourceID]
+        guard let liveRevisions = try? context.fetch(revisions) else { return rows }
+        let replaced = Set(liveRevisions.compactMap { $0.sourceID.flatMap(UUID.init(uuidString:)) })
+        var newest = FetchDescriptor<Entry>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil },
+                                            sortBy: [SortDescriptor(\.eventAt, order: .reverse)])
+        newest.fetchLimit = 1
+        while let last = (try? context.fetch(newest))?.first {
+            if !replaced.contains(last.id), !moneyEntries.contains(last.id.uuidString), !excerpt(last.text).isEmpty {
+                if let day = try? GregorianDay(last.dayKey) {
+                    let labels = dateLabels(day)
+                    rows.append(.init(id: "lastLine", title: "آخر سطر", value: excerpt(last.text), detail: labels.primary, secondDate: labels.secondary, route: route))
+                }
+                break
+            }
+            newest.fetchOffset = (newest.fetchOffset ?? 0) + 1
         }
         return rows
     }

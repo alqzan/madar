@@ -205,9 +205,8 @@ final class AppSession {
         }
         return stale.rows
     }
-    /// Caches for `AppBahwService.prayerLocation()` and `.today`, keyed by [prayerRevision, minute].
-    @ObservationIgnored var bahwLocationCache: (key: [Int], place: ActivePlace, options: PrayerCalculationOptions)?
-    @ObservationIgnored var bahwTodayCache: (key: [Int], day: GregorianDay)?
+    @ObservationIgnored var bahwLocationCache: (revision: Int, valid: Range<Date>, place: ActivePlace, options: PrayerCalculationOptions)?
+    @ObservationIgnored var bahwPrayerDays: (day: GregorianDay, place: ActivePlace, options: PrayerCalculationOptions, values: [PrayerDay])?
     /// The habit orbit reuses day starts and calendar periods while deriving its moving clock dot from the current instant.
     @ObservationIgnored var bahwHabitOrbitCache: BahwHabitOrbitSchedule?
     #if DEBUG
@@ -226,6 +225,7 @@ final class AppSession {
     let commandAdapter: DurableCommandAdapter
     let pendingInbox: PendingInbox
     @ObservationIgnored private var inboxDrainRequestedAgain = false
+    private(set) var inboxReviewRevision = 0
     @ObservationIgnored private lazy var inboxDrainer = InboxDrainer(inbox: pendingInbox, bus: bus, generation: { [weak self] in
         guard let self else { throw DataError.invalidValue("session unavailable") }
         return try self.inboxGeneration()
@@ -922,12 +922,11 @@ final class AppSession {
                     inboxDrainRequestedAgain = false
                     let completed = try await inboxDrainer.drain()
                     if inboxDrainer.needsWidgetHabitRefresh { widgetHabitRefreshPending = true }
+                    if inboxDrainer.needsReviewRefresh { inboxReviewRevision &+= 1 }
                     guard completed else { return false }
                 } while inboxDrainRequestedAgain
-                // A malformed/quarantined record may have an unreadable identity: keep all receipts.
-                let pinned: Set<UUID>
-                do { pinned = try pendingInbox.unacknowledgedCommandIDs() }
-                catch InboxError.malformedRecord { return true }
+                // An unreadable command pins every receipt but must leave media expiry running.
+                let pinned = try? pendingInbox.unacknowledgedCommandIDs()
                 try commandAdapter.purgeExpiredReceipts(pinnedIDs: pinned)
                 return true
             }
@@ -935,6 +934,7 @@ final class AppSession {
             // A terminal move can finish and then report a directory-sync error. Reconcile from
             // durable state so cleared snapshot claims cannot strand their actions across retries.
             widgetHabitRefreshPending = true
+            inboxReviewRevision &+= 1
             do { try reload(); try publishSnapshot(); widgetHabitRefreshPending = false } catch { }
             WidgetCenter.shared.reloadTimelines(ofKind: "MadarMaker")
             throw error
@@ -952,7 +952,7 @@ final class AppSession {
         }
         return drained
     }
-    private func inboxGeneration() throws -> InboxGeneration {
+    func inboxGeneration() throws -> InboxGeneration {
         let previous = try pendingInbox.currentGeneration()
         guard let managedStore else {
             return previous ?? .init(generationID: UUID(), acceptsUnstampedDeliveries: true)
@@ -960,11 +960,15 @@ final class AppSession {
         try managedStore.refreshIfNeeded()
         // The active pointer retains restore provenance; unstamped legacy files must stay
         // unresolved after replacement, including a crash before snapshot publication.
-        struct PointerProvenance: Decodable { let previousGenerationID: UUID? }
+        struct PointerProvenance: Decodable {
+            let previousGenerationID: UUID?
+            let previousGenerationIsSchemaMigration: Bool?
+        }
         let pointer = try JSONDecoder().decode(PointerProvenance.self, from: Data(contentsOf: managedStore.root.appending(path: "ActiveGeneration.json")))
         let changed = previous.map { $0.generationID != managedStore.binding.generationID } ?? false
         let permitsLegacy = pointer.previousGenerationID == nil && !changed && previous?.acceptsUnstampedDeliveries != false
-        return .init(generationID: managedStore.binding.generationID, acceptsUnstampedDeliveries: permitsLegacy)
+        return .init(generationID: managedStore.binding.generationID, acceptsUnstampedDeliveries: permitsLegacy,
+                     previousSchemaGenerationID: pointer.previousGenerationIsSchemaMigration == true ? pointer.previousGenerationID : nil)
     }
     func executeQuranCommand(_ name: String, payload: [String: MadarCore.JSONValue]) async throws -> CommandOutcome {
         guard beginWrite() else { throw BackupOperationError.busy }
@@ -1184,7 +1188,7 @@ final class AppSession {
             let delay = max(0, expiry.timeIntervalSince(self.prayerNow()))
             try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled else { return }
-            guard let pinned = try? self.pendingInbox.unacknowledgedCommandIDs() else { return }
+            let pinned = try? self.pendingInbox.unacknowledgedCommandIDs()
             try? self.commandAdapter.purgeExpiredReceipts(pinnedIDs: pinned, now: self.prayerNow())
         }
     }
@@ -1357,10 +1361,20 @@ final class AppSession {
             // The habit read is the heavy part; it runs off the main thread. `snapshotTask` stays set meanwhile so leaving the app
             // still publishes at once through `flushPendingSnapshot` (which cancels this task).
             let container = self.container, instant = self.prayerNow()
+            let generation = self.storeGeneration
+            let hidden = self.bool("core.hideMoneyOutside")
+            async let money = self.moneyWidgetPayloadOffMain(hidden: hidden, at: instant)
             let rows = await Task.detached(priority: .utility) { try? HabitRepository(context: ModelContext(container)).readings(at: instant) }.value
+            let moneyPayload = await money
             guard !Task.isCancelled else { return }
             self.snapshotTask = nil
-            try? self.publishSnapshotNow(readHabitReadings: rows.map { rows -> () throws -> [HabitReading] in { rows } })
+            guard self.container === container, self.storeGeneration == generation,
+                  self.bool("core.hideMoneyOutside") == hidden else {
+                try? self.publishSnapshot()
+                return
+            }
+            try? self.publishSnapshotNow(at: instant, readHabitReadings: rows.map { rows -> () throws -> [HabitReading] in { rows } },
+                                         moneyPayload: moneyPayload)
             // Callers that reloaded every timeline right after asking ran before the files existed; reload once they do.
             WidgetCenter.shared.reloadAllTimelines()
         }
@@ -1372,8 +1386,9 @@ final class AppSession {
         try? publishSnapshotNow()
         WidgetCenter.shared.reloadAllTimelines()
     }
-    func publishSnapshotNow(readHabitReadings: (() throws -> [HabitReading])? = nil) throws {
-        let instant = prayerNow()
+    func publishSnapshotNow(at date: Date? = nil, readHabitReadings: (() throws -> [HabitReading])? = nil,
+                            moneyPayload: RoomWidgetSnapshot? = nil) throws {
+        let instant = date ?? prayerNow()
         var habitResult: Result<[HabitReading], Error>?
         func sharedHabitReadings() throws -> [HabitReading] {
             if let habitResult { return try habitResult.get() }
@@ -1397,12 +1412,17 @@ final class AppSession {
         }
         let snapshot = SnapshotEnvelope(name: "foundation", generatedAt: instant, validUntil: instant.addingTimeInterval(3600), dayKey: key.dayKey, tzID: place.timeZoneID, privacy: SnapshotPrivacy(), payload: FoundationSnapshot(firstCalendar: string("core.firstCalendar"), numerals: string("core.numerals")))
         try snapshotStore.write(snapshot)
-        let watchDayEnd = try publishRoomWidgetSnapshots(at:instant,readHabitReadings:sharedHabitReadings)
+        let rooms = roomWidgetPayloads(locked: false, at: instant, readHabitReadings: sharedHabitReadings, moneyPayload: moneyPayload)
+        let book = mihbaraWidgetSnapshot(locked: false, at: instant)
+        let watchDayEnd = try publishRoomWidgetSnapshots(at: instant, readHabitReadings: sharedHabitReadings, rooms: rooms, book: book)
         publishPrayerNextSnapshot(at: instant, tzID: place.timeZoneID, dayKey: key.dayKey)
         let quran = AppQuranService(session: self, clock: { instant })
-        do { try snapshotStore.write(quran.widgetSnapshot()); WidgetCenter.shared.reloadTimelines(ofKind: "MadarQuran") }
+        let quranSnapshot = Result { try quran.widgetSnapshot() }
+        do { try snapshotStore.write(quranSnapshot.get()); WidgetCenter.shared.reloadTimelines(ofKind: "MadarQuran") }
         catch { try? redactQuranWidgetSnapshot() }
-        try publishWidgetCatalog(at: instant, readHabitReadings: sharedHabitReadings)
+        let inputs = WidgetMakerInputs(quran: try? quranSnapshot.get().payload, rooms: rooms, book: book,
+                                       prayer: snapshotStore.read("prayerNext", as: PrayerNextSnapshot.self, now: instant)?.payload)
+        try publishWidgetCatalog(at: instant, readHabitReadings: sharedHabitReadings, inputs: inputs)
 #if os(iOS)
         publishWatchDashboard(at: instant, dayKey: key.dayKey, timeZoneID: place.timeZoneID, dayEnd: watchDayEnd)
 #endif

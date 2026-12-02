@@ -126,7 +126,8 @@ import MadarCore
         XCTAssertEqual(session.string("core.backup"), "manual")
         XCTAssertFalse(session.maintenanceInProgress)
         let after = try await backup.status()
-        XCTAssertEqual(after.automaticCount, 1)
+        // The safety copy taken before a restore has its own kind, so it never pushes out the four automatic copies.
+        XCTAssertEqual(after.automaticCount, 0)
         // The same session's already-created bus follows the promoted generation.
         try await session.applySettingsAndWait(["core.firstCalendar": .string("hijri")])
         let reopened = try ManagedDataStore(root: managed.root, commandLockURL: managed.commandLockURL)

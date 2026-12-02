@@ -7,6 +7,8 @@ struct ManagedPointer: Codable {
     /// The account this generation has mirrored under, kept even after sync is switched off, so a later switch can never
     /// attach the same rows to a different account.
     var mirroredAccountHash: String? = nil
+    /// A schema-only promotion keeps the prior generation's inbox deliveries applicable.
+    var previousGenerationIsSchemaMigration: Bool? = nil
 }
 struct RestoreJournal: Codable {
     enum Phase: String, Codable { case preparing, ready, promoted }
@@ -181,7 +183,7 @@ struct GenerationReady: Codable { let version: Int; let generationID: UUID; let 
         guard current.version == 1, current.generationID == binding.generationID else { throw BackupOperationError.invalidManagedStore }
         let identifier = enabled ? provisionedContainer : nil
         if enabled && identifier == nil { throw BackupOperationError.cloudRestoreUnsupported }
-        let pointer = ManagedPointer(version:1,generationID:current.generationID,previousGenerationID:current.previousGenerationID,accountHash:accountHash,cloudKitContainerIdentifier:identifier,mirroredAccountHash:enabled ? accountHash : current.mirroredAccountHash)
+        let pointer = ManagedPointer(version:1,generationID:current.generationID,previousGenerationID:current.previousGenerationID,accountHash:accountHash,cloudKitContainerIdentifier:identifier,mirroredAccountHash:enabled ? accountHash : current.mirroredAccountHash,previousGenerationIsSchemaMigration:current.previousGenerationIsSchemaMigration)
         let directory = generationDirectory(pointer.generationID)
         // The old container stays active until the replacement opens and the pointer is durable; a failure
         // leaves both exactly as they were. The caller hands the new container to every holder (bindContainer).

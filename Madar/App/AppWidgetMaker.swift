@@ -40,11 +40,10 @@ extension AppSession {
         try await executeDiaryCommand("widget.save", payload: ["id": .string(draft.id.uuidString), "name": .string(draft.name),
                                                              "familyID": .string(draft.familyID), "items": .array(draft.items.map(MadarCore.JSONValue.string)), "style": style])
     }
-    func publishWidgetCatalog(at now: Date, readHabitReadings: (() throws -> [HabitReading])? = nil) throws {
+    func publishWidgetCatalog(at now: Date, readHabitReadings: (() throws -> [HabitReading])? = nil, inputs: WidgetMakerInputs) throws {
         let service = AppBahwService(session: self, evaluationDate: now), day = service.today, dates = dateLabels(day)
         let locked = false // the app lock is removed (owner 10 Nov 2026); the widget payload still carries the field
         let drafts = try widgetMakerDrafts()
-        let inputs = locked || drafts.isEmpty ? nil : widgetMakerInputs(at: now, readHabitReadings: readHabitReadings)
         let configs = try drafts.map { draft in
             WidgetCatalogSnapshot.Config(id: draft.id, name: locked ? "ودجة مدار" : draft.name, familyID: draft.familyID,
                                          styleJSON: try JSONEncoder().encode(draft.style), rows: locked ? [] : widgetMakerRows(draft, at: now, readHabitReadings: readHabitReadings, inputs: inputs))

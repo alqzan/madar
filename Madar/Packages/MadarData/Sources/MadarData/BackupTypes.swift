@@ -4,7 +4,16 @@ import SwiftData
 public enum BackupOperationError: Error, Equatable, Sendable {
     case busy, cancelled, cloudRestoreUnsupported, invalidManagedStore, stalePreview, backupNotConfigured, nonceExhausted, simulatedInterruption(String), adoptionRequiresEmptyRoot
 }
-public enum BackupKind: String, Codable, Sendable { case manual, automatic }
+public enum BackupKind: String, Codable, Sendable {
+    case manual, automatic, safety
+    var retentionLimit: Int? {
+        switch self {
+        case .manual: nil
+        case .automatic: 4
+        case .safety: 2
+        }
+    }
+}
 public enum RestoreMode: String, Codable, Sendable { case merge, replace }
 public struct BackupProgress: Sendable {
     public enum Phase: String, Sendable { case reading, decrypting, validating, automaticBackup, encrypting, writing, staging, promoting, completed }
@@ -19,12 +28,14 @@ public final class BackupCancellation: @unchecked Sendable {
 }
 public struct BackupReceipt: Codable, Sendable {
     public let id: UUID; public let fileURL: URL; public let createdAt: Date; public let kind: BackupKind; public let generationID: UUID; public let sha256: String; public let counts: [String:Int]
+    // Older catalogues lack this index. Their backups remain available and never suppress a fresh export.
+    var recordsFingerprint: String? = nil
 }
 public struct RestorePreview: Sendable {
     public let id: UUID; public let fileURL: URL; public let fileName: String; public let createdAt: Date
     public let counts: [String:Int]; public let currentCounts: [String:Int]; public let additions: Int; public let updates: Int; public let deletions: Int
     public let earliestDate: Date?; public let latestDate: Date?; public let skippedCount: Int; public let warnings: [String]
-    let validated: ValidatedBackup; let fileHash: String; let generationID: UUID; let currentFingerprint: String
+    let validated: ValidatedBackup; public let fileHash: String; let generationID: UUID; let currentFingerprint: String
 }
 public struct RestoreResult: Sendable {
     public let generationID: UUID; public let restoredCount: Int; public let skippedCount: Int; public let automaticBackup: BackupReceipt; public let warnings: [String]

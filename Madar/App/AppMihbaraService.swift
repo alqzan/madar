@@ -1,3 +1,4 @@
+import MadarSnapshots
 import Foundation
 import CryptoKit
 import SwiftData
@@ -113,16 +114,7 @@ struct MihbaraHomeReading {
         guard !app.maintenanceInProgress else { throw BackupOperationError.busy }
         guard app.protectedDataAuthorized else { throw DataError.authenticationFailed }
         let c = ModelContext(app.container), now = instant ?? app.prayerNow(), day = try DiaryLineRenderer.today(context: c, now: now)
-        let storedBooks = try c.fetch(FetchDescriptor<Book>(predicate: #Predicate {
-            $0.deletedAt == nil && $0.mergedInto == nil
-        }))
-        var books: [MihbaraBook] = []
-        for row in storedBooks {
-            var page = row.currentPage
-            if row.kind == "paper", let data = row.locatorJSON, let position = try? JSONDecoder().decode(PaperBookPosition.self, from: data) { page = position.page }
-            books.append(MihbaraBook(id: row.id, title: row.title, author: row.author, shelf: row.shelf, pages: row.pages, page: page, finished: row.finishedAt, updated: row.updatedAt, kind: row.kind, format: row.format, mediaID: row.mediaID, fileHash: row.fileHash, locatorJSON: row.kind == "file" ? row.locatorJSON : nil, isbn13: row.isbn13, tocJSON: row.tocJSON, turathID: row.turathID, language: row.language))
-        }
-        books.sort { $0.updated == $1.updated ? $0.id.uuidString < $1.id.uuidString : $0.updated > $1.updated }
+        let books = try Self.readBooks(context: c)
         let collection = try MihbaraCollection.load()
         let collectionID = collection.collectionID
         let rows = try c.fetch(FetchDescriptor<HadithProgress>(predicate: #Predicate {
@@ -140,18 +132,47 @@ struct MihbaraHomeReading {
         return .init(books: books, collection: collection, todayHadiths: collection.hadiths.filter { numbers.contains($0.number) }, readCount: read.count, completedToday: today.count, opensAfterFajr: fajr.map { now >= $0 } ?? false, day: day)
     }
 
+    private nonisolated static func readBooks(context: ModelContext) throws -> [MihbaraBook] {
+        let storedBooks = try context.fetch(FetchDescriptor<Book>(predicate: #Predicate {
+            $0.deletedAt == nil && $0.mergedInto == nil
+        }))
+        var books: [MihbaraBook] = []
+        for row in storedBooks {
+            var page = row.currentPage
+            if row.kind == "paper", let data = row.locatorJSON, let position = try? JSONDecoder().decode(PaperBookPosition.self, from: data) { page = position.page }
+            books.append(MihbaraBook(id: row.id, title: row.title, author: row.author, shelf: row.shelf, pages: row.pages, page: page, finished: row.finishedAt, updated: row.updatedAt, kind: row.kind, format: row.format, mediaID: row.mediaID, fileHash: row.fileHash, locatorJSON: row.kind == "file" ? row.locatorJSON : nil, isbn13: row.isbn13, tocJSON: row.tocJSON, turathID: row.turathID, language: row.language))
+        }
+        books.sort { $0.updated == $1.updated ? $0.id.uuidString < $1.id.uuidString : $0.updated > $1.updated }
+        return books
+    }
+
+    nonisolated static func readWidgetSnapshot(context: ModelContext, links: [String: String], preferred: UUID?) throws -> MihbaraSnapshot {
+        let (books, _) = visibleBooks(try readBooks(context: context), links: links)
+        let current = MihbaraStand.pick(from: books, preferred: preferred)
+        let book = current.map {
+            MihbaraSnapshot.BookSummary(id: $0.id, title: $0.title, author: $0.author,
+                                        currentPage: (($0.isReadableEPUB || $0.isReadablePDF) ? MihbaraCopy.pagesRead($0) : $0.page).flatMap { $0 > 0 ? $0 : nil },
+                                        pages: $0.pages)
+        }
+        return .init(currentBook: book, shelfCount: books.count)
+    }
+
     private static func filterConvertedPDFs(in reading: MihbaraHomeReading, links: [String: String]) -> MihbaraHomeReading {
-        let converted = Set(reading.books.compactMap { book -> String? in
-            guard book.isReadableEPUB, let hash = book.fileHash, let sourceHash = links[hash], !sourceHash.isEmpty else { return nil }
-            return sourceHash
-        })
-        let originals = reading.books.filter { $0.isReadablePDF && $0.fileHash.map(converted.contains) == true }
-        var books = reading.books
-        books.removeAll { book in originals.contains { $0.id == book.id } }
+        let (books, originals) = visibleBooks(reading.books, links: links)
         var result = reading
         result.books = books
         result.originals = originals
         return result
+    }
+
+    private nonisolated static func visibleBooks(_ input: [MihbaraBook], links: [String: String]) -> ([MihbaraBook], [MihbaraBook]) {
+        let converted = Set(input.compactMap { book -> String? in
+            guard book.isReadableEPUB, let hash = book.fileHash, let sourceHash = links[hash], !sourceHash.isEmpty else { return nil }
+            return sourceHash
+        })
+        let originals = input.filter { $0.isReadablePDF && $0.fileHash.map(converted.contains) == true }
+        let hidden = Set(originals.map(\.id))
+        return (input.filter { !hidden.contains($0.id) }, originals)
     }
 
     private nonisolated static func sourcePDFHashOffMain(

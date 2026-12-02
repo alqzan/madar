@@ -9,7 +9,8 @@ import WidgetKit
 
 extension AppSession {
     /// Omits personal rows at construction time when whole-app protection is configured; a view mask is insufficient.
-    func roomWidgetPayloads(locked:Bool,at instant:Date?=nil,readHabitReadings:(() throws -> [HabitReading])?=nil)->[BuiltRoomWidget:RoomWidgetSnapshot] {
+    func roomWidgetPayloads(locked:Bool,at instant:Date?=nil,readHabitReadings:(() throws -> [HabitReading])?=nil,
+                            moneyPayload: RoomWidgetSnapshot? = nil)->[BuiltRoomWidget:RoomWidgetSnapshot] {
         let now=instant ?? prayerNow(),service=AppBahwService(session:self,evaluationDate:now),today=service.today,date=dateLabels(today),digits=service.digits
         var payloads:[BuiltRoomWidget:RoomWidgetSnapshot]=[:]
         var habitReadFailed=false
@@ -53,23 +54,19 @@ extension AppSession {
         payloads[.upcoming] = .init(datePrimary:date.primary,dateSecondary:date.secondary,heading:"كم بقي",emptyTitle:"أضف يومًا تنتظره",rows:upcoming,locked:locked)
         let diaryRows=locked || !bool("notes.widgetContent") ? [] : diaryWidgetRows(today:today)
         payloads[.diaryWrite] = .init(datePrimary:date.primary,dateSecondary:date.secondary,heading:"اكتب سطر اليوم",emptyTitle:"فكرة صغيرة تستحق أن تبقى",rows:diaryRows)
-        payloads[.money] = moneyWidgetPayload(hidden: locked || bool("core.hideMoneyOutside"), locked: locked, at: now)
+        payloads[.money] = (locked ? nil : moneyPayload)
+            ?? moneyWidgetPayload(hidden: locked || bool("core.hideMoneyOutside"), locked: locked, at: now)
         return payloads
     }
     /// Build the data-dictionary MihbaraSnapshot in the app process. A private note or a
     /// diary-linked note never enters an App Group file, even when the rest of Mihbara is visible.
     func mihbaraWidgetSnapshot(locked:Bool,at instant:Date?=nil)->MihbaraSnapshot {
-        guard !locked else { return .init() }
-        let now=instant ?? prayerNow()
-        do {
-            let reading=try AppMihbaraService(app:self).loadForSnapshot(at:now)
-            let current=MihbaraStand.pick(from:reading.books)
-            let book=current.map { MihbaraSnapshot.BookSummary(id:$0.id,title:$0.title,author:$0.author,currentPage:(($0.isReadableEPUB || $0.isReadablePDF) ? MihbaraCopy.pagesRead($0) : $0.page).flatMap{$0>0 ? $0 : nil},pages:$0.pages) }
-            // FB-39: hadith of the day and the notebook have no entry point in the room any more, so the widget no longer shows them.
-            return .init(currentBook:book,shelfCount:reading.books.count)
-        } catch { return .init() }
+        guard !locked, !maintenanceInProgress, protectedDataAuthorized else { return .init() }
+        return (try? AppMihbaraService.readWidgetSnapshot(context: ModelContext(container), links: MihbaraConversions.links(self),
+                                                           preferred: MihbaraStand.savedID())) ?? .init()
     }
-    func publishRoomWidgetSnapshots(at now:Date, readHabitReadings:(() throws -> [HabitReading])? = nil) throws -> Date {
+    func publishRoomWidgetSnapshots(at now:Date, readHabitReadings:(() throws -> [HabitReading])? = nil,
+                                    rooms: [BuiltRoomWidget: RoomWidgetSnapshot]? = nil, book: MihbaraSnapshot? = nil) throws -> Date {
         let service=AppBahwService(session:self,evaluationDate:now),prayers=try PrayerRepository(context:ModelContext(container))
         let next=service.today.adding(days:1),place=prayers.place(at:now),options=prayers.calculationOptions(at:now)
         let end:Date?
@@ -80,12 +77,12 @@ extension AppSession {
         }
         let expiry=min(now.addingTimeInterval(3600),end ?? now.addingTimeInterval(900))
         let locked=false // the app lock is removed (owner 10 Nov 2026); the payload still carries the field
-        for (room,payload) in roomWidgetPayloads(locked:locked,at:now,readHabitReadings:readHabitReadings) {
+        for (room,payload) in rooms ?? roomWidgetPayloads(locked:locked,at:now,readHabitReadings:readHabitReadings) {
             let envelope=SnapshotEnvelope(name:room.rawValue,generatedAt:now,validUntil:expiry,dayKey:service.today.description,tzID:place.timeZoneID,privacy:SnapshotPrivacy(moneyHidden:room == .money ? locked || bool("core.hideMoneyOutside") : true,notesLocked:locked),payload:payload)
             try snapshotStore.write(envelope)
             WidgetCenter.shared.reloadTimelines(ofKind:"MadarRoom-"+room.rawValue)
         }
-        let mihbara=SnapshotEnvelope(name:BuiltRoomWidget.mihbara.rawValue,generatedAt:now,validUntil:expiry,dayKey:service.today.description,tzID:place.timeZoneID,privacy:SnapshotPrivacy(notesLocked:locked),payload:mihbaraWidgetSnapshot(locked:locked,at:now))
+        let mihbara=SnapshotEnvelope(name:BuiltRoomWidget.mihbara.rawValue,generatedAt:now,validUntil:expiry,dayKey:service.today.description,tzID:place.timeZoneID,privacy:SnapshotPrivacy(notesLocked:locked),payload:book ?? mihbaraWidgetSnapshot(locked:locked,at:now))
         try snapshotStore.write(mihbara)
         WidgetCenter.shared.reloadTimelines(ofKind:"MadarRoom-"+BuiltRoomWidget.mihbara.rawValue)
         // Names outlive the day so Siri can still find a habit; its period is only trusted until the day ends.

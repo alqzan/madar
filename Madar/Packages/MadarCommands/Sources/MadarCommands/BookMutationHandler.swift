@@ -339,7 +339,7 @@ private struct GoodreadsImportSummary: Codable {
             try touch(row, before: before)
         case .readingSession(let id, let bookID, let start, let end, let activeSeconds, let fromPage, let toPage, let startLocatorJSON, let endLocatorJSON, let startProgression, let endProgression, let pagesCounted):
             _ = try fileBook(bookID)
-            guard end >= start, activeSeconds >= 60, fromPage <= toPage, pagesCounted >= 0,
+            guard end >= start, (1...86_400).contains(activeSeconds), fromPage <= toPage, pagesCounted >= 0,
                   (0...1).contains(startProgression), (0...1).contains(endProgression) else { throw DataError.invalidValue("بيانات جلسة القراءة غير صالحة") }
             var sessionByID = FetchDescriptor<ReadingSession>(predicate: #Predicate { $0.id == id }); sessionByID.fetchLimit = 1
             let row: ReadingSession

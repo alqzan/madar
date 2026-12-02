@@ -60,13 +60,14 @@ struct BahwUpcomingItem: Identifiable, Equatable {
         let container: ObjectIdentifier
         let generation: Int
         let day: GregorianDay
-        let minute: Int
+        let place: ActivePlace
     }
 
     var key: Key?
     var upcoming: [String: [BahwUpcomingItem]] = [:]
     var year: BahwYearModel?
-    var quran: (key: Key, value: BahwQuranModel?)?
+    var quran: (key: Key, value: QuranWidgetSnapshot?)?
+    var suggestionFacts: (key: Key, stand: UUID?, scope: String, value: AppBahwService.SuggestionFacts)?
     var diary: (key: Key, value: BahwDiaryModel?)?
     var automatic: (container: ObjectIdentifier, key: String, value: [BahwUpcomingItem])?
 }
@@ -76,26 +77,40 @@ struct BahwUpcomingItem: Identifiable, Equatable {
     var evaluationDate: Date? = nil
     var now: Date { evaluationDate ?? session.prayerNow() }
     var digits: MadarNumberFormatter { .init(style: session.string("core.numerals") == "western" ? .western : .hindi) }
-    /// Owner, 5 Nov 2026: «اضغط العاده يعلق التطبيق». Each call built a whole PrayerRepository (every prayer log, qada item and trip)
-    /// to learn the place and the calculation method, and the habits room asked for it several times per row on every redraw.
-    /// The answer only changes after a write or when the minute turns, so the session keeps it for that long.
     func prayerLocation() -> (place: ActivePlace, options: PrayerCalculationOptions) {
-        let key = [session.prayerRevision, Int(now.timeIntervalSince1970 / 60)]
-        if let cached = session.bahwLocationCache, cached.key == key { return (cached.place, cached.options) }
+        let revision = session.prayerRevision, instant = now
+        if let cached = session.bahwLocationCache, cached.revision == revision, cached.valid.contains(instant) {
+            return (cached.place, cached.options)
+        }
         guard let repository = try? PrayerRepository(context: ModelContext(session.container)) else { return (session.activePlace, .init()) }
-        let answer = (place: repository.place(at: now), options: repository.calculationOptions(at: now))
-        session.bahwLocationCache = (key, answer.place, answer.options)
-        return answer
+        let place = repository.place(at: instant), options = repository.calculationOptions(at: instant)
+        session.bahwLocationCache = (revision, repository.locationValidity(at: instant), place, options)
+        return (place, options)
+    }
+
+    private func nearbyPrayerDays() -> [PrayerDay] {
+        let (place, options) = prayerLocation()
+        let civil = GregorianDay.containing(now, in: place.timeZone)
+        if let cached = session.bahwPrayerDays, cached.day == civil, cached.place == place, cached.options == options {
+            return cached.values
+        }
+        let values = (-2...1).compactMap { PrayerTimesEngine.calculate(day: civil.adding(days: $0), place: place, options: options) }
+        session.bahwPrayerDays = (civil, place, options, values)
+        return values
+    }
+
+    private var civilPrayerDay: PrayerDay? {
+        let zone = prayerLocation().place.timeZone
+        let civil = GregorianDay.containing(now, in: zone)
+        return nearbyPrayerDays().first { $0.day == civil }
     }
     var greeting: String {
-        let location = prayerLocation(), day = GregorianDay.containing(now, in: location.place.timeZone)
-        guard let times = PrayerTimesEngine.calculate(day: day, place: location.place, options: location.options) else { return "أهلًا بك" }
+        guard let times = civilPrayerDay else { return "أهلًا بك" }
         return now >= times.fajr && now < times.dhuhr ? "صباح الخير" : "مساء الخير"
     }
     /// «ليلتك في سطر» (owner idea): from Isha until Fajr the lobby may sum up the day. Uses the cached prayer location only (no store read here).
     var isAfterIsha: Bool {
-        let location = prayerLocation(), civil = GregorianDay.containing(now, in: location.place.timeZone)
-        guard let times = PrayerTimesEngine.calculate(day: civil, place: location.place, options: location.options) else { return false }
+        guard let times = civilPrayerDay else { return false }
         return now >= times.isha || now < times.fajr
     }
     /// What the rooms already own for `today`. Read off the main actor with its own `ModelContext`; never called from a view body.
@@ -140,16 +155,13 @@ struct BahwUpcomingItem: Identifiable, Equatable {
     }
     /// The Madar day under `core.dayStart` (RL10: never midnight unless chosen).
     var today: GregorianDay {
-        let key = [session.prayerRevision, Int(now.timeIntervalSince1970 / 60)]
-        if let cached = session.bahwTodayCache, cached.key == key { return cached.day }
-        let day = computedToday
-        session.bahwTodayCache = (key, day)
-        return day
-    }
-    private var computedToday: GregorianDay {
-        let location = prayerLocation(), place = location.place, civil = GregorianDay.containing(now, in: place.timeZone)
-        let days = [civil.adding(days: -1), civil].compactMap { PrayerTimesEngine.calculate(day: $0, place: place, options: location.options) }
-        return (try? MadarDay.resolve(instant: now, place: place, boundary: DayBoundary(rawValue: session.string("core.dayStart")) ?? .fajr, prayerDays: days).date) ?? civil
+        let place = prayerLocation().place
+        let civil = GregorianDay.containing(now, in: place.timeZone)
+        switch DayBoundary(rawValue: session.string("core.dayStart")) ?? .fajr {
+        case .midnight: return civil
+        case .fajr: return civilPrayerDay.map { now < $0.fajr ? civil.adding(days: -1) : civil } ?? civil
+        case .maghrib: return civilPrayerDay.map { now < $0.maghrib ? civil.adding(days: -1) : civil } ?? civil
+        }
     }
 
     /// W2's black clock dots show elapsed time, independently of a habit's completion or reminder window.
@@ -188,18 +200,22 @@ struct BahwUpcomingItem: Identifiable, Equatable {
     }
 
     /// FB-32 (owner: no freezes): the lobby body asks for these on every render; the Quran snapshot and the diary day
-    /// are read once per store generation, day and minute, not on each frame.
+    /// are read once per store generation, day and place.
     private var cacheKey: BahwReadCache.Key {
         .init(container: ObjectIdentifier(session.container), generation: session.storeGeneration,
-              day: today, minute: Int(now.timeIntervalSince1970 / 60))
+              day: today, place: prayerLocation().place)
     }
     func quran() -> BahwQuranModel? {
+        quranPayload().map { .init(coverage: $0.coverage, next: Self.quranNextLine($0.nextTitle, $0.nextDetail), days: $0.days) }
+    }
+
+    private func quranPayload() -> QuranWidgetSnapshot? {
         let cache = session.bahwReads, key = cacheKey
-        // While a backup holds reads (the weekly one runs at launch) the block keeps its last value instead of vanishing.
+        // Keep the existing reading available while the launch backup holds reads.
         guard !session.maintenanceInProgress else { return cache.quran?.value ?? nil }
         if let cached = cache.quran, cached.key == key { return cached.value }
-        let value = (try? AppQuranService(session: session).widgetSnapshot().payload).map { BahwQuranModel(coverage: $0.coverage, next: Self.quranNextLine($0.nextTitle, $0.nextDetail), days: $0.days) }
-        cache.quran = (key, value)
+        let value = try? AppQuranService(session: session, clock: { now }).widgetSnapshot().payload
+        if let value { cache.quran = (key, value) }
         return value
     }
     /// «الورد: الإسراء ٢٨–٣٨» names the passage; «التالي: الورد» alone said nothing the card could not.
@@ -343,8 +359,51 @@ struct BahwSuggestion: Identifiable {
 }
 
 extension AppBahwService {
-    /// Owner 27 Oct: levels add useful in-app steps; they never schedule a notification or write a room's facts.
-    func suggestions() -> [BahwSuggestion] {
+    struct SuggestionFacts: Sendable {
+        var obligation: MoneyObligationDue?
+        var pendingBankDecisions = 0
+        var book: MihbaraSnapshot.BookSummary?
+    }
+
+    func suggestions() async -> [BahwSuggestion] {
+        guard session.protectedDataAuthorized, lobbyMoment() != .quiet else { return [] }
+        let key = cacheKey, level = session.string("bahw.smartPresence"), stand = MihbaraStand.savedID()
+        let money = session.roomEnabled(.mal), present = level == "present"
+        let books = present && session.roomEnabled(.mihbara)
+        // The facts depend on the level and on which rooms are on, so a change of either must not reuse them.
+        let scope = "\(present)-\(money)-\(books)"
+        if let cached = session.bahwReads.suggestionFacts, cached.key == key, cached.stand == stand, cached.scope == scope {
+            return suggestions(facts: cached.value)
+        }
+        guard !session.maintenanceInProgress else { return [] }
+        let container = session.container, instant = now, today = key.day
+        let links = books ? MihbaraConversions.links(session) : [:]
+        let preferred = books ? stand : nil
+        let zone = session.activePlace.timeZone, currency = session.string("core.currency"), digits = digits
+        let worker = Task.detached(priority: .utility) {
+            let context = ModelContext(container)
+            var facts = SuggestionFacts()
+            if money, !Task.isCancelled {
+                if let reading = try? AppMoneyService.readObligations(context: context, now: instant, zone: zone, home: currency,
+                                                                     digits: digits, includesSubscriptionSuggestions: false) {
+                    let all = reading.cycle + reading.installments + reading.bills + reading.subscriptions + reading.statements
+                    facts.obligation = all.filter { $0.due <= today.adding(days: 2) }.min { $0.due < $1.due }
+                }
+                if present { facts.pendingBankDecisions = (try? MoneyRepository(context: context).pendingDecisionCount()) ?? 0 }
+            }
+            if books, !Task.isCancelled {
+                facts.book = (try? AppMihbaraService.readWidgetSnapshot(context: context, links: links, preferred: preferred))?.currentBook
+            }
+            return facts
+        }
+        let facts = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+        guard !Task.isCancelled, session.protectedDataAuthorized, cacheKey == key, level == session.string("bahw.smartPresence") else { return [] }
+        if !session.maintenanceInProgress { session.bahwReads.suggestionFacts = (key, stand, scope, facts) }
+        return suggestions(facts: facts)
+    }
+
+    /// Owner 27 Oct: levels add useful in-app steps without modifying room records.
+    private func suggestions(facts: SuggestionFacts) -> [BahwSuggestion] {
         guard session.protectedDataAuthorized else { return [] }
         let level = session.string("bahw.smartPresence")
         let includesToday = ["medium", "present"].contains(level)
@@ -372,13 +431,10 @@ extension AppBahwService {
             result.append(.init(id: "habitHelp", title: "«" + habit.name + "» تتعثّر", detail: habitHelpText(met: week.met, total: week.total, digits: digits), symbol: "MadarHabits", destination: .habit(habit.id)))
         }
         // T13: a bill, instalment, subscription or card statement due within two days enters the order (never an amount).
-        if session.roomEnabled(.mal), let reading = try? AppMoneyService(app: session).loadObligations() {
-            let all = reading.cycle + reading.installments + reading.bills + reading.subscriptions + reading.statements
-            if let due = all.filter({ $0.due <= today.adding(days: 2) }).min(by: { $0.due < $1.due }) {
-                result.append(.init(id: "obligation", title: "موعد " + due.name, detail: due.due <= today ? "يستحق اليوم أو تأخّر" : "يستحق خلال يومين", symbol: "MadarMoney", destination: .money))
-            }
+        if session.roomEnabled(.mal), let due = facts.obligation {
+            result.append(.init(id: "obligation", title: "موعد " + due.name, detail: due.due <= today ? "يستحق اليوم أو تأخّر" : "يستحق خلال يومين", symbol: "MadarMoney", destination: .money))
         }
-        if includesToday, session.roomEnabled(.quran), let quran = try? AppQuranService(session: session).widgetSnapshot().payload,
+        if includesToday, session.roomEnabled(.quran), let quran = quranPayload(),
            quran.done < quran.total {
             // Same shape as the habit row above («الماء / بقي ٨ أكواب»): the step's name, then the passage.
             let title = quran.nextTitle.hasPrefix("التالي: ") ? String(quran.nextTitle.dropFirst("التالي: ".count)) : quran.nextTitle
@@ -388,10 +444,10 @@ extension AppBahwService {
             if session.roomEnabled(.notes), let diary = diary(), diary.count == 0 {
                 result.append(.init(id: "notes", title: "سطر من يومك", detail: "ما الذي تحب أن يبقى من هذا اليوم؟", symbol: "MadarDiary", destination: .diary))
             }
-            if session.roomEnabled(.mal), pendingBankDecisions() > 0 {
+            if session.roomEnabled(.mal), facts.pendingBankDecisions > 0 {
                 result.append(.init(id: "money", title: "راجع رسائلك البنكية", detail: "رسائل تنتظر قرارك قبل أن تصبح حركات", symbol: "MadarMoney", destination: .money))
             }
-            if session.roomEnabled(.mihbara), let book = session.mihbaraWidgetSnapshot(locked: false, at: now).currentBook {
+            if session.roomEnabled(.mihbara), let book = facts.book {
                 result.append(.init(id: "mihbara", title: "أكمل «" + book.title + "»", detail: book.currentPage.map { "موضعك محفوظ عند الصفحة " + digits.string($0) } ?? "ابدأ القراءة من رحل المحبرة", symbol: "MadarMihbara", destination: .mihbara(book: book.id)))
             }
         }
@@ -399,12 +455,23 @@ extension AppBahwService {
         return order.compactMap { id in result.first { $0.id == id } }
     }
     /// Yesterday, today and tomorrow of the active place (a night spans two civil days); with no calculable times the moment is `.general`.
-    private func lobbyMoment() -> LobbyMoment {
-        guard let repository = try? PrayerRepository(context: ModelContext(session.container)) else { return .general }
-        let place = repository.place(at: now), options = repository.calculationOptions(at: now)
-        let first = repository.prayerDay(at: now)
-        let days = (-1...1).compactMap { PrayerTimesEngine.calculate(day: first.adding(days: $0), place: place, options: options) }
+    func lobbyMoment() -> LobbyMoment {
+        let place = prayerLocation().place, civil = GregorianDay.containing(now, in: place.timeZone)
+        let first = civilPrayerDay.map { now < $0.fajr ? civil.adding(days: -1) : civil } ?? civil
+        let days = nearbyPrayerDays().filter { $0.day >= first.adding(days: -1) && $0.day <= first.adding(days: 1) }
         return LobbyMomentPlan.moment(at: now, days: days)
+    }
+
+    /// Observe the cached habit readings so planned windows still refresh when their reading changes.
+    var suggestionHabitVersion: Int {
+        if session.roomEnabled(.habits) { _ = session.habitReadings(at: now) }
+        return session.habitReadingsVersion
+    }
+
+    var suggestionMomentKey: LobbyMoment {
+        let moment = lobbyMoment()
+        if case .beforeAdhan(let prayer, _) = moment { return .beforeAdhan(prayer, minutes: 0) }
+        return moment
     }
     /// The daily habit with the lowest share of the last seven days met, when that is under three of seven.
     private func strugglingHabit(_ readings: [HabitReading]) -> (HabitReading, HabitInsights.WeekBehaviour)? {

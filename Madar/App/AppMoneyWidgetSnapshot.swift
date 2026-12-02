@@ -7,17 +7,29 @@ import MadarSnapshots
 extension AppSession {
     /// Financial values are omitted at construction, before the App Group JSON is encoded.
     func moneyWidgetPayload(hidden: Bool, locked: Bool = false, at now: Date) -> RoomWidgetSnapshot {
+        makeMoneyWidgetPayload(hidden: hidden, locked: locked, at: now) {
+            try? AppMoneyService(app: self).load(at: now)
+        }
+    }
+
+    func moneyWidgetPayloadOffMain(hidden: Bool, at now: Date) async -> RoomWidgetSnapshot {
+        if hidden { return makeMoneyWidgetPayload(hidden: true, locked: false, at: now) { nil } }
+        let reading = try? await AppMoneyService(app: self).loadOffMain(at: now, allowDuringRoomRefresh: true)
+        return makeMoneyWidgetPayload(hidden: false, locked: false, at: now) { reading }
+    }
+
+    private func makeMoneyWidgetPayload(hidden: Bool, locked: Bool, at now: Date, load: () -> MoneyHomeReading?) -> RoomWidgetSnapshot {
         let today = AppBahwService(session: self, evaluationDate: now).today, dates = dateLabels(today)
         var snapshot = RoomWidgetSnapshot(datePrimary: dates.primary, dateSecondary: dates.secondary, heading: "يومك", emptyTitle: "ابدأ صفحة مالك", locked: locked)
         if locked { return snapshot }
         if hidden {
-            let accounts = (try? ModelContext(container).fetch(FetchDescriptor<Account>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil }))) ?? []
-            guard !accounts.isEmpty else { return snapshot }
+            let accounts = (try? ModelContext(container).fetchCount(FetchDescriptor<Account>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil }))) ?? 0
+            guard accounts > 0 else { return snapshot }
             snapshot.rows = ["لك الآن", "يومك", "صافي رصيدك", "المحجوز", "الاحتياطي", "دخل الدورة", "المظاريف", "حدود الصرف"].enumerated().map { .init(id: ["now", "daily", "basis", "reserved", "reserve", "salary", "env-hidden", "limit-hidden"][$0.offset], title: $0.element, value: "•••", route: "madar://mal") }
             return snapshot
         }
         let service = AppMoneyService(app: self)
-        guard let reading = try? service.load(at: now) else { snapshot.emptyTitle = "افتح المال للتحديث"; return snapshot }
+        guard let reading = load() else { snapshot.emptyTitle = "افتح المال للتحديث"; return snapshot }
         // A total that leaves a foreign account out is not shown on the Home Screen without saying so; the room explains it.
         guard reading.unratedAccountNames.isEmpty else { snapshot.emptyTitle = "افتح المال للتحديث"; return snapshot }
         guard reading.hasAccounts || reading.cycle != nil else { return snapshot }

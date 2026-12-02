@@ -40,9 +40,9 @@ public enum BackupFolderDelivery {
     }
 
     public static func deliver(_ receipts: [BackupReceipt], from sourceDirectory: URL, to configuration: BackupFolderConfiguration,
-                               now: Date = .now) async throws -> BackupFolderResult {
+                               now: Date = .now, retaining sourceHash: String? = nil) async throws -> BackupFolderResult {
         let task = Task.detached(priority: .utility) {
-            try copy(receipts, from: sourceDirectory, to: configuration, now: now)
+            try copy(receipts, from: sourceDirectory, to: configuration, now: now, retaining: sourceHash)
         }
         return try await withTaskCancellationHandler(operation: { try await task.value }, onCancel: { task.cancel() })
     }
@@ -60,7 +60,7 @@ public enum BackupFolderDelivery {
     }
 
     private static func copy(_ receipts: [BackupReceipt], from sourceDirectory: URL, to configuration: BackupFolderConfiguration,
-                             now: Date) throws -> BackupFolderResult {
+                             now: Date, retaining sourceHash: String?) throws -> BackupFolderResult {
         var result = configuration, stale = false
         let folder = try URL(resolvingBookmarkData: configuration.bookmark, options: .withoutUI, bookmarkDataIsStale: &stale)
         let access = folder.startAccessingSecurityScopedResource()
@@ -105,13 +105,16 @@ public enum BackupFolderDelivery {
             owned[receipt.id] = .init(id: receipt.id, name: name, sha256: receipt.sha256, kind: receipt.kind, createdAt: receipt.createdAt)
             lastFile = target
         }
-        // Only our old automatic receipts, with unchanged bytes, may be pruned.
+        // Rotation is independent for safety and ordinary backups. Manual exports are always kept.
         // All current receipts have been copied and verified before this starts.
         let active = Set(receipts.map(\.id))
         var preserved = 0
-        let automatic = receipts.filter { $0.kind == .automatic }
-        let cutoff = automatic.count >= 4 ? automatic.map(\.createdAt).min() : nil
-        for file in owned.values where file.kind == .automatic && !active.contains(file.id) && cutoff.map({ file.createdAt < $0 }) == true {
+        let cutoffs = Dictionary(grouping: receipts, by: \.kind).compactMapValues { group -> Date? in
+            guard let limit = group.first?.kind.retentionLimit, group.count >= limit else { return nil }
+            return group.map(\.createdAt).min()
+        }
+        for file in owned.values where !active.contains(file.id) && file.sha256 != sourceHash {
+            guard let cutoff = cutoffs[file.kind], file.createdAt < cutoff else { continue }
             guard file.name == (file.name as NSString).lastPathComponent, file.name.contains(file.id.uuidString), (file.name.hasSuffix(".madarbackup") || file.name.hasSuffix(".madarbackupset")) else { throw BackupFolderError.invalidSource }
             let target = directory.appendingPathComponent(file.name)
             if try !removeUnchanged(at: target, expectedHash: file.sha256) { preserved += 1; continue }

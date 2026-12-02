@@ -29,13 +29,13 @@ import MadarCore
     private let saturday = ISO8601DateFormatter().date(from: "2026-10-17T14:00:00+03:00")!   // 17 Oct 2026 is a Saturday
     private let friday = ISO8601DateFormatter().date(from: "2026-10-16T14:00:00+03:00")!
 
-    func testSaturdayNamesTheWeakestHabitAndChangesNothing() throws {
+    func testSaturdayNamesTheWeakestHabitAndChangesNothing() async throws {
         // Days closed: 10–16 Oct. «الرياضة» met 2 of 7; «الماء» met 5 of 7; «القراءة» met 3 of 7 (not struggling).
         let (app, habits) = try session(events: [
             "الرياضة": ["2026-10-11", "2026-10-14"],
             "الماء": ["2026-10-10", "2026-10-11", "2026-10-12", "2026-10-14", "2026-10-16"],
             "القراءة": ["2026-10-10", "2026-10-12", "2026-10-15"]])
-        let suggestions = AppBahwService(session: app, evaluationDate: saturday).suggestions()
+        let suggestions = await AppBahwService(session: app, evaluationDate: saturday).suggestions()
         let help = try XCTUnwrap(suggestions.first { $0.id == "habitHelp" })
         XCTAssertEqual(help.title, "«الرياضة» تتعثّر")
         XCTAssertTrue(help.detail.contains("أتممتها يومين من ٧"), help.detail)
@@ -46,10 +46,12 @@ import MadarCore
         XCTAssertEqual(policies.count, 3); XCTAssertTrue(policies.allSatisfy { $0.target == 1 && $0.windowStartMin == nil })
     }
 
-    func testOtherDaysAndHealthyWeeksShowNothing() throws {
+    func testOtherDaysAndHealthyWeeksShowNothing() async throws {
         let (app, _) = try session(events: ["الرياضة": ["2026-10-11"]])
-        XCTAssertNil(AppBahwService(session: app, evaluationDate: friday).suggestions().first { $0.id == "habitHelp" })
+        let notSuggested = await AppBahwService(session: app, evaluationDate: friday).suggestions()
+        XCTAssertNil(notSuggested.first { $0.id == "habitHelp" })
         let (steady, _) = try session(events: ["الماء": ["2026-10-10", "2026-10-11", "2026-10-12", "2026-10-14", "2026-10-16"]])
-        XCTAssertNil(AppBahwService(session: steady, evaluationDate: saturday).suggestions().first { $0.id == "habitHelp" })
+        let steadySuggestions = await AppBahwService(session: steady, evaluationDate: saturday).suggestions()
+        XCTAssertNil(steadySuggestions.first { $0.id == "habitHelp" })
     }
 }

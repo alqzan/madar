@@ -26,6 +26,31 @@ import MadarSnapshots
         XCTAssertEqual(habits.payload.heading, "تعذّر تحديث العادات")
         XCTAssertTrue(habits.payload.rows.isEmpty)
     }
+    func testMoneyWidgetBytesMatchTheImmediateAndBackgroundRead() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "MoneyWidgetBytes-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let container = try MadarContainerFactory.makeLocal(at: root)
+        let app = try AppSession(container: container, groupDirectory: root)
+        app.authorizeProtectedData() // the app opens the store at launch; a bare session reads nothing
+        let context = ModelContext(container), now = app.prayerNow()
+        let account = Account()
+        account.balanceMinor = 500037
+        account.balanceAt = now.addingTimeInterval(-86400)
+        context.insert(account)
+        try context.save()
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        for hidden in [true, false] {
+            try await app.applySettingsAndWait(["core.hideMoneyOutside": .bool(hidden)])
+            let immediate = try XCTUnwrap(app.roomWidgetPayloads(locked: false, at: now)[.money])
+            let background = await app.moneyWidgetPayloadOffMain(hidden: hidden, at: now)
+            XCTAssertEqual(try encoder.encode(background), try encoder.encode(immediate))
+            XCTAssertFalse(background.rows.isEmpty)
+            XCTAssertEqual(background.rows.allSatisfy { $0.value == "•••" }, hidden)
+        }
+    }
+
     func testIndividualHabitIdentitySurvivesTheWidgetJSON() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "WidgetHabitIdentity-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
