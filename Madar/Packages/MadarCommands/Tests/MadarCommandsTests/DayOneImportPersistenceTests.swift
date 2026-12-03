@@ -11,9 +11,19 @@ import MadarData
 @MainActor struct DayOneImportPersistenceTests {
     private static let fixtureURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().appending(path: "MadarCore/Tests/MadarCoreTests/Fixtures/dayone-synthetic.zip")
+    /// One synthetic folder per test: the store under Data/, the media files (P4) under MediaFiles/.
+    private let base = FileManager.default.temporaryDirectory.appending(path: "DayOneImport-\(UUID())")
+    private var files: MediaFileStore { MediaFileStore(root: base.appending(path: "MediaFiles")) }
+    /// The fixture's photo (8×8 JPEG), audio and PDF are all below every shrink threshold, so this executor is never asked to transcode.
+    private struct KeepEverything: DayOneMediaTranscoder {
+        func probe(_ file: URL, fallback: MediaItemFacts) async -> MediaItemFacts { fallback }
+        func transcode(_ file: URL, facts: MediaItemFacts, decision: MediaDecision, to output: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> DayOneTranscodeOutput {
+            Issue.record("nothing in the fixture should be transcoded"); throw CocoaError(.featureUnsupported)
+        }
+    }
+    private var pipeline: DayOneMediaPipeline { .init(store: files, transcoder: KeepEverything()) }
     private func store() throws -> (ModelContainer, URL) {
-        let root = FileManager.default.temporaryDirectory.appending(path: "DayOneImport-\(UUID())")
-        return (try MadarContainerFactory.makeLocal(at: root.appending(path: "Data")), root)
+        return (try MadarContainerFactory.makeLocal(at: base.appending(path: "Data")), base)
     }
     private let now = ISO8601DateFormatter().date(from: "2026-10-16T12:00:00+03:00")!
     private func iso(_ text: String) -> Date { ISO8601DateFormatter().date(from: text)! }
@@ -29,7 +39,7 @@ import MadarData
         return try ZIPReader(data: DiaryExportArchive.encode(files))
     }
     private func run(_ zip: ZIPReader, _ context: ModelContext, at: Date? = nil, choice: DayOneMerge.Choice = .automatic) async throws -> DayOneReceipt {
-        try await DayOneImportHandler.commit(try DayOneParser.plan(zip), archive: zip, fileName: "Journal.zip", fileHash: "test", choice: choice, context: context, now: at ?? now, writer: "test")
+        try await DayOneImportHandler.commit(try DayOneParser.plan(zip), archive: zip, fileName: "Journal.zip", fileHash: "test", choice: choice, context: context, now: at ?? now, writer: "test", media: pipeline)
     }
     private func live<T: PersistentModel>(_ type: T.Type, _ context: ModelContext, _ isLive: (T) -> Bool) throws -> [T] { try context.fetch(FetchDescriptor<T>()).filter(isLive) }
     private func entries(_ c: ModelContext) throws -> [Entry] { try live(Entry.self, c) { $0.deletedAt == nil && $0.mergedInto == nil } }
@@ -69,8 +79,11 @@ import MadarData
         // Inline order resolved to real rows: the photo, then the rain recording.
         #expect(london.attachmentMediaIDs.compactMap { byID[$0]?.kind } == ["photo", "audio"])
         let photo = try #require(byID[london.attachmentMediaIDs[0]])
-        #expect(photo.state == "ok" && photo.contentType == "image/jpeg" && photo.sourceID == "1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f" && photo.data?.prefix(2) == Data([0xFF, 0xD8]))
-        #expect(photo.sha256 == SHA256.hash(data: photo.data!).map { String(format: "%02x", $0) }.joined() && photo.sizeBytes == photo.data!.count)
+        // P4: the bytes live in the media file store, named by their hash; the row keeps only the hash, the size and storage "file".
+        let photoBytes = try files.read(sha256: photo.sha256)
+        #expect(photo.state == "ok" && photo.contentType == "image/jpeg" && photo.sourceID == "1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f" && photoBytes.prefix(2) == Data([0xFF, 0xD8]))
+        #expect(photo.storage == "file" && photo.data == nil)
+        #expect(photo.sha256 == SHA256.hash(data: photoBytes).map { String(format: "%02x", $0) }.joined() && photo.sizeBytes == photoBytes.count)
         // The second journal points at the same file: one Media row serves both entries.
         #expect(rows.first { $0.sourceID == "F6000000000000000000000000000006" }?.attachmentMediaIDs == [photo.id])
         let tokyo = try #require(rows.first { $0.sourceID == "D4000000000000000000000000000004" })
@@ -83,7 +96,9 @@ import MadarData
         #expect(chapters.map(\.name) == ["بيت", "سفر"] && chapters[1].finishedAt == iso("2025-07-15T08:00:00Z") && chapters.allSatisfy { $0.keyword == nil })
         #expect(london.projectID == chapters[1].id)
         let docs = all.filter { $0.kind == "doc" && $0.contentType == "application/json" }
-        #expect(docs.count == 2 && docs.contains { String(data: $0.data!, encoding: .utf8)!.contains("\"عائلة\"") && String(data: $0.data!, encoding: .utf8)!.contains("futureField") })
+        let texts = try docs.map { try #require(String(data: try files.read(sha256: $0.sha256), encoding: .utf8)) }
+        #expect(docs.count == 2 && docs.allSatisfy { $0.storage == "file" && $0.data == nil })
+        #expect(texts.contains { $0.contains("\"عائلة\"") && $0.contains("futureField") })
         #expect(all.count == 6)
         #expect(try pages(context).map(\.origin) == Array(repeating: "dayOne", count: 5))
     }
@@ -95,7 +110,7 @@ import MadarData
         var batchID: UUID?
         do {
             let zip = try archive()
-            _ = try await DayOneImportHandler.commit(try DayOneParser.plan(zip), archive: zip, fileName: "Journal.zip", fileHash: "test", context: context, now: now, writer: "test", flushBytes: 1, failAfterFlushForTesting: true)
+            _ = try await DayOneImportHandler.commit(try DayOneParser.plan(zip), archive: zip, fileName: "Journal.zip", fileHash: "test", context: context, now: now, writer: "test", media: pipeline, flushBytes: 1, failAfterFlushForTesting: true)
             Issue.record("the import should have stopped")
         }
         catch DayOneImportError.partial(let id) { batchID = id }

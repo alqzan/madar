@@ -12,6 +12,9 @@ import Darwin
     var interruption: Checkpoint?
     /// RD4 archive budget; tests lower it to exercise book exclusion without large files.
     var bookBudget = BackupBookFiles.budget
+    /// Extra folders (the iCloud Drive backup folder) where a restore may find pool objects. Set by the app; the folder's access stays open for the call.
+    public var extraPoolRoots: @Sendable () -> [URL] = { [] }
+    private func poolRoots(near file: URL) -> [URL] { [file.deletingLastPathComponent(), backupDirectory] + extraPoolRoots() }
     public init(store: ManagedDataStore, backupDirectory: URL, keyStore: any BackupKeyStore, lifecycle: BackupLifecycle = BackupLifecycle(), localOnly: Bool = true,
                 deriveCredential: @escaping @Sendable (String) async throws -> BackupCredential = { passphrase in
                     try await Task.detached(priority: .userInitiated) { try BackupCredential.derive(passphrase: passphrase) }.value
@@ -49,6 +52,22 @@ import Darwin
         do { try await authorization(); try cancellation.check(); return try await exportUnderLease(kind:kind,passphrase:passphrase,progress:progress,cancellation:cancellation,now:now) }
         catch { try? recordFailure(error); throw error }
     }
+    /// The plain export is one in-memory ZIP, so file-backed media come back inline for it (V20). Over the ZIP's 512 MiB bound the
+    /// export says so in Arabic instead of failing later; a split by date is the answer for a big diary.
+    nonisolated static func hydratingFileMedia(_ rows: [DataRecord], from store: MediaFileStore, cancellation: BackupCancellation) throws -> [DataRecord] {
+        var rows = rows
+        let targets = rows.indices.filter { rows[$0].model == "Media" && rows[$0].fields["storage"]?.string == Media.fileStorage && rows[$0].isLive && rows[$0].fields["state"] == .string("ok") }
+        let total = targets.reduce(0) { $0 + Int(rows[$1].fields["sizeBytes"]?.number ?? 0) }
+        guard total <= 400 * 1024 * 1024 else { throw DataError.invalidValue("حجم الصور والمقاطع أكبر من أن يُصدَّر ملفًا واحدًا مفتوحًا. استعمل النسخة الاحتياطية المشفّرة، أو صدّر الأيام على دفعات.") }
+        for i in targets {
+            try cancellation.check()
+            let sha = rows[i].fields["sha256"]?.string ?? "", size = Int(rows[i].fields["sizeBytes"]?.number ?? -1)
+            guard store.exists(sha256: sha, size: size), let bytes = try? store.read(sha256: sha) else { throw DataError.invalidBackup }
+            rows[i].fields["data"] = try JSONValue.encode(bytes); rows[i].fields["storage"] = .string("")
+        }
+        return rows
+    }
+
     /// Captures logical rows under the same app writer barrier as encrypted backups.
     /// The share URL points to a dedicated ZIP, never to a live managed generation.
     public func exportPlain(progress: @escaping @Sendable (BackupProgress) -> Void = { _ in }, cancellation: BackupCancellation = BackupCancellation(), now: Date = Date(), authorization: @MainActor () async throws -> Void = {}) async throws -> URL {
@@ -60,7 +79,9 @@ import Darwin
         try RecordValidator.validate(rows); try BackupCodec.validateTypedRows(rows)
         let exports = backupDirectory.appendingPathComponent("PlainExports")
         let directory = exports.appendingPathComponent(UUID().uuidString)
+        let mediaStore = store.mediaFiles
         return try await background(cancellation) {
+            let rows = try Self.hydratingFileMedia(rows, from: mediaStore, cancellation: cancellation)
             let bytes = try PortableExportCodec.export(records: rows, now: now, cancellation: cancellation)
             _ = try PortableExportCodec.validateContents(bytes, cancellation: cancellation)
             let formatter = ISO8601DateFormatter(); formatter.formatOptions = [.withFullDate]
@@ -100,12 +121,13 @@ import Darwin
         // 29 Nov 2026: every key this phone knows (its own and those synced from the owner's other iPhones) is tried in turn.
         let candidates: [BackupCredential?] = passphrase == nil ? try keyStore.candidates() : [nil]
         guard !candidates.isEmpty else { throw BackupOperationError.backupNotConfigured }
+        let roots = poolRoots(near: file)
         let value = try await background(cancellation) {
             var lastError: any Error = BackupOperationError.backupNotConfigured
             for storedCredential in candidates {
                 try cancellation.check()
                 do {
-                    let validated = try BackupArtifact.validateContents(file: file, passphrase: passphrase, credential: storedCredential, cancellation: cancellation, progress: progress)
+                    let validated = try BackupArtifact.validateContents(file: file, passphrase: passphrase, credential: storedCredential, poolRoots: roots, cancellation: cancellation, progress: progress)
                     return (validated, try BackupArtifact.fingerprint(file: file))
                 } catch let error as BackupOperationError where error == .cancelled { throw error }
                 catch { lastError = error }
@@ -125,6 +147,9 @@ import Darwin
         var warnings = ["تتضمن الأعداد سجلات الحذف والأسماء البديلة.","عند الاستبدال: سيتغيّر هذا على كل أجهزتك بعد تفعيل المزامنة؛ السجلات الحالية الغائبة تصبح محذوفة."]
         if Self.hasMissingBookFiles(value.0.records) {
             warnings.append("النسخة لا تتضمن ملفات بعض الكتب. يحتفظ الاسترجاع بالملفات المطابقة الموجودة على هذا الجهاز؛ وإلا فأعد استيرادها.")
+        }
+        if let missing = value.0.pool?.missing, missing > 0 {
+            warnings.append("تنقص هذه النسخة \(missing) من ملفات الصور أو التسجيلات في مكانها المعتاد. اتركها تُحمَّل من iCloud Drive أو ضعها بجوار النسخة قبل الاستعادة.")
         }
         if store.isCloudBacked { warnings.append("الاستعادة إلى مخزن مرتبط بالسحاب غير متاحة حتى تُثبت المصالحة وانتشار الحذف.") }
         return .init(id:UUID(),fileURL:file,fileName:file.lastPathComponent,createdAt:value.0.manifest.createdAt,counts:Self.counts(value.0.records),currentCounts:Self.counts(records),additions:value.0.records.count { existingByKey[RecordFingerprint.key($0)] == nil },updates:updates,deletions:records.filter { $0.isLive && !backupKeys.contains(RecordFingerprint.key($0)) }.count,earliestDate:dates.min(),latestDate:dates.max(),skippedCount:0,warnings:warnings,validated:value.0,fileHash:value.1,generationID:store.binding.generationID,currentFingerprint:try RecordFingerprint.hash(records))
@@ -149,8 +174,13 @@ import Darwin
             progress(.init(phase:.automaticBackup,completedUnits:1,totalUnits:1)); try validation(); try cancellation.check()
             let writerContext = ModelContext(store.container); writerContext.autosaveEnabled = false
             let writer = try SettingsStore(context:writerContext).writerIDForWrite(now:now); try writerContext.save()
-            let planned = try Self.plan(existing:current,incoming:preview.validated.records,mode:mode,now:now,writerID:writer)
-            let restoredCount = RecordFingerprint.changeCount(from: current, to: planned)
+            let plan = try Self.plan(existing:current,incoming:preview.validated.records,mode:mode,now:now,writerID:writer)
+            let restoredCount = RecordFingerprint.changeCount(from: current, to: plan)
+            // Every medium the result names must be in the media file store before anything is staged: a v3 set's come from the pool, and a v1/v2
+            // file's inline bytes move into the store here. A medium that cannot be found stops the restore with nothing changed.
+            let mediaStore = store.mediaFiles, pool = preview.validated.pool, roots = poolRoots(near: preview.fileURL)
+            let planned = try await background(cancellation) { try BackupArtifact.materializeMedia(in: plan, pool: pool, poolRoots: roots, store: mediaStore, cancellation: cancellation, progress: progress) }
+            try cancellation.check()
             let id = UUID(); stagedGeneration = id
             var journal = RestoreJournal(operationID:UUID(),oldGenerationID:store.binding.generationID,newGenerationID:id,phase:.preparing,hooksPending:true,keepSessionDrafts:mode == .merge)
             try DurableFiles.encode(journal,to:store.journalURL); try checkpoint(.afterJournal)
@@ -229,6 +259,9 @@ import Darwin
         try cancellation.check()
         let generationID = store.binding.generationID
         let rows = try currentRecords(), budget = bookBudget
+        // A store with any medium in the media file store writes a v3 set (media once, in the encrypted pool); older stores keep v1/v2 untouched.
+        let pooled = rows.contains { $0.model == "Media" && $0.isLive && $0.fields["storage"]?.string == Media.fileStorage && $0.fields["state"] == .string("ok") }
+        let mediaStore = store.mediaFiles
         // SwiftData stays on its owning actor. The immutable projection needs only the captured rows and budget.
         let (archived, excludedBooks, counts, incremental, count, recordsHash) = try await background(cancellation) {
             // The archive writer verifies each media payload's hash and size. Validate the row shape without copying those bytes.
@@ -240,8 +273,9 @@ import Darwin
                 return metadata
             })
             try cancellation.check()
-            let fitted = BackupBookFiles.fitting(rows, budget: budget)
-            let incremental = kind != .manual && fitted.records.contains { $0.model == "Media" && $0.fields["data"] != .null }
+            // The pool has no archive budget: nothing is left out of a v3 set.
+            let fitted = pooled ? (records: rows, excluded: [BackupBookExclusion]()) : BackupBookFiles.fitting(rows, budget: budget)
+            let incremental = !pooled && kind != .manual && fitted.records.contains { $0.model == "Media" && $0.fields["data"] != .null }
             let count = incremental ? BackupArtifact.envelopeCount(records: fitted.records) : 1
             let recordsHash = kind == .automatic && passphrase == nil ? try RecordFingerprint.hash(fitted.records) : nil
             return (fitted.records, fitted.excluded, Self.counts(rows), incremental, count, recordsHash)
@@ -276,7 +310,22 @@ import Darwin
         let directory = backupDirectory; let id = UUID()
         let previous = incremental ? entries.first(where: { $0.fileURL.pathExtension == "madarbackupset" })?.fileURL : nil
         var receipt: BackupReceipt
-        if incremental {
+        if pooled {
+            receipt = try await background(cancellation) {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+                let formatter = ISO8601DateFormatter(); formatter.formatOptions = [.withFullDate]
+                let destination = directory.appendingPathComponent("Madar-\(formatter.string(from: now))-\(id.uuidString).madarbackupset")
+                let partial = destination.appendingPathExtension("partial")
+                defer { try? FileManager.default.removeItem(at: partial) }
+                try BackupArtifact.writePackageV3(records: archived, to: partial, poolRoot: directory, mediaStore: mediaStore, credential: credential,
+                                                  prefix: prefix, now: now, cancellation: cancellation, progress: progress)
+                let hash = try BackupArtifact.fingerprint(file: partial)
+                try cancellation.check()
+                guard rename(partial.path, destination.path) == 0 else { throw DataError.invalidBackup }
+                let fd = open(directory.path, O_RDONLY); if fd >= 0 { _ = fsync(fd); close(fd) }
+                return BackupReceipt(id: id, fileURL: destination, createdAt: now, kind: kind, generationID: generationID, sha256: hash, counts: counts)
+            }
+        } else if incremental {
             receipt = try await background(cancellation) {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
                 let formatter = ISO8601DateFormatter(); formatter.formatOptions = [.withFullDate]
@@ -322,7 +371,16 @@ import Darwin
             try persistDeviceBackupStatus(at:now,result:"success")
         }
         try prune(entries, after: receipt, retaining: sourceHash)
+        sweepUnusedMedia(rows: rows)
         progress(.init(phase:.completed,completedUnits:1,totalUnits:1)); return receipt
+    }
+    /// After a backup (still under the lease, so no import or restore is writing): drop pool objects no retained set names, and media files no row
+    /// names, each only after its grace period. A doubt about any set or ledger deletes nothing.
+    private func sweepUnusedMedia(rows: [DataRecord]) {
+        let sets = ((try? FileManager.default.contentsOfDirectory(at: backupDirectory, includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == "madarbackupset" }
+        BackupPool.sweep(poolRoot: backupDirectory, setDirectories: sets)
+        let live = Set(rows.filter { $0.model == "Media" && $0.fields["storage"]?.string == Media.fileStorage }.compactMap { $0.fields["sha256"]?.string })
+        store.mediaFiles.sweep(live: live)
     }
     private func prune(_ entries: [BackupReceipt], after receipt: BackupReceipt, retaining sourceHash: String?) throws {
         guard let limit = receipt.kind.retentionLimit else { return }
@@ -479,7 +537,7 @@ import Darwin
         for var absent in existing where !keys.contains(RecordFingerprint.key(absent)) {
             let stamp = StableIdentity.monotonic(now:now,previous:absent.date("updatedAt") ?? .distantPast)
             try absent.set(stamp,for:"updatedAt"); try absent.set(stamp,for:"deletedAt"); try absent.set(stamp,for:"deletionBarrierAt"); try absent.set(writerID,for:"writerID")
-            if absent.model == "Media" { absent.fields["data"] = .null }; rows.append(absent)
+            if absent.model == "Media" { absent.fields["data"] = .null; absent.fields["storage"] = .string("") }; rows.append(absent)
         }
         return try RowMerger.reconciled(rows)
     }

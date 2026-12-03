@@ -97,6 +97,7 @@ struct MadarLaunchPlaceholder: View {
                     managed = try ManagedDataStore.adopt(from:legacy,at:root,commandLockURL:lockURL)
                 }
             } else { managed = try ManagedDataStore(root: root, commandLockURL: lockURL) }
+            MediaFileStore.shared = managed.mediaFiles
             let opened = try AppSession(container: managed.container, managedStore: managed, groupDirectory: group)
             opened.authorizeProtectedData() // no app lock: the open store is the only gate (owner, 10 Nov 2026)
 #if DEBUG

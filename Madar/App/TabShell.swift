@@ -66,6 +66,13 @@ struct TabShell<Content: View>: View {
         }
         .tint(theme.accent)
         .onChange(of: usesSidebar, initial: true) { _, _ in updateTabBarHeight() }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            guard !usesSidebar else { return }
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { keyboardUp = true }; updateTabBarHeight()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { keyboardUp = false }; updateTabBarHeight()
+        }
         .sensoryFeedback(.selection, trigger: selection)
         .onChange(of: selection, initial: true) { _, tab in
             // Retained rooms keep drafts, but their keyboard must not cover the destination.
@@ -107,6 +114,10 @@ struct TabShell<Content: View>: View {
             .overlay(alignment: .bottom) {
                 if barShown {
                     fixedBar
+                        // Slid away, not removed: taking the UIKit bar out of the tree and putting it back reset the rooms' state.
+                        .opacity(keyboardUp ? 0 : 1)
+                        .offset(y: keyboardUp ? 140 : 0)
+                        .allowsHitTesting(!keyboardUp)
                         // The system bar reaches down over the home indicator; only the part above it is added to the rooms' safe area.
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
                             barHeight = $0
@@ -175,6 +186,9 @@ struct TabShell<Content: View>: View {
             || !session.mihbaraRootDraftBlockers.isEmpty
     }
 
+    /// Owner, 3 Dec 2026: with the keyboard up the floating bar sat on top of the field being typed in and hid the text. The bar steps
+    /// aside while the keyboard is up (a room's own keyboard handling then gets the whole space) and returns when it closes.
+    @State private var keyboardUp = false
     private var barShown: Bool { !usesSidebar && (session.accessoryHiders.isEmpty || demonstratesNavigation) }
     private var barTabs: [FoundationTab] { tabs.filter { $0.id != "customize" } }
 

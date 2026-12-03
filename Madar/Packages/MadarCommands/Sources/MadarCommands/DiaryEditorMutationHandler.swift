@@ -36,11 +36,11 @@ import MadarData
         case .appendMedia(let file, let kind, let type, let caption, let day, let writingDay, let duration, let asset, let at):
             guard try context.fetchCount(FetchDescriptor<Media>(predicate: #Predicate { $0.id == file })) == 0 else { throw DataError.invalidValue("media already exists") }
             let url = root.appending(path: file.uuidString + (kind == "audio" ? ".m4a" : ".blob"))
-            let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
             guard values.isRegularFile == true, values.isSymbolicLink != true else { throw DataError.invalidValue("invalid staged media") }
-            let data = try Data(contentsOf: url, options: .mappedIfSafe); guard !data.isEmpty else { throw DataError.invalidValue("ملف فارغ") }
-            let media = Media(); media.id = file; media.kind = kind; media.contentType = type; media.data = data; media.sizeBytes = data.count
-            media.sha256 = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(); media.durationS = duration
+            guard (values.fileSize ?? 0) > 0 else { throw DataError.invalidValue("ملف فارغ") }
+            let media = Media(); media.id = file; media.kind = kind; media.contentType = type
+            try media.setContent(fileAt: url); media.durationS = duration
             // A linked photo: `data` is the small copy and the natural key is the library asset (Media.naturalKeyRule).
             media.sourceID = asset.map { DiaryPhotoLink.prefix + $0 }
             media.createdAt = now; media.updatedAt = now; media.writerID = writer; context.insert(media)

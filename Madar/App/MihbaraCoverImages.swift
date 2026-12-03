@@ -29,7 +29,7 @@ import MadarCommands
             for row in rows {
                 guard let key = row.sourceID, key.hasPrefix("book-cover:"), let id = UUID(uuidString: String(key.dropFirst(11))) else { continue }
                 if known[id] == row.sha256 { result.append(.init(id: id, hash: row.sha256, image: nil, colour: nil)); continue }
-                guard let data = row.data, let image = Self.thumbnail(data, maxPixel: 720) else { continue }
+                guard let data = row.content(), let image = Self.thumbnail(data, maxPixel: 720) else { continue }
                 result.append(.init(id: id, hash: row.sha256, image: image, colour: Self.averageColour(image)))
             }
             return result

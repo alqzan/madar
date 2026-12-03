@@ -397,6 +397,7 @@ func madarUserMessage(_ error: any Error) -> String { madarArabicDetail(error) ?
 func madarUserDetail(_ error: any Error) -> String { madarArabicDetail(error) ?? "حاول مرة أخرى." }
 private func madarArabicDetail(_ error: any Error) -> String? {
     if case BackupOperationError.busy = error { return "انتظر انتهاء العملية الحالية، ثم حاول مرة أخرى" }
+    if case BackupOperationError.missingMedia(let count) = error { return "تنقص \(count) من ملفات الصور أو المقاطع في مجلد النسخة. اختر المجلد الذي فيه النسخة كاملة، ثم حاول مرة أخرى" }
     if let data = error as? DataError, case .invalidValue(let message) = data, isArabicText(message) { return message }
     let text = error.localizedDescription
     return isArabicText(text) ? text : nil

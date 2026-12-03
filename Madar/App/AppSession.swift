@@ -61,7 +61,15 @@ final class AppSession {
     let managedStore: ManagedDataStore?
     let snapshotStore: SnapshotStore
     private(set) var maintenanceInProgress = false
-    private var pendingWrites = 0
+    /// Every decrement path (`endWrite`, `endNotificationStoreAccess`, the drain's `defer`) passes through here, so a waiting
+    /// `quiesceWriters` is woken exactly when the last writer leaves instead of spinning the main actor.
+    private var pendingWrites = 0 { didSet { if pendingWrites <= 0 { resumeQuiesceWaiters() } } }
+    @ObservationIgnored private var quiesceWaiters: [CheckedContinuation<Void, Never>] = []
+    @ObservationIgnored private var maintenanceWaiters: [CheckedContinuation<Void, Never>] = []
+    /// P4: a Day One import is running (its media pass can take hours; the write lease is held per batch only).
+    private(set) var diaryImportActive = false
+    /// A scheduled backup that came due during the import: skipped then, run once when the import ends.
+    @ObservationIgnored var backupDeferredByDiaryImport = false
     /// AU-97: writes the user started (every `beginWrite`), without inbox drains or notification-store reads; sheets read it
     /// through `madarSheetLock` so none can be swiped away mid-save.
     private(set) var userWritesInFlight = 0
@@ -871,10 +879,17 @@ final class AppSession {
         guard !maintenanceInProgress else { throw BackupOperationError.busy }
         maintenanceInProgress = true
         notificationStoreAccessSuspended = true
-        while pendingWrites > 0 { await Task.yield() }
+        if pendingWrites > 0 { await withCheckedContinuation { quiesceWaiters.append($0) } }
+    }
+    private func resumeQuiesceWaiters() {
+        guard !quiesceWaiters.isEmpty else { return }
+        let waiting = quiesceWaiters; quiesceWaiters.removeAll()
+        waiting.forEach { $0.resume() }
     }
     func resumeWriters() {
         maintenanceInProgress = false
+        let waiting = maintenanceWaiters; maintenanceWaiters.removeAll()
+        waiting.forEach { $0.resume() }
         MihbaraReadingSaveCoordinator.storeMaintenanceEnded(for: self)
         // Rooms that read while a backup held the store (the weekly one runs at launch) read again now, instead of keeping
         // «انتظر انتهاء العملية الحالية» on screen until the next write.
@@ -1201,6 +1216,35 @@ final class AppSession {
         let result = try await body(prayerNow())
         refreshAfterCommit(); WidgetCenter.shared.reloadAllTimelines()
         return result
+    }
+    /// P4: a long Day One import. No lease is held across it: `lease` takes the write lease for one batch at a time, with a fresh
+    /// context (a restore between batches swaps the container), so other writes, the UI and a backup's quiesce stay alive between
+    /// batches. A scheduled backup that comes due meanwhile is skipped and runs once when the import ends.
+    func performLongDiaryImport<T>(_ body: (_ lease: @escaping @MainActor (DayOneLeaseBody) async throws -> Void) async throws -> T) async throws -> T {
+        guard protectedDataAuthorized else { throw DataError.invalidValue("المذكرات مقفلة") }
+        guard !maintenanceInProgress, !diaryImportActive else { throw BackupOperationError.busy }
+        diaryImportActive = true
+        defer {
+            diaryImportActive = false
+            refreshAfterCommit(); WidgetCenter.shared.reloadAllTimelines()
+            if backupDeferredByDiaryImport {
+                backupDeferredByDiaryImport = false
+                Task { [weak self] in try? await (self?.backupService as? AppBackupService)?.runScheduledBackup() }
+            }
+        }
+        return try await body { [weak self] inner in
+            guard let self else { throw CancellationError() }
+            try await self.withDiaryImportLease(inner)
+        }
+    }
+    /// One batch of a long import: waits out a backup or restore that holds the store (never raises the busy alert), then writes
+    /// under the lease like any diary command.
+    private func withDiaryImportLease(_ body: DayOneLeaseBody) async throws {
+        while maintenanceInProgress { await withCheckedContinuation { maintenanceWaiters.append($0) } }
+        guard protectedDataAuthorized else { throw DataError.invalidValue("المذكرات مقفلة") }
+        pendingWrites += 1; userWritesInFlight += 1
+        defer { endWrite() }
+        try await body(ModelContext(container), prayerNow())
     }
 
     func applySettingsAndWait(_ changes: [String: JSONValue]) async throws {

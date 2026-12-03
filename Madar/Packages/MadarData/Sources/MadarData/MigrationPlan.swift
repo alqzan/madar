@@ -14,9 +14,10 @@ import SwiftData
 /// and `UpcomingDue` (announced bills and reminders); no stored row of an existing model changes (owner, 11 Nov 2026).
 /// V18 adds the optional `Trip.dismissedAt` (D7) and one model, `MushafBookmark` (D8); every existing value is kept.
 /// V19 adds one model, `CurrencyRate` (a manual exchange rate per currency, owner 22 Nov 2026); no stored row of an existing model changes.
+/// V20 adds the defaulted `Media.storage` ("" inline, "file" in the media file store, owner 3 Dec 2026); every existing row keeps its inline bytes.
 /// V10 adds optional Category.preferredCardID to guide future expense entry without rewriting historical card IDs (M5-V16, owner-approved, 18 Oct).
 public enum MadarMigrationPlan: SchemaMigrationPlan {
-    public static var schemas: [any VersionedSchema.Type] { [MadarSchemaV2.self, MadarSchemaV3.self, MadarSchemaV4.self, MadarSchemaV5.self, MadarSchemaV6.self, MadarSchemaV7.self, MadarSchemaV8.self, MadarSchemaV9.self, MadarSchemaV10.self, MadarSchemaV11.self, MadarSchemaV12.self, MadarSchemaV13.self, MadarSchemaV14.self, MadarSchemaV15.self, MadarSchemaV16.self, MadarSchemaV17.self, MadarSchemaV18.self, MadarSchema.self] }
+    public static var schemas: [any VersionedSchema.Type] { [MadarSchemaV2.self, MadarSchemaV3.self, MadarSchemaV4.self, MadarSchemaV5.self, MadarSchemaV6.self, MadarSchemaV7.self, MadarSchemaV8.self, MadarSchemaV9.self, MadarSchemaV10.self, MadarSchemaV11.self, MadarSchemaV12.self, MadarSchemaV13.self, MadarSchemaV14.self, MadarSchemaV15.self, MadarSchemaV16.self, MadarSchemaV17.self, MadarSchemaV18.self, MadarSchemaV19.self, MadarSchema.self] }
     public static var stages: [MigrationStage] {
         [.lightweight(fromVersion: MadarSchemaV2.self, toVersion: MadarSchemaV3.self),
          .lightweight(fromVersion: MadarSchemaV3.self, toVersion: MadarSchemaV4.self),
@@ -34,6 +35,7 @@ public enum MadarMigrationPlan: SchemaMigrationPlan {
          .lightweight(fromVersion: MadarSchemaV15.self, toVersion: MadarSchemaV16.self),
          .lightweight(fromVersion: MadarSchemaV16.self, toVersion: MadarSchemaV17.self),
          .lightweight(fromVersion: MadarSchemaV17.self, toVersion: MadarSchemaV18.self),
-         .lightweight(fromVersion: MadarSchemaV18.self, toVersion: MadarSchema.self)]
+         .lightweight(fromVersion: MadarSchemaV18.self, toVersion: MadarSchemaV19.self),
+         .lightweight(fromVersion: MadarSchemaV19.self, toVersion: MadarSchema.self)]
     }
 }

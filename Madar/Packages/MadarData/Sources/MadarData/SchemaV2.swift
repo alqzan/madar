@@ -10,7 +10,7 @@ public enum MadarSchemaV2: VersionedSchema {
         PrayerLog.self, QadaItem.self, QiyamNight.self, HifzPlan.self, HifzSession.self, PageGrade.self,
         MistakeSpot.self, MistakeEvent.self, QuranDayState.self, QuranAllotment.self, RecoveryPlan.self,
         DayPage.self, Niyya.self, MadarFrozenDiaryV7.Entry.self, HiddenAutoLine.self, MarginNote.self, Letter.self, Project.self,
-        Media.self, MadarFrozenMoneyV4.Account.self, MadarFrozenMoneyV4.Card.self, Statement.self, CashbackEntry.self, MadarFrozenMoneyV6.MoneyTransaction.self,
+        MadarFrozenMediaV19.Media.self, MadarFrozenMoneyV4.Account.self, MadarFrozenMoneyV4.Card.self, Statement.self, CashbackEntry.self, MadarFrozenMoneyV6.MoneyTransaction.self,
         Allocation.self, MadarFrozenReconciliationV8.Reconciliation.self, BankMessage.self, Cycle.self, CyclePolicy.self, Envelope.self,
         MadarFrozenMoneyV4.EnvelopePlan.self, MadarFrozenMoneyV6.Obligation.self, InstallmentItem.self, MadarFrozenCategoryV9.Category.self, CategoryLimit.self,
         MerchantRule.self, MadarFrozenMoneyV4.ZakatProfile.self, Book.self, ReadingSession.self, Highlight.self, NotebookNote.self,

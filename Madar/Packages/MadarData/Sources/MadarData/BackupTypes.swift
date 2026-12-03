@@ -3,6 +3,8 @@ import SwiftData
 
 public enum BackupOperationError: Error, Equatable, Sendable {
     case busy, cancelled, cloudRestoreUnsupported, invalidManagedStore, stalePreview, backupNotConfigured, nonceExhausted, simulatedInterruption(String), adoptionRequiresEmptyRoot
+    /// Media files a backup needs are not on this device (a file-backed row whose file is gone) or not found in the backup pool.
+    case missingMedia(Int)
 }
 public enum BackupKind: String, Codable, Sendable {
     case manual, automatic, safety

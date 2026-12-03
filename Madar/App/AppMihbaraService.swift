@@ -323,7 +323,7 @@ struct MihbaraHomeReading {
             throw DataError.invalidValue(currentBook.turathID != nil ? "ملف هذا الكتاب لم يدخل النسخة الاحتياطية. نزّله من تراث مجددًا." : "ملف هذا الكتاب لم يدخل النسخة الاحتياطية. استورد الملف الأصلي مجددًا.")
         }
         guard let media,
-              media.kind == "doc", media.state == "ok", let data = media.data,
+              media.kind == "doc", media.state == "ok", let data = media.content(),
               data.count == media.sizeBytes, data.count <= 500 * 1024 * 1024,
               media.sha256 == expectedHash else { throw DataError.invalidValue("تعذر التحقق من ملف الكتاب المحلي") }
         if cancellationAware {

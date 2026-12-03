@@ -428,7 +428,7 @@ struct DiaryDayReadConfiguration: Sendable {
         for (entry, id) in mediaLinks {
             try Task.checkCancellation()
             if let row = mediaByID[id] {
-                if let data = row.data {
+                if let data = row.content() {
                     let levels = row.audioLevelsJSON.flatMap { try? JSONDecoder().decode([Double].self, from: $0) } ?? []
                     attachments.append(.init(id: row.id, entryID: entry, kind: row.kind, contentType: row.contentType, data: data, duration: row.durationS, assetID: DiaryPhotoLink.assetID(sourceID: row.sourceID), title: row.title, levelSamples: levels))
                 }
@@ -437,7 +437,7 @@ struct DiaryDayReadConfiguration: Sendable {
             }
         }
         var photos = attachments.filter { $0.kind == "photo" }.map { DiaryDisplayPhoto(id: $0.id, data: $0.data) }
-        if configuration.showPhoto, let cover = page?.photoMediaID, !photos.contains(where: { $0.id == cover }), let item = mediaByID[cover], item.kind == "photo", let data = item.data {
+        if configuration.showPhoto, let cover = page?.photoMediaID, !photos.contains(where: { $0.id == cover }), let item = mediaByID[cover], item.kind == "photo", let data = item.content() {
             photos.insert(.init(id: cover, data: data), at: 0)
         }
         var photo: Data?
@@ -445,8 +445,8 @@ struct DiaryDayReadConfiguration: Sendable {
         if configuration.showPhoto {
             for id in photoIDs {
                 try Task.checkCancellation()
-                if let item = mediaByID[id], item.kind == "photo", item.data != nil {
-                    photo = item.data; photoID = id; break
+                if let item = mediaByID[id], item.kind == "photo", let data = item.content() {
+                    photo = data; photoID = id; break
                 }
             }
         }
@@ -491,7 +491,7 @@ struct DiaryDayReadConfiguration: Sendable {
             for id in mediaIDs {
                 if let media = try context.fetch(FetchDescriptor<Media>(
                     predicate: #Predicate { $0.id == id && $0.kind == "photo" && $0.deletedAt == nil && $0.mergedInto == nil }
-                )).first, let data = media.data {
+                )).first, let data = media.content() {
                     photo = data
                     break
                 }

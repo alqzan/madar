@@ -229,7 +229,7 @@ private struct DictionarySpec: Decodable { let models: [ModelDefinition]; let re
                     let shared = rows.contains { row in
                         row.isLive && row.id != parent.id && row.model != "Media" && row.fields.values.contains { $0 == id || ($0.array?.contains(id) ?? false) }
                     }
-                    if !shared { rows[i].fields["deletedAt"] = parent.fields["deletedAt"]; rows[i].fields["deletionBarrierAt"] = parent.fields["deletedAt"]; rows[i].fields["data"] = .null }
+                    if !shared { rows[i].fields["deletedAt"] = parent.fields["deletedAt"]; rows[i].fields["deletionBarrierAt"] = parent.fields["deletedAt"]; rows[i].fields["data"] = .null; rows[i].fields["storage"] = .string("") }
                 }
             }
             for i in rows.indices where children.contains(where: { rows[i].model == $0.0 && rows[i].fields[$0.1] == .string(parent.id.uuidString) }) {

@@ -1441,6 +1441,9 @@ extension Project: MadarRecordModel {
     public var title: String? = nil
     public var voiceTone: String? = nil
     public var audioLevelsJSON: Data? = nil
+    /// V20 (media file store, owner 3 Dec 2026): "" keeps the bytes inline in `data` (every row before V20); "file" keeps them in the media file store,
+    /// named by `sha256`, and `data` stays nil. Only `MediaFileStore`-aware writers set it; a tombstone clears it with `data`.
+    public var storage: String = ""
     public init() {}
 }
 extension Media: MadarRecordModel {
@@ -1466,6 +1469,7 @@ extension Media: MadarRecordModel {
             "title": JSONValue.encode(title),
             "voiceTone": JSONValue.encode(voiceTone),
             "audioLevelsJSON": JSONValue.encode(audioLevelsJSON),
+            "storage": JSONValue.encode(storage),
         ])
     }
     public func apply(_ record: DataRecord) throws {
@@ -1489,6 +1493,7 @@ extension Media: MadarRecordModel {
         title = try record.fields["title"]?.decode(String?.self)
         voiceTone = try record.fields["voiceTone"]?.decode(String?.self)
         audioLevelsJSON = try record.fields["audioLevelsJSON"]?.decode(Data?.self)
+        storage = try record.fields["storage"]?.decode(String.self) ?? ""
     }
 }
 @Model public final class Account {

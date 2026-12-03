@@ -102,6 +102,7 @@ public enum BackupFolderDelivery {
             }
             if let coordinationError { throw coordinationError }
             if let copyError { throw copyError }
+            if try deliverPool(of: source, from: sourceDirectory, to: directory) { copiedAny = true }
             owned[receipt.id] = .init(id: receipt.id, name: name, sha256: receipt.sha256, kind: receipt.kind, createdAt: receipt.createdAt)
             lastFile = target
         }
@@ -120,6 +121,9 @@ public enum BackupFolderDelivery {
             if try !removeUnchanged(at: target, expectedHash: file.sha256) { preserved += 1; continue }
             owned.removeValue(forKey: file.id)
         }
+        // Pool objects no remaining remote set names go too, after their grace; a doubt about any remote set deletes nothing.
+        let remoteSets = ((try? manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == "madarbackupset" }
+        BackupPool.sweep(poolRoot: directory, setDirectories: remoteSets)
         result.owned = owned.values.sorted { $0.id.uuidString < $1.id.uuidString }
         if copiedAny || (result.lastCopiedAt == nil && !receipts.isEmpty) { result.lastCopiedAt = now }
         return .init(configuration: result,
@@ -149,6 +153,40 @@ public enum BackupFolderDelivery {
         return removed
     }
 
+    /// Copies the pool objects a v3 set names that the destination does not have yet, by name and size (an existing object is never re-read:
+    /// its name commits to its content, and a restore decrypts and checks it). Returns whether anything was copied.
+    private static func deliverPool(of set: URL, from sourceDirectory: URL, to directory: URL) throws -> Bool {
+        let manager = FileManager.default
+        let listURL = set.appendingPathComponent(BackupPool.listName)
+        guard manager.fileExists(atPath: listURL.path) else { return false }
+        let list = try BackupPool.readList(at: listURL)
+        var copied = false
+        for name in list.names {
+            try Task.checkCancellation()
+            let from = BackupPool.objectURL(root: sourceDirectory, keyID: list.keyID, name: name)
+            let to = BackupPool.objectURL(root: directory, keyID: list.keyID, name: name)
+            guard let size = (try? manager.attributesOfItem(atPath: from.path))?[.size] as? NSNumber else { throw BackupFolderError.invalidSource }
+            if let remote = (try? manager.attributesOfItem(atPath: to.path))?[.size] as? NSNumber { if remote == size { continue } else { throw BackupFolderError.changedDestination } }
+            // Not downloaded on this phone but present in iCloud Drive: it is already there.
+            if manager.fileExists(atPath: to.deletingLastPathComponent().appendingPathComponent("." + to.lastPathComponent + ".icloud").path) { continue }
+            var coordinationError: NSError?, copyError: Error?
+            NSFileCoordinator().coordinate(writingItemAt: to, options: .forReplacing, error: &coordinationError) { coordinated in
+                do {
+                    try manager.createDirectory(at: coordinated.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    let partial = coordinated.deletingLastPathComponent().appendingPathComponent(".Madar-" + UUID().uuidString + ".partial")
+                    defer { try? manager.removeItem(at: partial) }
+                    try manager.copyItem(at: from, to: partial)
+                    guard (try partial.resourceValues(forKeys: [.fileSizeKey]).fileSize).map({ NSNumber(value: $0) }) == size else { throw BackupFolderError.invalidSource }
+                    try manager.moveItem(at: partial, to: coordinated)
+                    copied = true
+                } catch { copyError = error }
+            }
+            if let coordinationError { throw coordinationError }
+            if let copyError { throw copyError }
+        }
+        return copied
+    }
+
     private static func cloudStatus(_ file: URL) -> Bool? {
         guard let files = try? BackupArtifact.artifactFiles(file) else { return nil }
         var uploaded = true
@@ -156,6 +194,16 @@ public enum BackupFolderDelivery {
             guard let values = try? child.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemIsUploadedKey]),
                   values.isUbiquitousItem == true, let complete = values.ubiquitousItemIsUploaded else { return nil }
             uploaded = uploaded && complete
+        }
+        // A v3 set is uploaded only when the pool objects it names are too.
+        if let list = try? BackupPool.readList(at: file.appendingPathComponent(BackupPool.listName)) {
+            let root = file.deletingLastPathComponent()
+            for name in list.names.prefix(50_000) {
+                let object = BackupPool.objectURL(root: root, keyID: list.keyID, name: name)
+                guard let values = try? object.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemIsUploadedKey]),
+                      values.isUbiquitousItem == true, let complete = values.ubiquitousItemIsUploaded else { return nil }
+                uploaded = uploaded && complete
+            }
         }
         return uploaded
     }

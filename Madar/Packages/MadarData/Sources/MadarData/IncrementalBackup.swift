@@ -18,9 +18,12 @@ public enum BackupArtifact {
         try BackupCodec.validateTypedRows(value.records)
         return value
     }
-    static func validateContents(file: URL, passphrase: String? = nil, credential: BackupCredential? = nil,
+    static func validateContents(file: URL, passphrase: String? = nil, credential: BackupCredential? = nil, poolRoots: [URL] = [],
                                  cancellation: BackupCancellation = BackupCancellation(),
                                  progress: @Sendable (BackupProgress) -> Void = { _ in }) throws -> ValidatedBackup {
+        if try v3Looking(file) {
+            return try readPackageV3(file, passphrase: passphrase, credential: credential, poolRoots: poolRoots, cancellation: cancellation, progress: progress)
+        }
         if try isDirectory(file) {
             return try readPackage(file, passphrase: passphrase, credential: credential, cancellation: cancellation, progress: progress).backup
         }
@@ -46,7 +49,7 @@ public enum BackupArtifact {
         let count = bytes.reduce(0) { ($0 << 8) | Int($1) }
         guard (1...65536).contains(count), let data = try handle.read(upToCount: count), data.count == count,
               let header = try? JSONDecoder().decode(BackupHeader.self, from: data) else { return false }
-        return header.magic == "MADARBK" && header.cipher == "AES-256-GCM" && header.formatVersion == (package ? 2 : 1)
+        return header.magic == "MADARBK" && header.cipher == "AES-256-GCM" && (package ? [2, 3].contains(header.formatVersion) : header.formatVersion == 1)
     }
     /// Reserve a distinct envelope nonce before I/O, including unused reservations
     /// when cancellation or an authenticated cache hit avoids encryption.
@@ -165,7 +168,7 @@ public enum BackupArtifact {
         let hex = name.dropLast(".madarmedia".count)
         return hex.count == 64 && hex.allSatisfy { "0123456789abcdef".contains($0) }
     }
-    private static func isDirectory(_ url: URL) throws -> Bool {
+    static func isDirectory(_ url: URL) throws -> Bool {
         let values = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
         guard url.isFileURL, values.isSymbolicLink != true else { throw DataError.invalidBackup }
         return values.isDirectory == true
@@ -174,6 +177,12 @@ public enum BackupArtifact {
         if try !isDirectory(url) { _ = try fileSize(url); return [("", url)] }
         let manager = FileManager.default
         let children = try manager.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)
+        if Set(children.map(\.lastPathComponent)) == [indexName, BackupPool.listName] {
+            // A v3 set: the media live in the pool, named by the list.
+            return try [indexName, BackupPool.listName].map { name in
+                let file = url.appendingPathComponent(name); _ = try fileSize(file); return (name, file)
+            }
+        }
         guard Set(children.map(\.lastPathComponent)) == [indexName, mediaDirectory],
               try isDirectory(url.appendingPathComponent(mediaDirectory)) else { throw DataError.invalidBackup }
         var files = [(indexName, url.appendingPathComponent(indexName))]
@@ -216,7 +225,7 @@ public enum BackupArtifact {
         }
         return digest.finalize().map { String(format: "%02x", $0) }.joined()
     }
-    private static func write(_ bytes: Data, to file: URL, cancellation: BackupCancellation,
+    static func write(_ bytes: Data, to file: URL, cancellation: BackupCancellation,
                               progress: @Sendable (BackupProgress) -> Void) throws {
         var attributes: [FileAttributeKey: Any] = [.posixPermissions: 0o600]
         #if os(iOS)

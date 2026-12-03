@@ -11,6 +11,10 @@ public enum DayOneImportError: Error, Equatable, Sendable {
     case archive(ZIPReaderError)
     /// The import stopped after part of it was saved (a media batch). The batch record holds what was written, so it can be undone.
     case partial(batch: UUID)
+    /// A journal JSON above `DayOneParser.journalByteLimit` (P4): parsing it would hold hundreds of MB in memory. Nothing was read.
+    case journalTooLarge(name: String, bytes: Int)
+    /// The import's own batch record disappeared between two saves (a restore replaced the store). What was saved stays.
+    case batchLost
 }
 
 public struct DayOneMediaRef: Codable, Equatable, Hashable, Sendable {
@@ -25,6 +29,9 @@ public struct DayOneMediaRef: Codable, Equatable, Hashable, Sendable {
     public let size: Int
     /// True when the Markdown text references it in place.
     public let inline: Bool
+    /// Pixel size from the export's JSON (`width`/`height`), when Day One wrote it. Used only for the preview's estimate.
+    public var pixelWidth: Int? = nil
+    public var pixelHeight: Int? = nil
     /// Media.sourceID: the md5 Day One names the file by, else the identifier.
     public var key: String { md5.flatMap { $0.isEmpty ? nil : $0 } ?? identifier ?? "" }
     public var found: Bool { path != nil }
@@ -68,6 +75,8 @@ public struct DayOneJournalFile: Codable, Equatable, Sendable {
     public let name: String
     public let path: String
     public let size: Int
+    /// SHA-256 of the JSON bytes read at plan time, so commit can tell an already archived journal without reading it again.
+    public var sha256: String? = nil
 }
 
 public struct DayOnePlan: Sendable {
@@ -83,10 +92,15 @@ public struct DayOnePlan: Sendable {
 }
 
 public enum DayOneParser {
-    public static func plan(_ zip: ZIPReader) throws -> DayOnePlan {
-        let files = zip.members.filter { !$0.isDirectory && !$0.path.hasPrefix("__MACOSX/") && !($0.path.split(separator: "/").last ?? "").hasPrefix("._") }
+    /// A journal JSON above this is refused before it is read (P4): JSONSerialization holds the whole tree, several times the file.
+    public static let journalByteLimit = 150 * 1024 * 1024
+
+    /// Builds the plan from the central directory and the journal JSON members only. Media members are never read here: their
+    /// sizes come from the directory, so a 90 GB export plans in the time it takes to parse its JSON.
+    public static func plan(_ archive: some DayOneArchive, journalByteLimit: Int = DayOneParser.journalByteLimit) throws -> DayOnePlan {
+        let files = archive.dayOneMembers.filter { !$0.isDirectory && !$0.isSymbolicLink && !$0.path.hasPrefix("__MACOSX/") && !($0.path.split(separator: "/").last ?? "").hasPrefix("._") }
         // Lookup by file stem, lower-cased: Day One names media files by md5.
-        var byStem: [String: [ZIPReader.Member]] = [:]
+        var byStem: [String: [DayOneArchiveMember]] = [:]
         for file in files {
             let name = String(file.path.split(separator: "/").last ?? "")
             let stem = name.contains(".") ? String(name[..<name.lastIndex(of: ".")!]) : name
@@ -94,12 +108,17 @@ public enum DayOneParser {
         }
         var entries: [DayOneEntryPlan] = [], skipped: [DayOneSkip] = [], journals: [DayOneJournalFile] = []
         var seen = Set<String>()
-        for file in files.filter({ $0.path.lowercased().hasSuffix(".json") }).sorted(by: { $0.path < $1.path }) {
+        let jsonFiles = files.filter({ $0.path.lowercased().hasSuffix(".json") }).sorted(by: { $0.path < $1.path })
+        // Every size is known before anything is read: refuse the whole file at once rather than after the first journals parsed.
+        if let big = jsonFiles.first(where: { $0.size > journalByteLimit }) {
+            throw DayOneImportError.journalTooLarge(name: String((big.path.split(separator: "/").last ?? "").dropLast(5)), bytes: big.size)
+        }
+        for file in jsonFiles {
             let bytes: Data
-            do { bytes = try zip.read(file) } catch let error as ZIPReaderError { throw DayOneImportError.archive(error) }
+            do { bytes = try archive.readMember(file.path, maxBytes: journalByteLimit) } catch let error as ZIPReaderError { throw DayOneImportError.archive(error) }
             guard let root = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any], let list = root["entries"] as? [Any] else { continue }
             let journalName = String((file.path.split(separator: "/").last ?? "").dropLast(5))
-            journals.append(.init(name: journalName, path: file.path, size: file.size))
+            journals.append(.init(name: journalName, path: file.path, size: file.size, sha256: SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()))
             for case let object as [String: Any] in list {
                 let parsed = entry(object, journal: journalName, byStem: byStem)
                 switch parsed {
@@ -114,7 +133,7 @@ public enum DayOneParser {
         return .init(entries: entries, skipped: skipped, journals: journals)
     }
 
-    static func entry(_ object: [String: Any], journal: String, byStem: [String: [ZIPReader.Member]]) -> Result<DayOneEntryPlan, DayOneSkip> {
+    static func entry(_ object: [String: Any], journal: String, byStem: [String: [DayOneArchiveMember]]) -> Result<DayOneEntryPlan, DayOneSkip> {
         guard let uuid = (object["uuid"] as? String)?.trimmingCharacters(in: .whitespaces), !uuid.isEmpty else {
             return .failure(.init(journal: journal, sourceID: nil, reason: .noIdentity))
         }
@@ -142,7 +161,8 @@ public enum DayOneParser {
                 let fileExtension = ((item["type"] as? String) ?? (item["format"] as? String) ?? file.map { String($0.path.split(separator: ".").last ?? "") } ?? "").lowercased()
                 let duration = (item["duration"] as? Double).map { Int($0.rounded()) } ?? item["duration"] as? Int
                 refs.append(.init(kind: kind, identifier: identifier, md5: md5, fileExtension: fileExtension, durationS: duration, path: file?.path, size: file?.size ?? 0,
-                                  inline: identifier.map(inline.contains) ?? false))
+                                  inline: identifier.map(inline.contains) ?? false,
+                                  pixelWidth: positive(item["width"]), pixelHeight: positive(item["height"])))
             }
         }
         // Reading order: inline references in the order the text names them, then the rest as exported.
@@ -193,6 +213,7 @@ public enum DayOneParser {
         return plain.date(from: text) ?? fractional.date(from: text)
     }
     static func number(_ value: Any?) -> Double? { (value as? Double) ?? (value as? Int).map(Double.init) ?? (value as? NSNumber)?.doubleValue }
+    static func positive(_ value: Any?) -> Int? { number(value).flatMap { $0 >= 1 && $0 < 1_000_000 ? Int($0) : nil } }
     public static func mime(_ ext: String, kind: String) -> String {
         switch ext {
         case "jpeg", "jpg": "image/jpeg"; case "png": "image/png"; case "heic": "image/heic"; case "heif": "image/heif"; case "gif": "image/gif"; case "webp": "image/webp"

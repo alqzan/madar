@@ -29,6 +29,7 @@ enum SchemaCompatibility {
         case 16: MadarSchemaV16.syncedNames
         case 17: MadarSchemaV17.syncedNames
         case 18: MadarSchemaV18.syncedNames
+        case 19: MadarSchemaV19.syncedNames
         case MadarSchema.version: MadarSchema.syncedNames
         default: throw version > MadarSchema.version ? DataError.newerStore : DataError.unsupportedBackup
         }
@@ -96,6 +97,8 @@ enum SchemaCompatibility {
             }
             // V18 (D7): a trip recorded before the dismissal date has none.
             if version < 18, row.model == "Trip", row.fields["dismissedAt"] == nil { row.fields["dismissedAt"] = .null }
+            // V20: every medium written before the media file store keeps its bytes inline.
+            if version < 20, row.model == "Media", row.fields["storage"] == nil { row.fields["storage"] = .string("") }
             return row
         }
     }

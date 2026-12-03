@@ -2054,8 +2054,10 @@
             "audio",
             "video",
             "doc",
-            "drawing"
-          ]
+            "drawing",
+            "document"
+          ],
+          "note": "\"document\" is an attached file (diary composer); \"doc\" is a book file."
         },
         {
           "name": "contentType",
@@ -2121,7 +2123,17 @@
           "name": "voiceTone",
           "type": "String?",
           "optional": true,
-          "enum": ["calm", "joyful", "sad", "concerned", "grateful", "hopeful", "tired", "mixed", "unclear"],
+          "enum": [
+            "calm",
+            "joyful",
+            "sad",
+            "concerned",
+            "grateful",
+            "hopeful",
+            "tired",
+            "mixed",
+            "unclear"
+          ],
           "note": "Reserved compatibility field only; new builds do not infer, generate, or display voice emotion."
         },
         {
@@ -2129,6 +2141,13 @@
           "type": "Data?",
           "optional": true,
           "note": "Codable normalized average microphone levels, one sample per second; display only as volume, never as emotion."
+        },
+        {
+          "name": "storage",
+          "type": "String",
+          "optional": false,
+          "default": "",
+          "note": "V20 media file store (owner 3 Dec 2026): \"\" = bytes inline in data; \"file\" = bytes in ManagedData/MediaFiles named by sha256, data nil. A tombstone clears it with data."
         }
       ]
     },
@@ -4785,13 +4804,16 @@
           "unit": "minutes",
           "note": "start ≠ end; window ≤ 24 h"
         },
-          {
-            "name": "intervalDays",
-            "type": "Int?",
-            "optional": true,
-            "range": [2, 3660],
-            "note": "FB-39 (owner, 6 Nov): frequency = interval; each period is intervalDays consecutive days counted from effectiveFrom"
-          }
+        {
+          "name": "intervalDays",
+          "type": "Int?",
+          "optional": true,
+          "range": [
+            2,
+            3660
+          ],
+          "note": "FB-39 (owner, 6 Nov): frequency = interval; each period is intervalDays consecutive days counted from effectiveFrom"
+        }
       ]
     },
     {
@@ -5730,8 +5752,7 @@
           "optional": true
         }
       ]
-    }
-,
+    },
     {
       "name": "MushafBookmark",
       "room": "quran",
@@ -6342,5 +6363,5 @@
       "execution": "Immediately on press, within undo window"
     }
   },
-  "storeSchemaVersion": 19
+  "storeSchemaVersion": 20
 }

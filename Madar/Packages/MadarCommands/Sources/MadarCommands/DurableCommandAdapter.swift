@@ -549,7 +549,7 @@ private struct ReceiptWire: Codable {
             let bookUses = books.contains { $0.deletedAt == nil && $0.mergedInto == nil && $0.mediaID == id }
             guard !entryUses, !pageUses, !bookUses,
                   let media = mediaRows.first(where: { $0.id == id && $0.deletedAt == nil && $0.mergedInto == nil }) else { continue }
-            media.deletedAt = now; media.deletionBarrierAt = now; media.data = nil
+            media.deletedAt = now; media.deletionBarrierAt = now; media.clearContent()
             media.updatedAt = StableIdentity.monotonic(now: now, previous: media.updatedAt); media.writerID = writer
         }
     }

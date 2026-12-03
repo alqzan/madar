@@ -19,7 +19,9 @@ enum BackupBookFiles {
                 var light = row; light.fields["data"] = .null
                 return total + Int(row.fields["sizeBytes"]?.number ?? 0) + ((try? JSONValue.object(light.fields).canonicalData().count) ?? 0)
             }
-            return total + ((try? JSONValue.object(row.fields).canonicalData().count) ?? 0)
+            // A medium in the media file store has no inline bytes: its size still counts toward what a backup holds.
+            let pooled = row.model == "Media" && row.fields["storage"]?.string == Media.fileStorage ? Int(row.fields["sizeBytes"]?.number ?? 0) : 0
+            return total + pooled + ((try? JSONValue.object(row.fields).canonicalData().count) ?? 0)
         }
     }
 

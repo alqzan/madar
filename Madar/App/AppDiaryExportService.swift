@@ -186,7 +186,7 @@ extension AppDiaryService {
                 for id in entry.attachmentMediaIDs + (entry.mediaID.map { [$0] } ?? []) {
                     guard let row = mediaByID[id] else { continue }
                     if !options.photos, row.kind == "photo", row.state != "missing" { continue }
-                    if let data = row.data {
+                    if let data = row.content() {
                         guard options.photos || row.kind != "photo" else { continue }
                         media.append(.init(id: id, entryID: entry.id.uuidString, kind: row.kind, contentType: row.contentType, data: data, duration: row.durationS))
                     }
@@ -195,7 +195,7 @@ extension AppDiaryService {
             }
             // A standalone page photo is exported even when hidden on the home screen.
             let page = pagesByDay[key]?.max { $0.updatedAt < $1.updatedAt }
-            if options.photos, let id = page?.photoMediaID, !media.contains(where: { $0.id == id }), let row = mediaByID[id], let data = row.data {
+            if options.photos, let id = page?.photoMediaID, !media.contains(where: { $0.id == id }), let row = mediaByID[id], let data = row.content() {
                 media.append(.init(id: id, entryID: "page", kind: "photo", contentType: row.contentType, data: data, duration: nil))
             }
             lines=lines.filter{!$0.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}

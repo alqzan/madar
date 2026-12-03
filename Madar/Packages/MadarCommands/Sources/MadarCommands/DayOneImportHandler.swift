@@ -13,9 +13,13 @@ public struct DayOnePreview: Equatable, Sendable {
     /// Distinct files for the entries that will be written, by Media.kind.
     public var mediaFound: [String: Int] = [:]
     public var mediaMissing: [String: Int] = [:]
-    /// Files present in the export but above `ZIPReader.memberLimit`: reported, never truncated.
+    /// Kept so older callers compile; a streamed import (P4) has no member size limit, so it stays empty.
     public var mediaTooLarge: [String: Int] = [:]
     public var mediaBytes = 0
+    /// Files already in the diary from an earlier run of this export (a resumed import): not read again.
+    public var mediaAlreadyHere = 0
+    /// P4: what the files still to bring in should come to after shrinking, from the export's own sizes, types, pixels and durations.
+    public var estimate: ImportEstimate?
     /// Entries the owner deleted in Madar after an earlier import: they stay deleted (§11).
     public var deletedHere = 0
     /// RD8: each entry's first tag becomes (or joins) a diary project; every tag stays in the archived JSON.
@@ -28,6 +32,7 @@ public struct DayOnePreview: Equatable, Sendable {
 }
 
 /// Stored in ImportBatch.summaryJSON: the counts the result screen shows, and what one undo needs.
+/// Every field added after the first release is Optional: synthesized decoding ignores defaults, and old receipts must still decode.
 public struct DayOneBatchSummary: Codable, Equatable, Sendable {
     public struct Missing: Codable, Equatable, Sendable { public let kind: String; public let key: String; public let entry: String }
     public struct TagBackfill: Codable, Equatable, Sendable {
@@ -50,6 +55,14 @@ public struct DayOneBatchSummary: Codable, Equatable, Sendable {
     /// Optional so existing import receipts remain decodable. A backfill changes tags only, and stores the edit
     /// status that was in effect before its updatedAt/import batch metadata was advanced.
     public var tagBackfills: [TagBackfill]? = nil
+    /// P4: files that could neither be shrunk nor kept (a failed transcode above 1 GB). Their rows say «missing»; the summary lists
+    /// them as «بقي في تصدير داي ون».
+    public var leftInExport: [Missing]? = nil
+    /// P4: bytes of the originals this batch read, and of what the diary keeps of them.
+    public var mediaBytesRead: Int? = nil
+    public var mediaBytesStored: Int? = nil
+    /// P4: true once the entries, pages and projects are written. A batch without it stopped in its media pass and may be continued.
+    public var entriesWritten: Bool? = nil
     public var firstDay: String?
     public var lastDay: String?
     var created: [String: [UUID]] = [:]
@@ -116,7 +129,31 @@ public struct DayOneReceipt: Equatable, Sendable {
         return result
     }
 
-    public static func preview(_ plan: DayOnePlan, choice: DayOneMerge.Choice = .automatic, context: ModelContext) throws -> DayOnePreview {
+    /// Media rows as plain values: live ones by sourceID, tombstones by id. Only these columns are fetched, so a store that still
+    /// holds inline legacy media never loads their bytes here.
+    struct MediaState { let id: UUID; let state: String; let storage: String; let sha256: String; let size: Int }
+    struct MediaSnapshot { var live: [String: MediaState] = [:]; var tombstoned: [UUID: Date] = [:] }
+    static func mediaSnapshot(_ context: ModelContext) throws -> MediaSnapshot {
+        var descriptor = FetchDescriptor<Media>()
+        descriptor.propertiesToFetch = [\.id, \.sourceID, \.state, \.storage, \.sha256, \.sizeBytes, \.deletedAt, \.mergedInto]
+        var snapshot = MediaSnapshot()
+        for row in try context.fetch(descriptor) {
+            if let deletedAt = row.deletedAt { if snapshot.tombstoned[row.id] == nil { snapshot.tombstoned[row.id] = deletedAt }; continue }
+            guard row.mergedInto == nil, let key = row.sourceID, snapshot.live[key] == nil else { continue }
+            snapshot.live[key] = .init(id: row.id, state: row.state, storage: row.storage, sha256: row.sha256, size: row.sizeBytes)
+        }
+        return snapshot
+    }
+    /// A row that needs nothing more: ok, and its bytes are where it says (inline, or a file the store really has). A file-backed row
+    /// whose file is gone (a phone restored without its media) is read again from the export.
+    static func complete(_ state: MediaState, store: MediaFileStore?) -> Bool {
+        guard state.state == "ok" else { return false }
+        guard state.storage == Media.fileStorage, let store else { return true }
+        return store.exists(sha256: state.sha256, size: state.size)
+    }
+
+    public static func preview(_ plan: DayOnePlan, choice: DayOneMerge.Choice = .automatic, context: ModelContext,
+                               store: MediaFileStore? = nil, settings: MediaTranscodeSettings = .init()) throws -> DayOnePreview {
         let env = try environment(context), existing = try existingEntries(context)
         // A keep-both branch is keyed by the incoming hash, so the same export never adds it twice.
         let branches = Set(try context.fetch(FetchDescriptor<Entry>(predicate: #Predicate { $0.source == "dayOne" && $0.deletedAt == nil && $0.mergedInto == nil }))
@@ -154,192 +191,372 @@ public struct DayOneReceipt: Equatable, Sendable {
             if action != .backfillTags, let first = entry.tags.first, !firsts.contains(first) { firsts.append(first) }
         }
         preview.days = days.sorted()
-        for ref in media.values {
-            if !ref.found { preview.mediaMissing[ref.kind, default: 0] += 1 }
-            else if ref.size > ZIPReader.memberLimit { preview.mediaTooLarge[ref.kind, default: 0] += 1 }
-            else { preview.mediaFound[ref.kind, default: 0] += 1; preview.mediaBytes += ref.size }
+        let snapshot = media.isEmpty ? MediaSnapshot() : try mediaSnapshot(context)
+        var facts: [MediaItemFacts] = []
+        for ref in media.values.sorted(by: { $0.key < $1.key }) {
+            if !ref.found { preview.mediaMissing[ref.kind, default: 0] += 1; continue }
+            preview.mediaFound[ref.kind, default: 0] += 1; preview.mediaBytes += ref.size
+            // An empty member has nothing to estimate (and the policy's rate maths divides by its size).
+            if let current = snapshot.live[ref.key], complete(current, store: store) { preview.mediaAlreadyHere += 1 } else if ref.size > 0 { facts.append(ref.transcodeFacts) }
         }
+        if !facts.isEmpty { preview.estimate = ImportPreflight.estimate(facts, settings: settings) }
         preview.tags = tags; preview.projects = firsts
         return preview
     }
 
-    /// Writes one ImportBatch. Entries, media, pages and projects are tied to it so `undo` can reverse it in one step.
-    /// Media bytes are inflated off the main actor; the context is saved every ~64 MB so a large export does not
-    /// hold every file in memory. A re-run after a failure resumes by natural keys (same hash → skipped).
-    private struct InjectedFailure: Error {}
+    // MARK: - Commit
 
-    public static func commit(_ plan: DayOnePlan, archive: ZIPReader, fileName: String, fileHash: String, choice: DayOneMerge.Choice = .automatic,
-                              context: ModelContext, now: Date, writer: String, progress: (@MainActor (Int, Int) -> Void)? = nil,
+    private struct InjectedFailure: Error {}
+    /// The running video export was cancelled because the import paused: redo this item after the pause.
+    private struct ItemInterrupted: Error {}
+    struct WorkItem { let ref: DayOneMediaRef; let key: String; let rowID: UUID; let note: DayOneBatchSummary.Missing }
+    struct Outcome { let item: WorkItem; let file: (sha256: String, size: Int)?; let contentType: String; let durationS: Int?; let leftInExport: Bool }
+
+    /// Compatibility entry point: one context for every batch, and a `(done, total)` progress.
+    public static func commit(_ plan: DayOnePlan, archive: some DayOneArchive, fileName: String, fileHash: String, choice: DayOneMerge.Choice = .automatic,
+                              context: ModelContext, now: Date, writer: String, media: DayOneMediaPipeline, progress: (@MainActor (Int, Int) -> Void)? = nil,
                               flushBytes: Int = 64 * 1024 * 1024, failAfterFlushForTesting: Bool = false) async throws -> DayOneReceipt {
-        let env = try environment(context), existing = try existingEntries(context)
-        let preview = try preview(plan, choice: choice, context: context)
-        let batch = ImportBatch(); batch.kind = "dayOne"; batch.fileName = fileName; batch.fileHash = fileHash
-        batch.startedAt = now; batch.status = "running"; batch.createdAt = now; batch.updatedAt = now; batch.writerID = writer
-        context.insert(batch); try context.save()
-        var summary = DayOneBatchSummary(); summary.skipped = plan.skipped; summary.unchanged = preview.same; summary.keptMine = preview.keepMine; summary.deletedHere = preview.deletedHere
-        func created(_ model: String, _ id: UUID) { summary.created[model, default: []].append(id) }
-        // Only rows an undone import tombstoned come back; a row the owner deleted stays deleted (§11).
-        let undone = try undoneRows(context)
+        let control = DayOneImportControl.single(context, now: now) { value in progress?(value.done, value.total) }
+        return try await commit(plan, archive: archive, fileName: fileName, fileHash: fileHash, choice: choice, media: media, control: control, writer: writer,
+                                batchBytes: flushBytes, failAfterFlushForTesting: failAfterFlushForTesting)
+    }
+
+    /// Writes one ImportBatch (P4: streamed and file-backed). Entries, media, pages and projects are tied to it so `undo` can reverse it
+    /// in one step.
+    /// - Media pass: one item at a time, outside any lease: stream the member into the store's Incoming folder, measure it, shrink it
+    ///   by the approved policy, hash what is kept and move it into the store **before** its row exists (a crash leaves only an orphan
+    ///   file for the sweep). Rows are written in batches of `batchItems` items or `batchBytes` bytes, each under its own short lease
+    ///   with a fresh context, and each batch saves the summary with it so a stop at any point leaves a batch that can be undone.
+    /// - Resume: a live, complete row is never read or shrunk again, so a second run of the same export continues where the first
+    ///   stopped. `resuming` names that first batch; when it is still open (not undone, entries not yet written, same file), this run
+    ///   continues it, so a long import has one undo.
+    /// - Entries, journals, projects and pages are written in one last lease, from a fresh read of the store.
+    public static func commit(_ plan: DayOnePlan, archive: some DayOneArchive, fileName: String, fileHash: String, choice: DayOneMerge.Choice = .automatic,
+                              media: DayOneMediaPipeline, control: DayOneImportControl, writer: String, resuming: UUID? = nil,
+                              batchItems: Int = 40, batchBytes: Int = 64 * 1024 * 1024, failAfterFlushForTesting: Bool = false) async throws -> DayOneReceipt {
+        let store = media.store
+        var batchID = UUID(), summary = DayOneBatchSummary(), work: [WorkItem] = [], progress = DayOneImportProgress()
         var flushed = false
-        do {
-            // Media: one row per file (natural key = md5), reused across entries and re-imports.
-            let writing = plan.entries.filter { [.add, .update, .keepBoth, .backfillTags].contains(preview.actions[$0.sourceID]) }
-            let contentWriting = writing.filter { preview.actions[$0.sourceID] != .backfillTags }
-            var mediaIDs: [String: UUID] = [:], owner: [String: String] = [:], pending = 0, done = 0
+
+        // Lease 1: open (or continue) the batch and decide what the media pass has to do.
+        try await control.lease { context, now in
+            let preview = try preview(plan, choice: choice, context: context)
+            if let id = resuming, let old = try batch(id, context), old.kind == "dayOne", old.fileHash == fileHash,
+               let previous = try? JSONDecoder().decode(DayOneBatchSummary.self, from: old.summaryJSON), previous.undoneAt == nil, previous.entriesWritten != true {
+                batchID = id; summary = previous
+                old.status = "running"; old.updatedAt = StableIdentity.monotonic(now: now, previous: old.updatedAt); old.writerID = writer
+                flushed = !summary.created.isEmpty || !summary.before.isEmpty
+            } else {
+                let batch = ImportBatch(); batch.kind = "dayOne"; batch.fileName = fileName; batch.fileHash = fileHash
+                batch.startedAt = now; batch.status = "running"; batch.createdAt = now; batch.updatedAt = now; batch.writerID = writer
+                context.insert(batch); batchID = batch.id
+            }
+            // Counts belong to this run; what earlier runs created stays listed for the one undo.
+            summary.skipped = plan.skipped; summary.mediaFound = [:]; summary.missing = []; summary.leftInExport = nil
+            if let row = try batch(batchID, context) { row.summaryJSON = try JSONEncoder().encode(summary) }
+            try context.save()
+            let contentWriting = plan.entries.filter { [.add, .update, .keepBoth].contains(preview.actions[$0.sourceID]) }
+            var owner: [String: String] = [:]
             for entry in contentWriting { for ref in entry.media where owner[ref.key] == nil { owner[ref.key] = entry.sourceID } }
-            let refs: [DayOneMediaRef] = { var seen = Set<String>(); return contentWriting.flatMap(\.media).filter { seen.insert($0.key).inserted } }()
-            let allMedia = try context.fetch(FetchDescriptor<Media>())
-            let mediaByID = Dictionary(allMedia.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            let liveMedia = Dictionary(allMedia.filter { $0.deletedAt == nil && $0.mergedInto == nil }.compactMap { row in row.sourceID.map { ($0, row) } }, uniquingKeysWith: { first, _ in first })
+            var seen = Set<String>()
+            let refs = contentWriting.flatMap(\.media).filter { seen.insert($0.key).inserted }
+            let snapshot = try mediaSnapshot(context), undone = try undoneRows(context)
             for ref in refs {
-                let key = ref.key, id = StableIdentity.uuid(for: "DayOneMedia:" + key)
-                let tooLarge = ref.found && ref.size > ZIPReader.memberLimit
+                let key = ref.key, stable = StableIdentity.uuid(for: "DayOneMedia:" + key)
                 let note = DayOneBatchSummary.Missing(kind: ref.kind, key: key, entry: owner[key] ?? "")
-                if let current = liveMedia[key], current.state == "ok" || !ref.found || tooLarge {
-                    mediaIDs[key] = current.id
-                    if current.state == "ok" { summary.mediaFound[ref.kind, default: 0] += 1 } else if tooLarge { summary.tooLarge.append(note) } else { summary.missing.append(note) }
+                if let current = snapshot.live[key], complete(current, store: store) || !ref.found {
+                    if current.state == "ok" { summary.mediaFound[ref.kind, default: 0] += 1 } else { summary.missing.append(note) }
                     continue
                 }
-                if let old = mediaByID[id], old.deletedAt != nil, !revivable(old.deletedAt, undone[id]) { continue } // deleted by the owner: not linked again
-                var bytes: Data?
-                if !tooLarge, let path = ref.path, let member = archive.member(path) { bytes = try? await Task.detached(priority: .userInitiated) { try archive.read(member) }.value }
-                let row: Media
-                if let current = liveMedia[key] { summary.before.append(try current.record()); row = current } // a missing file now found: no bytes in the record
-                else if let old = mediaByID[id] { row = old; row.deletedAt = nil; row.restoredAt = now; created("Media", id) }
-                else { row = Media(); row.id = id; row.createdAt = now; row.updatedAt = now; context.insert(row); created("Media", id) }
-                row.kind = ref.kind; row.contentType = ref.contentType; row.sourceID = key; row.durationS = ref.durationS; row.importBatchID = batch.id
-                row.data = bytes; row.sizeBytes = bytes?.count ?? 0; row.sha256 = bytes.map { SHA256.hash(data: $0).map { String(format: "%02x", $0) }.joined() } ?? ""
-                row.state = bytes == nil ? "missing" : "ok"; row.updatedAt = StableIdentity.monotonic(now: now, previous: row.updatedAt); row.writerID = writer
-                if bytes != nil { summary.mediaFound[ref.kind, default: 0] += 1 } else if tooLarge { summary.tooLarge.append(note) } else { summary.missing.append(note) }
-                mediaIDs[key] = row.id
-                pending += bytes?.count ?? 0; done += 1; progress?(done, refs.count)
-                if pending > flushBytes {
-                    // What is saved here is already part of the diary: keep the batch's summary current in the same save, so a later
-                    // failure still leaves a batch that can be undone.
-                    batch.summaryJSON = try JSONEncoder().encode(summary); batch.status = "running"
-                    try context.save(); pending = 0; flushed = true
+                // Deleted by the owner: not linked again (§11). Only an undone import's own tombstone comes back.
+                if snapshot.live[key] == nil, let deletedAt = snapshot.tombstoned[stable], !revivable(deletedAt, undone[stable]) { continue }
+                work.append(.init(ref: ref, key: key, rowID: snapshot.live[key]?.id ?? stable, note: note))
+            }
+        }
+        progress.total = work.count
+        progress.batchID = batchID
+        progress.totalBytes = work.reduce(0) { $0 + ($1.ref.found ? $1.ref.size : 0) }
+        control.progress(progress)
+
+        var pending: [Outcome] = [], pendingBytes = 0
+        func flush() async throws {
+            guard !pending.isEmpty else { return }
+            let rows = pending, id = batchID
+            progress.step = .saving; control.progress(progress)
+            try await control.lease { context, now in
+                guard let batch = try batch(id, context) else { throw DayOneImportError.batchLost }
+                for outcome in rows {
+                    let rowID = outcome.item.rowID, ref = outcome.item.ref
+                    let found = try context.fetch(FetchDescriptor<Media>(predicate: #Predicate { $0.id == rowID })).first
+                    let row: Media
+                    if let found, found.deletedAt == nil { summary.before.append(try found.record()); row = found } // a missing file now found, or a lost file restored
+                    else if let found { row = found; row.deletedAt = nil; row.restoredAt = now; summary.created["Media", default: []].append(rowID) }
+                    else { row = Media(); row.id = rowID; row.createdAt = now; row.updatedAt = now; context.insert(row); summary.created["Media", default: []].append(rowID) }
+                    row.kind = ref.kind; row.sourceID = outcome.item.key; row.importBatchID = id; row.writerID = writer
+                    row.updatedAt = StableIdentity.monotonic(now: now, previous: row.updatedAt)
+                    if let file = outcome.file {
+                        row.attachFile(sha256: file.sha256, size: file.size); row.contentType = outcome.contentType; row.durationS = outcome.durationS; row.state = "ok"
+                        summary.mediaFound[ref.kind, default: 0] += 1
+                    } else {
+                        row.clearContent(keepingHash: false); row.contentType = ref.contentType; row.durationS = ref.durationS; row.state = "missing"
+                        if outcome.leftInExport { summary.leftInExport = (summary.leftInExport ?? []) + [outcome.item.note] } else { summary.missing.append(outcome.item.note) }
+                    }
+                }
+                summary.mediaBytesRead = progress.bytesRead; summary.mediaBytesStored = progress.bytesStored
+                batch.summaryJSON = try JSONEncoder().encode(summary); batch.status = "running"
+                batch.updatedAt = StableIdentity.monotonic(now: now, previous: batch.updatedAt)
+                try context.save()
+            }
+            pending.removeAll(); pendingBytes = 0; flushed = true
+        }
+
+        do {
+            var index = 0
+            while index < work.count {
+                let item = work[index]
+                let facts = item.ref.transcodeFacts
+                progress.nextBytes = item.ref.found ? item.ref.size : 0
+                progress.nextIsVideo = facts.kind == .video
+                progress.nextEstimatedBytes = facts.bytes > 0 ? MediaTranscodePolicy.estimatedOutputBytes(facts, decision: MediaTranscodePolicy.decide(facts, settings: media.settings), settings: media.settings) : 0
+                // About to pause (user, background, heat) or stop: save what is finished first, so a suspended app that iOS ends
+                // loses no adopted file and nothing is shrunk twice.
+                if control.pausePending(progress) { try await flush() }
+                try await control.checkpoint(progress)
+                progress.step = step(for: item.ref); progress.stepFraction = nil; control.progress(progress)
+                let outcome: Outcome
+                do { outcome = try await process(item, archive: archive, media: media, control: control, progress: progress) }
+                catch is ItemInterrupted { continue } // the checkpoint waits out the pause, then the item starts over
+                pending.append(outcome); index += 1
+                progress.done += 1
+                progress.bytesRead += item.ref.found ? item.ref.size : 0
+                progress.bytesStored += outcome.file?.size ?? 0
+                pendingBytes += outcome.file?.size ?? 0
+                if outcome.leftInExport { progress.leftInExport += 1 }
+                control.progress(progress)
+                if pending.count >= batchItems || pendingBytes >= batchBytes {
+                    try await flush()
                     if failAfterFlushForTesting { throw InjectedFailure() }
                 }
             }
+            try await flush()
+
             // The original journal JSON is archived as it was: tags, mood, weather, starred and unknown fields are never lost.
+            progress.step = .finishing; progress.stepFraction = nil; control.progress(progress)
+            var journals: [(sha256: String, size: Int)] = []
             for journal in plan.journals {
-                guard let member = archive.member(journal.path) else { continue }
-                let bytes = try await Task.detached(priority: .userInitiated) { try archive.read(member) }.value
-                let sha = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined(), key = "dayOne.journal:" + sha
-                guard liveMedia[key] == nil else { continue }
-                let id = StableIdentity.uuid(for: "DayOneMedia:" + key), row: Media
-                if let old = mediaByID[id] { guard revivable(old.deletedAt, undone[id]) else { continue }; row = old; row.deletedAt = nil; row.restoredAt = now; created("Media", id) }
-                else { row = Media(); row.id = id; row.createdAt = now; row.updatedAt = now; context.insert(row); created("Media", id) }
-                row.kind = "doc"; row.contentType = "application/json"; row.data = bytes; row.sizeBytes = bytes.count; row.sha256 = sha; row.sourceID = key
-                row.state = "ok"; row.importBatchID = batch.id; row.updatedAt = StableIdentity.monotonic(now: now, previous: row.updatedAt); row.writerID = writer
+                if let sha = journal.sha256, store.exists(sha256: sha, size: journal.size) { journals.append((sha, journal.size)); continue }
+                let incoming = try store.newIncomingURL().appendingPathExtension("json")
+                defer { try? FileManager.default.removeItem(at: incoming) }
+                let path = journal.path
+                let file = try await Task.detached(priority: .utility) { try archive.extractMember(path, to: incoming) }.value
+                try store.adopt(incoming: incoming, sha256: file.sha256, size: file.bytes)
+                journals.append((file.sha256, file.bytes))
             }
-            // RD8 tags: the first tag of an entry links it to a project of that name (an existing one, else a closed chapter).
-            var projectIDs: [String: UUID] = [:]
-            let projects = try context.fetch(FetchDescriptor<Project>())
-            let liveProjects = live(projects, deleted: \.deletedAt, merged: \.mergedInto)
-            var latestByTag: [String: Date] = [:]
-            for entry in contentWriting { if let tag = entry.tags.first { latestByTag[tag] = max(latestByTag[tag] ?? entry.createdAt, entry.createdAt) } }
-            for tag in preview.projects {
-                if let match = liveProjects.first(where: { normalized($0.name) == normalized(tag) }) { projectIDs[tag] = match.id; continue }
-                let id = StableIdentity.uuid(for: "DayOneTag:" + normalized(tag)), row: Project
-                if let old = projects.first(where: { $0.id == id }) {
-                    if old.deletedAt == nil && old.mergedInto == nil { projectIDs[tag] = old.id; continue } // renamed by the owner
-                    guard revivable(old.deletedAt, undone[id]) else { continue } // the owner deleted this project: entries stay unlinked
-                    row = old; row.deletedAt = nil; row.restoredAt = now; created("Project", id)
-                } else { row = Project(); row.id = id; row.createdAt = now; row.updatedAt = now; context.insert(row); created("Project", id) }
-                row.name = tag; row.intention = ""; row.finishedAt = latestByTag[tag]
-                row.updatedAt = StableIdentity.monotonic(now: now, previous: row.updatedAt); row.writerID = writer
-                projectIDs[tag] = row.id
-            }
-            summary.projects = preview.projects
-            // Entries.
-            let allEntries = try context.fetch(FetchDescriptor<Entry>())
-            let entriesByID = Dictionary(allEntries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            var days = Set<String>(), latest = now
-            var written = 0
-            for entry in writing {
-                // A large journal is thousands of rows on this actor; let the screen breathe between batches.
-                written += 1; if written % 200 == 0 { await Task.yield() }
-                let action = preview.actions[entry.sourceID]!
-                let resolved = env.key(entry)
-                func fill(_ row: Entry) {
-                    row.text = entry.text; row.textFormat = "markdown"; row.attachmentMediaIDs = entry.media.compactMap { mediaIDs[$0.key] }
-                    row.tags = entry.tags
-                    row.projectID = entry.tags.first.flatMap { projectIDs[$0] } ?? row.projectID
-                    row.place = entry.place; row.lat = entry.latitude; row.lon = entry.longitude
-                    row.source = "dayOne"; row.sourceID = entry.sourceID; row.sourceJournal = entry.journal; row.sourceTimeZone = entry.timeZoneID
-                    row.sourceModifiedAt = entry.modifiedAt; row.sourceHash = entry.hash; row.importBatchID = batch.id
-                    row.updatedAt = StableIdentity.monotonic(now: now, previous: row.updatedAt); row.writerID = writer
-                    latest = max(latest, row.updatedAt)
+
+            // Last lease: entries, journals, projects and pages, from a fresh read so an edit made during the media pass is respected.
+            let id = batchID
+            var status = "done"
+            try await control.lease { context, now in
+                guard let batch = try batch(id, context) else { throw DayOneImportError.batchLost }
+                let env = try environment(context), existing = try existingEntries(context)
+                let preview = try preview(plan, choice: choice, context: context)
+                summary.unchanged = preview.same; summary.keptMine = preview.keepMine; summary.deletedHere = preview.deletedHere
+                @MainActor func created(_ model: String, _ id: UUID) { summary.created[model, default: []].append(id) }
+                let undone = try undoneRows(context)
+                var snapshot = try mediaSnapshot(context)
+                for journal in journals {
+                    let key = "dayOne.journal:" + journal.sha256
+                    guard snapshot.live[key] == nil else { continue }
+                    let rowID = StableIdentity.uuid(for: "DayOneMedia:" + key), row: Media
+                    if let deletedAt = snapshot.tombstoned[rowID] {
+                        guard revivable(deletedAt, undone[rowID]), let old = try context.fetch(FetchDescriptor<Media>(predicate: #Predicate { $0.id == rowID })).first else { continue }
+                        row = old; row.deletedAt = nil; row.restoredAt = now; created("Media", rowID)
+                    } else { row = Media(); row.id = rowID; row.createdAt = now; row.updatedAt = now; context.insert(row); created("Media", rowID) }
+                    row.kind = "doc"; row.contentType = "application/json"; row.attachFile(sha256: journal.sha256, size: journal.size); row.sourceID = key
+                    row.state = "ok"; row.importBatchID = id; row.updatedAt = StableIdentity.monotonic(now: now, previous: row.updatedAt); row.writerID = writer
+                    snapshot.live[key] = .init(id: rowID, state: "ok", storage: Media.fileStorage, sha256: journal.sha256, size: journal.size)
                 }
-                switch action {
-                case .update:
-                    guard let row = existing[entry.sourceID]?.row else { continue }
-                    summary.before.append(try row.record()); fill(row); summary.updated += 1; days.insert(row.dayKey)
-                case .backfillTags:
-                    guard let row = existing[entry.sourceID]?.row else { continue }
-                    summary.tagBackfills = (summary.tagBackfills ?? []) + [
-                        .init(entryID: row.id, previousTags: row.tags, appliedTags: entry.tags,
-                              editedInMadar: existing[entry.sourceID]?.state.editedInMadar ?? false)
-                    ]
-                    row.tags = entry.tags; row.importBatchID = batch.id
+                let mediaIDs = snapshot.live.mapValues(\.id)
+                let writing = plan.entries.filter { [.add, .update, .keepBoth, .backfillTags].contains(preview.actions[$0.sourceID]) }
+                let contentWriting = writing.filter { preview.actions[$0.sourceID] != .backfillTags }
+                // RD8 tags: the first tag of an entry links it to a project of that name (an existing one, else a closed chapter).
+                var projectIDs: [String: UUID] = [:]
+                let projects = try context.fetch(FetchDescriptor<Project>())
+                let liveProjects = live(projects, deleted: \.deletedAt, merged: \.mergedInto)
+                var latestByTag: [String: Date] = [:]
+                for entry in contentWriting { if let tag = entry.tags.first { latestByTag[tag] = max(latestByTag[tag] ?? entry.createdAt, entry.createdAt) } }
+                for tag in preview.projects {
+                    if let match = liveProjects.first(where: { normalized($0.name) == normalized(tag) }) { projectIDs[tag] = match.id; continue }
+                    let id = StableIdentity.uuid(for: "DayOneTag:" + normalized(tag)), row: Project
+                    if let old = projects.first(where: { $0.id == id }) {
+                        if old.deletedAt == nil && old.mergedInto == nil { projectIDs[tag] = old.id; continue } // renamed by the owner
+                        guard revivable(old.deletedAt, undone[id]) else { continue } // the owner deleted this project: entries stay unlinked
+                        row = old; row.deletedAt = nil; row.restoredAt = now; created("Project", id)
+                    } else { row = Project(); row.id = id; row.createdAt = now; row.updatedAt = now; context.insert(row); created("Project", id) }
+                    row.name = tag; row.intention = ""; row.finishedAt = latestByTag[tag]
                     row.updatedAt = StableIdentity.monotonic(now: now, previous: row.updatedAt); row.writerID = writer
-                    latest = max(latest, row.updatedAt); summary.restoredTags = (summary.restoredTags ?? 0) + 1
-                case .add, .keepBoth:
-                    let branch = action == .keepBoth ? entry.hash : ""
-                    let id = StableIdentity.uuid(for: "DayOneEntry:" + entry.sourceID + (branch.isEmpty ? "" : ":" + branch))
-                    let row: Entry
-                    if let old = entriesByID[id] {
-                        if old.deletedAt == nil && old.mergedInto == nil { summary.unchanged += 1; continue }
-                        guard revivable(old.deletedAt, undone[id]) else { continue } // deleted by the owner (counted in the preview)
-                        row = old; row.deletedAt = nil; row.restoredAt = now; created("Entry", id)
-                    } else { row = Entry(); row.id = id; row.createdAt = now; row.updatedAt = now; context.insert(row); created("Entry", id) }
-                    // The stored day is computed once at import and never recomputed.
-                    row.dayKey = resolved.day.description; row.eventAt = entry.createdAt; row.tzID = resolved.timeZoneID; row.dayPolicy = resolved.policy
-                    row.ink = "normal"; row.sourceBranch = branch; fill(row)
-                    if action == .add { summary.added += 1 } else { summary.keptBoth += 1 }
-                    days.insert(row.dayKey)
-                default: continue
+                    projectIDs[tag] = row.id
                 }
-            }
-            // Day pages: origin = dayOne while the page has none of the owner's own content (N01): no native line,
-            // intention, margin note, page photo or answer.
-            let pages = try context.fetch(FetchDescriptor<DayPage>())
-            var native = Set(live(allEntries, deleted: \.deletedAt, merged: \.mergedInto).filter { $0.source != "dayOne" }.map(\.dayKey))
-            native.formUnion(live(try context.fetch(FetchDescriptor<Niyya>()), deleted: \.deletedAt, merged: \.mergedInto).map(\.dayKey))
-            for margin in live(try context.fetch(FetchDescriptor<MarginNote>()), deleted: \.deletedAt, merged: \.mergedInto) { native.insert(margin.targetDayKey); native.insert(margin.writtenDayKey) }
-            let pagesByDay = Dictionary(grouping: pages.filter { $0.mergedInto == nil }, by: \.dayKey)
-            for key in days.sorted() {
-                let keyed = pagesByDay[key] ?? []
-                if keyed.contains(where: { $0.deletedAt != nil }) && !keyed.contains(where: { $0.deletedAt == nil }) { continue } // a deleted day stays deleted
-                if let page = keyed.filter({ $0.deletedAt == nil }).max(by: { $0.updatedAt < $1.updatedAt }) {
-                    if page.origin != "dayOne", !native.contains(key), page.questionAnswer == nil, page.photoMediaID == nil {
-                        summary.pageOrigins[page.id.uuidString] = page.origin; page.origin = "dayOne"
-                        page.updatedAt = StableIdentity.monotonic(now: now, previous: page.updatedAt); page.writerID = writer
+                summary.projects = preview.projects
+                // Entries.
+                let allEntries = try context.fetch(FetchDescriptor<Entry>())
+                let entriesByID = Dictionary(allEntries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                var days = Set<String>(), latest = now
+                var written = 0
+                for entry in writing {
+                    // A large journal is thousands of rows on this actor; let the screen breathe between batches.
+                    written += 1; if written % 200 == 0 { await Task.yield() }
+                    let action = preview.actions[entry.sourceID]!
+                    let resolved = env.key(entry)
+                    @MainActor func fill(_ row: Entry) {
+                        row.text = entry.text; row.textFormat = "markdown"; row.attachmentMediaIDs = entry.media.compactMap { mediaIDs[$0.key] }
+                        row.tags = entry.tags
+                        row.projectID = entry.tags.first.flatMap { projectIDs[$0] } ?? row.projectID
+                        row.place = entry.place; row.lat = entry.latitude; row.lon = entry.longitude
+                        row.source = "dayOne"; row.sourceID = entry.sourceID; row.sourceJournal = entry.journal; row.sourceTimeZone = entry.timeZoneID
+                        row.sourceModifiedAt = entry.modifiedAt; row.sourceHash = entry.hash; row.importBatchID = id
+                        row.updatedAt = StableIdentity.monotonic(now: now, previous: row.updatedAt); row.writerID = writer
+                        latest = max(latest, row.updatedAt)
                     }
-                } else {
-                    let page = DayPage(); page.dayKey = key; page.origin = native.contains(key) ? "native" : "dayOne"; page.createdAt = now; page.updatedAt = now; page.writerID = writer
-                    context.insert(page); created("DayPage", page.id)
+                    switch action {
+                    case .update:
+                        guard let row = existing[entry.sourceID]?.row else { continue }
+                        summary.before.append(try row.record()); fill(row); summary.updated += 1; days.insert(row.dayKey)
+                    case .backfillTags:
+                        guard let row = existing[entry.sourceID]?.row else { continue }
+                        summary.tagBackfills = (summary.tagBackfills ?? []) + [
+                            .init(entryID: row.id, previousTags: row.tags, appliedTags: entry.tags,
+                                  editedInMadar: existing[entry.sourceID]?.state.editedInMadar ?? false)
+                        ]
+                        row.tags = entry.tags; row.importBatchID = id
+                        row.updatedAt = StableIdentity.monotonic(now: now, previous: row.updatedAt); row.writerID = writer
+                        latest = max(latest, row.updatedAt); summary.restoredTags = (summary.restoredTags ?? 0) + 1
+                    case .add, .keepBoth:
+                        let branch = action == .keepBoth ? entry.hash : ""
+                        let entryID = StableIdentity.uuid(for: "DayOneEntry:" + entry.sourceID + (branch.isEmpty ? "" : ":" + branch))
+                        let row: Entry
+                        if let old = entriesByID[entryID] {
+                            if old.deletedAt == nil && old.mergedInto == nil { summary.unchanged += 1; continue }
+                            guard revivable(old.deletedAt, undone[entryID]) else { continue } // deleted by the owner (counted in the preview)
+                            row = old; row.deletedAt = nil; row.restoredAt = now; created("Entry", entryID)
+                        } else { row = Entry(); row.id = entryID; row.createdAt = now; row.updatedAt = now; context.insert(row); created("Entry", entryID) }
+                        // The stored day is computed once at import and never recomputed.
+                        row.dayKey = resolved.day.description; row.eventAt = entry.createdAt; row.tzID = resolved.timeZoneID; row.dayPolicy = resolved.policy
+                        row.ink = "normal"; row.sourceBranch = branch; fill(row)
+                        if action == .add { summary.added += 1 } else { summary.keptBoth += 1 }
+                        days.insert(row.dayKey)
+                    default: continue
+                    }
                 }
+                // Day pages: origin = dayOne while the page has none of the owner's own content (N01): no native line,
+                // intention, margin note, page photo or answer.
+                let pages = try context.fetch(FetchDescriptor<DayPage>())
+                var native = Set(live(allEntries, deleted: \.deletedAt, merged: \.mergedInto).filter { $0.source != "dayOne" }.map(\.dayKey))
+                native.formUnion(live(try context.fetch(FetchDescriptor<Niyya>()), deleted: \.deletedAt, merged: \.mergedInto).map(\.dayKey))
+                for margin in live(try context.fetch(FetchDescriptor<MarginNote>()), deleted: \.deletedAt, merged: \.mergedInto) { native.insert(margin.targetDayKey); native.insert(margin.writtenDayKey) }
+                let pagesByDay = Dictionary(grouping: pages.filter { $0.mergedInto == nil }, by: \.dayKey)
+                for key in days.sorted() {
+                    let keyed = pagesByDay[key] ?? []
+                    if keyed.contains(where: { $0.deletedAt != nil }) && !keyed.contains(where: { $0.deletedAt == nil }) { continue } // a deleted day stays deleted
+                    if let page = keyed.filter({ $0.deletedAt == nil }).max(by: { $0.updatedAt < $1.updatedAt }) {
+                        if page.origin != "dayOne", !native.contains(key), page.questionAnswer == nil, page.photoMediaID == nil {
+                            summary.pageOrigins[page.id.uuidString] = page.origin; page.origin = "dayOne"
+                            page.updatedAt = StableIdentity.monotonic(now: now, previous: page.updatedAt); page.writerID = writer
+                        }
+                    } else {
+                        let page = DayPage(); page.dayKey = key; page.origin = native.contains(key) ? "native" : "dayOne"; page.createdAt = now; page.updatedAt = now; page.writerID = writer
+                        context.insert(page); created("DayPage", page.id)
+                    }
+                }
+                let keys = days.sorted(); summary.days = keys.count; summary.firstDay = keys.first; summary.lastDay = keys.last
+                summary.entriesWritten = true
+                summary.mediaBytesRead = progress.bytesRead; summary.mediaBytesStored = progress.bytesStored
+                status = summary.missing.isEmpty && summary.tooLarge.isEmpty && (summary.leftInExport ?? []).isEmpty ? "done" : "partial"
+                batch.status = status
+                batch.finishedAt = latest; batch.summaryJSON = try JSONEncoder().encode(summary); batch.updatedAt = StableIdentity.monotonic(now: now, previous: batch.updatedAt)
+                try context.save()
+                // Dedupe pass after every import (natural keys).
+                try RowMerger(context: context).run()
+                try context.save()
             }
-            let keys = days.sorted(); summary.days = keys.count; summary.firstDay = keys.first; summary.lastDay = keys.last
-            batch.status = summary.missing.isEmpty && summary.tooLarge.isEmpty ? "done" : "partial"
-            batch.finishedAt = latest; batch.summaryJSON = try JSONEncoder().encode(summary); batch.updatedAt = StableIdentity.monotonic(now: now, previous: batch.updatedAt)
-            try context.save()
-            // Dedupe pass after every import (natural keys).
-            try RowMerger(context: context).run()
-            try context.save()
-            return .init(batchID: batch.id, status: batch.status, summary: summary)
+            return .init(batchID: batchID, status: status, summary: summary)
         } catch {
-            context.rollback()
-            if let row = try? context.fetch(FetchDescriptor<ImportBatch>()).first(where: { $0.id == batch.id }) {
-                row.status = flushed ? "partial" : "failed"; row.finishedAt = now
+            // Finished items are already in the store: save their rows so a resume does not shrink them again.
+            if !(error is InjectedFailure) { try? await flush() }
+            let saved = flushed, id = batchID, record = summary
+            try? await control.lease { context, now in
+                context.rollback()
+                guard let row = try? batch(id, context) else { return }
+                row.status = saved ? "partial" : "failed"; row.finishedAt = now
                 // Rows committed by earlier batches are listed in the summary written with them, so undo reverses exactly those.
-                if flushed, let data = try? JSONEncoder().encode(summary) { row.summaryJSON = data }
+                if saved, let data = try? JSONEncoder().encode(record) { row.summaryJSON = data }
                 try? context.save()
             }
-            if flushed { throw DayOneImportError.partial(batch: batch.id) }
+            if saved { throw DayOneImportError.partial(batch: batchID) }
             throw error
+        }
+    }
+
+    static func batch(_ id: UUID, _ context: ModelContext) throws -> ImportBatch? {
+        try context.fetch(FetchDescriptor<ImportBatch>(predicate: #Predicate { $0.id == id })).first
+    }
+    static func step(for ref: DayOneMediaRef) -> DayOneImportProgress.Step {
+        guard ref.found else { return .missing }
+        switch ref.kind { case "photo": return .photo; case "video": return .video; case "audio": return .audio; default: return .document }
+    }
+
+    /// One item: stream → measure → decide → shrink or keep → into the store. Never touches the database.
+    static func process(_ item: WorkItem, archive: some DayOneArchive, media: DayOneMediaPipeline, control: DayOneImportControl,
+                        progress: DayOneImportProgress) async throws -> Outcome {
+        let ref = item.ref, store = media.store, settings = media.settings
+        guard let path = ref.path else { return Outcome(item: item, file: nil, contentType: ref.contentType, durationS: ref.durationS, leftInExport: false) }
+        var fallback = ref.transcodeFacts
+        let ext = fallback.fileExtension.isEmpty ? "bin" : fallback.fileExtension
+        let input = try store.newIncomingURL().appendingPathExtension(ext)
+        defer { try? FileManager.default.removeItem(at: input) } // adopt moves it; this only clears a leftover
+        let extracted: (bytes: Int, sha256: String)
+        do { extracted = try await Task.detached(priority: .utility) { try archive.extractMember(path, to: input) }.value }
+        catch is ZIPReaderError {
+            // This member is damaged in the export (CRC, truncated stream): the entry keeps a «missing» attachment, as before P4.
+            return Outcome(item: item, file: nil, contentType: ref.contentType, durationS: ref.durationS, leftInExport: false)
+        }
+        fallback.bytes = extracted.bytes
+        let transcoder = media.transcoder, probed = fallback
+        let facts = await Task.detached(priority: .utility) { await transcoder.probe(input, fallback: probed) }.value
+        // An empty file is kept as it is: there is nothing to shrink, and the policy's rate maths divides by the size.
+        let decision = facts.bytes > 0 ? MediaTranscodePolicy.decide(facts, settings: settings) : .keepOriginal(reason: .smallEnough)
+        func keepOriginal() throws -> Outcome {
+            try store.adopt(incoming: input, sha256: extracted.sha256, size: extracted.bytes)
+            return Outcome(item: item, file: (extracted.sha256, extracted.bytes), contentType: ref.contentType, durationS: facts.durationSeconds.map { Int($0.rounded()) } ?? ref.durationS, leftInExport: false)
+        }
+        guard let format = MediaTranscodePolicy.outputFormat(for: decision) else { return try keepOriginal() }
+        let output = try store.newIncomingURL().appendingPathExtension(format.fileExtension)
+        defer { try? FileManager.default.removeItem(at: output) }
+        do {
+            let report = control.progress, snapshot = progress
+            let task = Task.detached(priority: .utility) {
+                try await transcoder.transcode(input, facts: facts, decision: decision, to: output) { fraction in
+                    Task { @MainActor in var value = snapshot; value.stepFraction = fraction; report(value) }
+                }
+            }
+            // Only a video export is cut short by a pause; a photo always finishes.
+            if case .transcodeVideo = decision { control.setInterrupt { task.cancel() } }
+            defer { control.setInterrupt(nil) }
+            let result: DayOneTranscodeOutput
+            do { result = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() } }
+            catch { if task.isCancelled && !Task.isCancelled { throw ItemInterrupted() }; throw error }
+            let written = try await Task.detached(priority: .utility) { try MediaFileStore.hashFile(at: output) }.value
+            // Measured, not estimated: an output that does not save the minimum is dropped and the original kept.
+            guard written.size > 0, Double(written.size) <= Double(extracted.bytes) * (1 - settings.minimumSavingFraction) else { return try keepOriginal() }
+            try store.adopt(incoming: output, sha256: written.sha256, size: written.size)
+            return Outcome(item: item, file: (written.sha256, written.size), contentType: result.contentType, durationS: result.durationS ?? ref.durationS, leftInExport: false)
+        } catch let interrupted as ItemInterrupted { throw interrupted }
+        catch where Task.isCancelled { throw CancellationError() }
+        catch {
+            switch MediaTranscodePolicy.decideOnFailure(facts, settings: settings) {
+            case .keepOriginal: return try keepOriginal()
+            default: return Outcome(item: item, file: nil, contentType: ref.contentType, durationS: ref.durationS, leftInExport: true)
+            }
         }
     }
 

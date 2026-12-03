@@ -22,7 +22,12 @@ struct BackupHeader: Codable {
         return HKDF<SHA256>.deriveKey(inputKeyMaterial: key, salt: salt, info: Data("MADARBK file key v1".utf8), outputByteCount: 32)
     }
 }
-public struct ValidatedBackup: Sendable { public let manifest: BackupManifest; public let records: [DataRecord] }
+public struct ValidatedBackup: Sendable {
+    public let manifest: BackupManifest; public let records: [DataRecord]
+    /// A v3 set keeps its media in the encrypted object pool; nil for v1 and v2 files, whose media are inside the records.
+    let pool: BackupPoolReference?
+    init(manifest: BackupManifest, records: [DataRecord], pool: BackupPoolReference? = nil) { self.manifest = manifest; self.records = records; self.pool = pool }
+}
 /// Authenticated Apple Archive, staged and validated before a destination context is changed.
 public enum BackupCodec {
     private static let chunkSize = 1024*1024
@@ -59,7 +64,7 @@ public enum BackupCodec {
     /// With `mediaSink`, each media file is handed over as soon as it is decoded and verified and is not kept: the caller seals or writes it,
     /// so only one decoded file is alive at a time instead of every photo, recording and book at once (B1-15). The manifest still lists
     /// every media file, so the archive's index is byte-for-byte what the all-in-memory call produces without the media entries.
-    static func contentFiles(records: [DataRecord], now: Date = Date(), mediaSink: ((String, Data) throws -> Void)? = nil) throws -> [String: Data] {
+    static func contentFiles(records: [DataRecord], now: Date = Date(), externalMedia: Set<UUID> = [], mediaSink: ((String, Data) throws -> Void)? = nil) throws -> [String: Data] {
         guard records.allSatisfy({ MadarSchema.syncedNames.contains($0.model) }) else { throw DataError.invalidBackup }
         var files: [String:Data] = [:]; var persisted = records
         var sunk: [BackupManifest.File] = []
@@ -70,7 +75,7 @@ public enum BackupCodec {
                 let path = "media/\(persisted[i].id.uuidString)"
                 if let mediaSink { sunk.append(.init(path:path,bytes:bytes.count,sha256:digest)); try mediaSink(path,bytes) } else { files[path] = bytes }
                 persisted[i].fields["data"] = .null
-            } else if persisted[i].isLive && persisted[i].fields["state"] == .string("ok") { throw DataError.invalidBackup }
+            } else if persisted[i].isLive && persisted[i].fields["state"] == .string("ok") && !externalMedia.contains(persisted[i].id) { throw DataError.invalidBackup }
         }
         for model in MadarSchema.syncedNames {
             var bytes = Data()

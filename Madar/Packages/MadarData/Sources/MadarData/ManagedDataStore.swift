@@ -21,6 +21,8 @@ struct GenerationReady: Codable { let version: Int; let generationID: UUID; let 
 
 @MainActor public final class ManagedDataStore {
     public let root: URL; public let commandLockURL: URL
+    /// The media file store (schema V20): immutable files shared by every generation, beside the generations rather than inside one.
+    public let mediaFiles: MediaFileStore
     public private(set) var container: ModelContainer
     public private(set) var binding: ManagedStoreBinding
     public private(set) var isBusy = false
@@ -40,6 +42,7 @@ struct GenerationReady: Codable { let version: Int; let generationID: UUID; let 
     }
     init(root: URL, commandLockURL: URL? = nil, cloudKitContainerIdentifier: String? = nil, accountHash: String? = nil, migrationInterruption: LegacyGenerationMigration.Checkpoint?) throws {
         self.root = root; self.commandLockURL = commandLockURL ?? root.appendingPathComponent("CommandBus.lock")
+        mediaFiles = MediaFileStore(root: root.appendingPathComponent("MediaFiles", isDirectory: true))
         provisionedContainer = MadarCloudMirror.provisionedContainerIdentifier
         try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
         LegacyGenerationMigration.protectSafetyCopies(root:root)

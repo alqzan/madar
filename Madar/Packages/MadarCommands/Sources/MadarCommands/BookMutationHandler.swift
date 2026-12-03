@@ -45,7 +45,7 @@ private struct GoodreadsImportSummary: Codable {
                   let fileHash = row.fileHash, !fileHash.isEmpty else { throw DataError.invalidValue("هذا الكتاب لا يملك ملفًا صالحًا للقراءة") }
             let mediaRows = try context.fetch(FetchDescriptor<Media>())
             guard let media = mediaRows.first(where: { $0.id == mediaID && $0.deletedAt == nil && $0.mergedInto == nil }),
-                  media.kind == "doc", media.state == "ok", let data = media.data,
+                  media.kind == "doc", media.state == "ok", let data = media.content(),
                   data.count == media.sizeBytes, media.sha256 == fileHash else { throw DataError.invalidValue("ملف الكتاب مفقود أو تغيّرت بصمته") }
             return row
         }
@@ -67,7 +67,7 @@ private struct GoodreadsImportSummary: Codable {
             let data = try Data(contentsOf: PDFBookFiles.stagedURL(id: fileID, root: stagingDirectory), options: .mappedIfSafe)
             guard data.count == inspection.sizeBytes, SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == sha256 else { throw DataError.invalidValue("تغيّر الملف بعد المعاينة.") }
             let media = Media(); media.id = fileID; media.kind = "doc"; media.contentType = "com.adobe.pdf"
-            media.data = data; media.sha256 = sha256; media.sizeBytes = data.count
+            media.storage = ""; media.data = data; media.sha256 = sha256; media.sizeBytes = data.count
             media.createdAt = now; media.updatedAt = now; media.writerID = writer; context.insert(media)
             importedMediaIDs.append(fileID)
             let row = Book(); row.id = id; row.title = title; row.author = author; row.language = language
@@ -86,7 +86,7 @@ private struct GoodreadsImportSummary: Codable {
             let data = try Data(contentsOf: EPUBBookFiles.stagedURL(id: fileID, root: stagingDirectory), options: .mappedIfSafe)
             guard data.count == inspection.sizeBytes, SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == sha256 else { throw DataError.invalidValue("تغيّر الملف بعد المعاينة.") }
             let media = Media(); media.id = fileID; media.kind = "doc"; media.contentType = "org.idpf.epub-container"
-            media.data = data; media.sha256 = sha256; media.sizeBytes = data.count
+            media.storage = ""; media.data = data; media.sha256 = sha256; media.sizeBytes = data.count
             media.createdAt = now; media.updatedAt = now; media.writerID = writer; context.insert(media)
             importedMediaIDs.append(fileID)
             let row = Book(); row.id = id; row.title = title; row.author = author; row.language = language
@@ -224,7 +224,7 @@ private struct GoodreadsImportSummary: Codable {
                 guard isFile || media.sourceID == coverKey || (media.sourceID?.hasPrefix(inkPrefix) ?? false) else { continue }
                 // A file another book still points at (same bytes imported twice) is that book's file too: leave it.
                 if isFile, books.contains(where: { $0.id != id && $0.mediaID == media.id }) { continue }
-                media.data = nil; media.sizeBytes = 0; media.sha256 = ""; media.state = "missing"
+                media.storage = ""; media.data = nil; media.sizeBytes = 0; media.sha256 = ""; media.state = "missing"
                 if media.deletedAt == nil { media.deletedAt = now }
                 media.deletionBarrierAt = now
                 media.updatedAt = StableIdentity.monotonic(now: now, previous: media.updatedAt); media.writerID = writer
@@ -271,7 +271,7 @@ private struct GoodreadsImportSummary: Codable {
             }
             // Media.data is external storage and may be hundreds of megabytes. Do not
             // materialize it or put it in CommandReceipt undo JSON; this action is final.
-            media.data = nil; media.state = "missing"
+            media.storage = ""; media.data = nil; media.state = "missing"
             media.updatedAt = StableIdentity.monotonic(now: now, previous: media.updatedAt); media.writerID = writer
         case .restoreBookFile(let id, let fileID, let sha256):
             guard let stagingDirectory else { throw DataError.invalidValue("ملف المعاينة غير موجود.") }
@@ -307,7 +307,7 @@ private struct GoodreadsImportSummary: Codable {
                   SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == sha256 else {
                 throw DataError.invalidValue("تغيّر الملف بعد المعاينة؛ اختره مرة أخرى.")
             }
-            media.data = data; media.state = "ok"
+            media.storage = ""; media.data = data; media.state = "ok"
             media.updatedAt = StableIdentity.monotonic(now: now, previous: media.updatedAt); media.writerID = writer
             restoredMedia.append(.init(id: media.id, updatedAt: media.updatedAt, sha256: media.sha256, sizeBytes: media.sizeBytes))
         case .updatePaper(let id, let title, let author, let pages, let position, let isbn13, let tocJSON):
@@ -478,7 +478,7 @@ private struct GoodreadsImportSummary: Codable {
                 .filter { $0.mergedInto == nil }.max(by: { $0.updatedAt < $1.updatedAt })
             if drawing.isEmpty {
                 guard let row = existing, row.deletedAt == nil else { break }
-                row.deletedAt = now; row.deletionBarrierAt = now; row.data = nil; row.sizeBytes = 0; row.sha256 = ""
+                row.deletedAt = now; row.deletionBarrierAt = now; row.storage = ""; row.data = nil; row.sizeBytes = 0; row.sha256 = ""
                 row.updatedAt = StableIdentity.monotonic(now: now, previous: row.updatedAt); row.writerID = writer
             } else {
                 let row: Media
@@ -492,7 +492,7 @@ private struct GoodreadsImportSummary: Codable {
                     row.restoredAt = max(now, barrier.addingTimeInterval(0.001)); row.deletedAt = nil
                 }
                 row.kind = "drawing"; row.contentType = "application/x-pencilkit-drawing"; row.sourceID = key; row.state = "ok"
-                row.data = drawing; row.sizeBytes = drawing.count
+                row.storage = ""; row.data = drawing; row.sizeBytes = drawing.count
                 row.sha256 = SHA256.hash(data: drawing).map({ String(format: "%02x", $0) }).joined()
                 row.updatedAt = StableIdentity.monotonic(now: now, previous: row.updatedAt); row.writerID = writer
             }
@@ -505,7 +505,7 @@ private struct GoodreadsImportSummary: Codable {
             let existing = rows.filter { $0.mergedInto == nil }.max(by: { $0.updatedAt < $1.updatedAt })
             if image.isEmpty {
                 guard let row = existing, row.deletedAt == nil else { break }
-                row.deletedAt = now; row.deletionBarrierAt = now; row.data = nil; row.sizeBytes = 0; row.sha256 = ""
+                row.deletedAt = now; row.deletionBarrierAt = now; row.storage = ""; row.data = nil; row.sizeBytes = 0; row.sha256 = ""
                 row.updatedAt = StableIdentity.monotonic(now: now, previous: row.updatedAt); row.writerID = writer
             } else {
                 guard let type = BookCommand.coverType(image) else { throw DataError.invalidValue("الغلاف صورة JPEG أو PNG") }
@@ -521,7 +521,7 @@ private struct GoodreadsImportSummary: Codable {
                     row.restoredAt = max(now, barrier.addingTimeInterval(0.001)); row.deletedAt = nil
                 }
                 row.kind = "photo"; row.contentType = type; row.sourceID = key; row.state = "ok"
-                row.data = image; row.sizeBytes = image.count
+                row.storage = ""; row.data = image; row.sizeBytes = image.count
                 row.sha256 = SHA256.hash(data: image).map({ String(format: "%02x", $0) }).joined()
                 row.updatedAt = StableIdentity.monotonic(now: now, previous: row.updatedAt); row.writerID = writer
             }
@@ -551,12 +551,12 @@ private struct GoodreadsImportSummary: Codable {
         for id in state.importedMediaIDs ?? [] {
             guard let media = mediaRows.first(where: { $0.id == id && $0.deletedAt == nil && $0.mergedInto == nil }) else { throw DataError.invalidValue("تغيّر ملف الكتاب بعد إضافته.") }
             media.deletedAt = now; media.deletionBarrierAt = now
-            media.data = nil
+            media.storage = ""; media.data = nil
             media.updatedAt = StableIdentity.monotonic(now: now, previous: media.updatedAt); media.writerID = writer
         }
         for expected in state.restoredMedia ?? [] {
             guard let media = mediaRows.first(where: { $0.id == expected.id }) else { throw DataError.invalidValue("ملف الكتاب غير موجود") }
-            media.data = nil; media.state = "missing"
+            media.storage = ""; media.data = nil; media.state = "missing"
             media.updatedAt = StableIdentity.monotonic(now: now, previous: media.updatedAt); media.writerID = writer
         }
         for change in state.changes.reversed() {

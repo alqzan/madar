@@ -179,6 +179,6 @@ extension AppDiaryService {
     }
     func archivePhoto(_ id: UUID) throws -> Data? {
         try authorizeRead()
-        return try ModelContext(app.container).fetch(FetchDescriptor<Media>(predicate: #Predicate { $0.id == id && $0.kind == "photo" && $0.deletedAt == nil && $0.mergedInto == nil })).first?.data
+        return try ModelContext(app.container).fetch(FetchDescriptor<Media>(predicate: #Predicate { $0.id == id && $0.kind == "photo" && $0.deletedAt == nil && $0.mergedInto == nil })).first?.content()
     }
 }

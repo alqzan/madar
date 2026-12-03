@@ -346,6 +346,49 @@ M7 still needs owner-device/system acceptance, measured real-device Release perf
 
 # Handovers
 
+## Handover — استيراد داي ون الكبير (٩٠+ جيجا) وملفات الوسائط (V20) + شريط التبويبات مع الكيبورد — 2026-12-03 — Claude
+
+### Works now
+
+- **ملفات الوسائط (المخطط V20).** كل وسيط جديد ملف ثابت باسم SHA-256 في `ManagedData/MediaFiles` يشاركه كل جيل للمخزن؛ حقل `Media.storage` («» داخل القاعدة كما قبل، «file» ملف) و`data == nil` للملفات، فلا يُحمَّل شيء في الدمج ولا البصمة ولا التقدير. كل قارئ في التطبيق (يوميات، تصدير، أرشيف، المحبرة: أغلفة وحبر وكتب) يقرأ بـ`content()`/`fileURL`، وكل كاتب بـ`setContent`/`attachFile`/`clearContent` (وكتّاب الكتب القديمة يصفّرون `storage`). `MediaFileStore.shared` يُضبط عند الإقلاع.
+- **النسخة الاحتياطية v3** حين يوجد وسيط ملفّي: مجموعة فهرس + قائمة كائنات، والوسائط كائنات AES-GCM مجزّأة في `Pool-<keyID>` بجوار المجموعات (تُرفع الناقص فقط وتُكنس بحذر)؛ الاسترجاع يفك الكائنات قبل التجهيز ويفشل بلا تغيير ويقول «تنقص N ملفًا» إن فُقد كائن. نسخ v1/v2 كما كانت. التصدير المفتوح يعيد الوسائط داخله حتى ٤٠٠ ميبي ثم يعتذر بالعربية.
+- **الاستيراد (P4/P5).** قراءة ZIP متدفقة بلا تحميل الملف كله (ZIP64 وأكثر من ٤ جيجا)، سياسة تخفيف (صور JPEG ٢٠٤٨ بجودة ٠٫٨٥، فيديو HEVC ١٠٨٠ مع احتياط H.264، يُبقى الأصل إن لم يصغر)، تنفيذ ImageIO/AVFoundation، دفعات بعقد كتابة لكل دفعة، إيقاف تلقائي عند الحرارة ووضع التوفير والخلفية ويستأنف وحده، فحص المساحة، بطاقة «تابع الاستيراد»، تراجع واحد لكل الاستيراد، النسخ المجدول يتأجل أثناءه.
+- **شريط التبويبات مع الكيبورد** (لقطة المالك): يُزاح بحركة قصيرة ويتوقف لمسه ما دام الكيبورد ظاهرًا، فيبقى الحقل ظاهرًا.
+- **عيب سابق:** مرفق الملف في المذكرات يُحفظ بنوع `document` والقاموس لا يقبله فكان تنبيه «لم تكتمل العملية» يمنع النسخ؛ أُضيف `document` إلى القائمة.
+- إصلاح NaN في تقدير المقطع الناقص (بايتات ٠ ومدة) مع اختبار.
+
+### Verified
+
+- MadarCore: ٣٣٩ اختبارًا نجحت. MadarCommands: ٣٦٠ نجحت. MadarData: ١٧٢ (وفيها ١١ اختبارًا جديدًا للملفات والنسخة v3 والتصدير المفتوح)؛ جولة واحدة من ثلاث فشل فيها `schemaV2ManagedGenerationRecoversAfterEveryInterruption(.afterCopy)` (بصمة ملف الجيل القديم تغيّرت) ونجح منفردًا مرتين ونجحت الفئة كلها ٣ مرات؛ لم أضف انتظارًا ولا إعادة، ولم أحدد سببه.
+- واجهة (المحاكي iPhone 15 Pro Max): DiaryDayOneImportUITests ✓، DiaryEditorUITests (٦) ✓، DiaryHomeTodayUITests (٧) ✓، DiaryExportUITests ✓، DiaryPhotoVoiceUITests ٢ من ٣ (انظر أدناه). جولة واحدة لفئات MihbaraHome/MihbaraImport/MoneySettings/DiaryPhotoVoice/DiaryDayOneImport: ٨٧ نجحت و٣ فشلت: عنوان التسجيل (يفشل على HEAD)، و`testEPUBPreviewUsesFileMetadataAndAddsAnOfflineBook` (يفشل على HEAD أيضًا في نسخة نظيفة)، و`testTappingASecondVolumeOpensThatVolume` (نجح منفردًا مرتين على الكود الجديد، وفشل في الجولة الطويلة؛ يبدو وميضًا تحت الحمل). تعديلي الأول لشريط التبويبات (إزالته من الشجرة وتصفير ارتفاعه) كسر ٢ من اختبارات المحبرة فاستُبدل بإزاحته فقط.
+- التقاط المحاكي: الكيبورد ظاهر والشريط غائب والحقل ظاهر.
+
+### Differences left
+
+- `testRecordingTitleIsAlwaysAboveItAndEditable` يفشل على HEAD قبل تعديلاتي أيضًا (تحقق في نسخة عمل نظيفة): `typeText` بلا تركيز للوحة. لم أصلحه.
+- `check-review-contracts.py` يفشل على «settings copies drifted» ولم ألمس settings-schema (انجراف سابق).
+- لم يُبنَ: إخلاء المجمع المحلي بعد رفع iCloud (الافتراضي الآن: نسخة محلية + نسخة المجلد)، ترحيل الوسائط القديمة داخل القاعدة إلى ملفات (P7)، `extraPoolRoots` لاسترجاع جهاز جديد بلا أن يختار المستخدم مجلد النسخة، تخطيط آيباد لشاشة الاستيراد، بطاقة «تابع الاستيراد» خارج شاشة الاستيراد، فاصلة الأرقام «٫» تُكتب دائمًا.
+- قرارات افتراضية تنتظر المالك (سُجّلت في DECISIONS): جودة الصور والفيديو، النسخ iCloud أولًا.
+
+### Not verified
+
+- لم يُجرَّب شيء على ملف داي ون الحقيقي ولا على الجهاز: سرعة HEVC الحقيقية وHDR وحرارة الجهاز والتوفير، القراءة من قرص خارجي أو ملف iCloud غير منزَّل، تعليق التطبيق أثناء الإيقاف، استمرار الإشارة المرجعية بعد إعادة التشغيل. الاستيراد يعمل والتطبيق أمامي ومشحون وقد يستغرق ساعات؛ أقوى رافعة أن يقسّم المالك تصدير داي ون حسب التاريخ.
+- لم تُجرَّب نسخة v3 واسترجاعها من التطبيق نفسه (اختبارات الحزمة فقط).
+
+### Next
+
+- المالك: قرار جودة التخفيف وإخلاء المجمع، ثم تجربة استيراد ملف صغير حقيقي على الجهاز.
+- إصلاح اختبار عنوان التسجيل وفحص انجراف settings-schema، وتحقيق في وميض اختبار الترحيل.
+
+### Model/effort
+
+- Claude (claude-sonnet-5-5) للرئيس؛ التصميم: Opus (جهد أعلى)؛ P4/P5: Opus (جهد high). الجهد الدقيق للرئيس غير معروض.
+
+### Usage
+
+- not exposed
+
+
 ## Handover — تقرير التدقيق العميق كاملًا (١٢ بندًا) — 2026-12-02 — Claude
 
 ### Works now
@@ -422,31 +465,3 @@ M7 still needs owner-device/system acceptance, measured real-device Release perf
 ### Usage
 
 - المتبقي عند البدء ٩٩٪ للخمس ساعات و٩٣٪ للأسبوع. قبل الأرشفة ١٠٪ للخمس ساعات و٧٩٪ للأسبوع.
-
-## Handover — «صلح كل شي»: اختبارات الإعدادات، كلمة المحبرة، فقاعة الدورة، البناء ٨٧ — 2026-11-30 — Claude
-
-### Works now
-- Mihbara reader: when the word card or a footnote opens, the header and footer give way to an empty space of the same measured height. Before, removing them resized the page under a fresh long press, and the selection stretched from one word to a phrase. Taps on a fresh selection no longer toggle the focus chrome.
-- Money cycle chart: the bubble says «يوم قادم» for a day not yet reached, instead of a zero spent. A thin line marks the scrubbed day, drawn in physical coordinates so it sits under the bubble in RTL.
-- Settings-search UI tests: they scroll until the row is really on screen (above the tab bar) and tap it by coordinate. A hidden room's UIKit view kept `isHittable` false although a real tap worked.
-- The notification writer that looked stuck at launch did not reproduce. Timed logs showed drain, notification access and user writes all back to zero within about 2 s. Logs removed.
-
-### Verified
-- UI: FoundationUITests 18/19 (1 skipped, existing); MihbaraHomeUITests 62/64 in the full run, then after the reader fix the two failures plus the word-reopen test 3/3; MoneyHomeUITests 13/13.
-- Integration: MadarChartScrubTests 8/8.
-- Simulator: the cycle bubble was recorded while scrubbing («صرفت ١١٠» on a past day, «يوم قادم» on a future one, both calendars, the line under the bubble). Money showcase smoke.
-
-### Differences left
-- None known from row 47.
-
-### Not verified
-- Owner iPhone; the Shortcuts bank automation on a real device with real bank messages.
-
-### Next
-- The owner's notes on build 87, and the Shortcuts setup result from «تحقق من الوصول».
-
-### Model/effort
-claude-opus-5-5, effort not exposed.
-
-### Usage
-5-hour 22% used, weekly 82% used, before archiving.

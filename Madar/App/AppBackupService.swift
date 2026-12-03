@@ -306,6 +306,8 @@ import WidgetKit
     func refreshBackgroundSchedule() async { await backgroundTasks?.reschedule(using: self) }
     func runScheduledBackup(cancellation token: BackupCancellation = BackupCancellation()) async throws {
         guard let session else { return }
+        // P4: a running Day One import skips the scheduled backup; it runs once when the import ends.
+        if session.diaryImportActive { session.backupDeferredByDiaryImport = true; return }
         try token.check()
         await prepareAutomaticBackups()
         guard try coordinator.hasConfiguredKey() else { await refreshBackgroundSchedule(); return }
