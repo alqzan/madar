@@ -285,11 +285,17 @@ public struct DayOneReceipt: Equatable, Sendable {
             progress.step = .saving; control.progress(progress)
             try await control.lease { context, now in
                 guard let batch = try batch(id, context) else { throw DayOneImportError.batchLost }
+                var createdBefore: Set<UUID>?
                 for outcome in rows {
                     let rowID = outcome.item.rowID, ref = outcome.item.ref
                     let found = try context.fetch(FetchDescriptor<Media>(predicate: #Predicate { $0.id == rowID })).first
                     let row: Media
-                    if let found, found.deletedAt == nil { summary.before.append(try found.record()); row = found } // a missing file now found, or a lost file restored
+                    if let found, found.deletedAt == nil {
+                        // A row an earlier run of this batch created is undone by tombstoning it; only a row the owner already had keeps a «before».
+                        if createdBefore == nil { createdBefore = Set(summary.created["Media"] ?? []) }   // only a resumed batch gets here
+                        if !(createdBefore?.contains(rowID) ?? false) { summary.before.append(try found.record()) }
+                        row = found   // a missing file now found, or a lost file restored
+                    }
                     else if let found { row = found; row.deletedAt = nil; row.restoredAt = now; summary.created["Media", default: []].append(rowID) }
                     else { row = Media(); row.id = rowID; row.createdAt = now; row.updatedAt = now; context.insert(row); summary.created["Media", default: []].append(rowID) }
                     row.kind = ref.kind; row.sourceID = outcome.item.key; row.importBatchID = id; row.writerID = writer

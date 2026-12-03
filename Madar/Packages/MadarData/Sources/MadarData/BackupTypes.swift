@@ -38,6 +38,8 @@ public struct RestorePreview: Sendable {
     public let counts: [String:Int]; public let currentCounts: [String:Int]; public let additions: Int; public let updates: Int; public let deletions: Int
     public let earliestDate: Date?; public let latestDate: Date?; public let skippedCount: Int; public let warnings: [String]
     let validated: ValidatedBackup; public let fileHash: String; let generationID: UUID; let currentFingerprint: String
+    /// Where else a restore looks for the set's pool objects (the folder the set was listed in).
+    var extraPoolRoots: [URL] = []
 }
 public struct RestoreResult: Sendable {
     public let generationID: UUID; public let restoredCount: Int; public let skippedCount: Int; public let automaticBackup: BackupReceipt; public let warnings: [String]

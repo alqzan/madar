@@ -76,9 +76,10 @@ import Testing
         #expect(first.sha256 == sha(a)); #expect(first.size == 3_000); #expect(again == first); #expect(other.sha256 == sha(b))
         #expect(store.allFiles().count == 2); #expect(try store.read(sha256: sha(a)) == a)
         let day = TimeInterval(86_400), t0 = Date(timeIntervalSince1970: 1_800_000_000)
-        // `b` is live, `a` is not: the first sweep only starts a's grace.
+        // `b` is live, `a` is not. `a` was just claimed by the second ingest of the same bytes, so the first sweep counts it as seen now
+        // (its grace runs from there); nothing is removed.
         var result = store.sweep(live: [sha(b)], now: t0)
-        #expect(result.removed.isEmpty); #expect(result.graceStarted == 1); #expect(store.exists(sha256: sha(a)))
+        #expect(result.removed.isEmpty); #expect(result.graceStarted == 0); #expect(store.exists(sha256: sha(a)))
         result = store.sweep(live: [sha(b)], now: t0.addingTimeInterval(6 * day))
         #expect(result.removed.isEmpty); #expect(store.exists(sha256: sha(a)))
         // A row names `a` again before the week is out: its grace starts over.
@@ -197,13 +198,110 @@ import Testing
         #expect(target.mediaFiles.allFiles().isEmpty)
     }
 
-    @Test func aFileBackedRowWhoseFileIsGoneCannotBeBackedUpAndSaysSo() async throws {
+    @Test func aFileBackedRowWhoseFileIsGoneIsBackedUpAsALostMediumAndNeverStopsTheBackup() async throws {
         let base = try scratch(); defer { try? FileManager.default.removeItem(at: base) }
-        let source = try makeStore(base, "Source"); let media = try addFileMedia(source, bytes(6, count: 9_000), source: "gone")
+        let source = try makeStore(base, "Source"); let kept = bytes(7, count: 6_000)
+        let healthy = try addFileMedia(source, kept, source: "kept"); let lost = try addFileMedia(source, bytes(6, count: 9_000), source: "gone")
+        source.mediaFiles.remove(sha256: lost.sha256)
+        let keys = MemoryBackupKeyStore(); let backup = try await coordinator(source, base, "SourceBackups", keys: keys)
+        let receipt = try await backup.export(kind: .automatic)
+        #expect(try backup.catalog().count == 1)
+        let target = try makeStore(base, "Target")
+        let restoring = BackupCoordinator(store: target, backupDirectory: base.appendingPathComponent("TargetBackups"), keyStore: keys)
+        let result = try await restoring.restore(preview: try await restoring.preview(file: receipt.fileURL), mode: .replace)
+        let rows = Dictionary(uniqueKeysWithValues: try result.container.mainContext.fetch(FetchDescriptor<Media>()).map { ($0.id, $0) })
+        #expect(rows[healthy.id]?.content(in: target.mediaFiles) == kept)
+        #expect(rows[lost.id]?.state == "missing"); #expect(rows[lost.id]?.content(in: target.mediaFiles) == nil)
+    }
+
+    @Test func aFileGoneFromThePhoneIsTakenFromThePoolAnEarlierSetAlreadyHolds() async throws {
+        let base = try scratch(); defer { try? FileManager.default.removeItem(at: base) }
+        let source = try makeStore(base, "Source"); let data = bytes(3, count: 12_000)
+        let media = try addFileMedia(source, data, source: "once")
+        let keys = MemoryBackupKeyStore(); let backup = try await coordinator(source, base, "SourceBackups", keys: keys)
+        _ = try await backup.export(kind: .automatic)
         source.mediaFiles.remove(sha256: media.sha256)
+        let second = try await backup.export(kind: .automatic, now: Date().addingTimeInterval(100))
+        let target = try makeStore(base, "Target")
+        let restoring = BackupCoordinator(store: target, backupDirectory: base.appendingPathComponent("TargetBackups"), keyStore: keys)
+        let result = try await restoring.restore(preview: try await restoring.preview(file: second.fileURL), mode: .replace)
+        let row = try #require(try result.container.mainContext.fetch(FetchDescriptor<Media>()).first)
+        #expect(row.content(in: target.mediaFiles) == data); #expect(row.state == "ok")
+    }
+
+    @Test func aRemovedRowThatStillKeepsItsBytesInlineDoesNotBreakBackupOrRestore() async throws {
+        let base = try scratch(); defer { try? FileManager.default.removeItem(at: base) }
+        let source = try makeStore(base, "Source"); let live = bytes(1, count: 8_000), old = bytes(2, count: 4_000)
+        let liveRow = try addFileMedia(source, live, source: "live")
+        // What a Day One undo before V20 left behind: a tombstoned row whose bytes are still inline.
+        let ghost = Media(); ghost.sourceID = "ghost"; ghost.kind = "photo"; ghost.data = old; ghost.sizeBytes = old.count; ghost.sha256 = sha(old); ghost.deletedAt = Date()
+        source.container.mainContext.insert(ghost); try source.container.mainContext.save()
+        let keys = MemoryBackupKeyStore(); let backup = try await coordinator(source, base, "SourceBackups", keys: keys)
+        let receipt = try await backup.export(kind: .automatic)
+        let target = try makeStore(base, "Target")
+        let restoring = BackupCoordinator(store: target, backupDirectory: base.appendingPathComponent("TargetBackups"), keyStore: keys)
+        let result = try await restoring.restore(preview: try await restoring.preview(file: receipt.fileURL), mode: .replace)
+        let rows = Dictionary(uniqueKeysWithValues: try result.container.mainContext.fetch(FetchDescriptor<Media>()).map { ($0.id, $0) })
+        #expect(rows[liveRow.id]?.content(in: target.mediaFiles) == live)
+        #expect(rows[ghost.id]?.deletedAt != nil)
+        #expect(Set(target.mediaFiles.allFiles().map(\.sha256)) == [sha(live)])
+    }
+
+    @Test func aSetCopiedAwayFromItsPoolRestoresWhenTheRestoreIsToldWhereThePoolIs() async throws {
+        let base = try scratch(); defer { try? FileManager.default.removeItem(at: base) }
+        let source = try makeStore(base, "Source"); let data = bytes(5, count: 30_000)
+        let media = try addFileMedia(source, data, source: "far")
+        let keys = MemoryBackupKeyStore(); let backup = try await coordinator(source, base, "SourceBackups", keys: keys)
+        let receipt = try await backup.export(kind: .automatic)
+        // The app copies a set into a temporary folder before reading it (the iCloud Drive case): the pool stays behind.
+        let copy = base.appendingPathComponent("Temporary").appendingPathComponent(receipt.fileURL.lastPathComponent)
+        try FileManager.default.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: receipt.fileURL, to: copy)
+        let target = try makeStore(base, "Target")
+        let restoring = BackupCoordinator(store: target, backupDirectory: base.appendingPathComponent("TargetBackups"), keyStore: keys)
+        let blind = try await restoring.preview(file: copy)
+        #expect(blind.warnings.contains { $0.contains("تنقص") })
+        let preview = try await restoring.preview(file: copy, poolRoot: base.appendingPathComponent("SourceBackups"))
+        #expect(preview.warnings.allSatisfy { !$0.contains("تنقص") })
+        let result = try await restoring.restore(preview: preview, mode: .replace)
+        let row = try #require(try result.container.mainContext.fetch(FetchDescriptor<Media>()).first { $0.id == media.id })
+        #expect(row.content(in: target.mediaFiles) == data)
+    }
+
+    @Test func aManualExportCarriesItsMediaInsideSoAnyPhoneCanRestoreIt() async throws {
+        let base = try scratch(); defer { try? FileManager.default.removeItem(at: base) }
+        let source = try makeStore(base, "Source"); let data = bytes(4, count: 25_000)
+        let media = try addFileMedia(source, data, source: "shared")
         let backup = try await coordinator(source, base, "SourceBackups")
-        await #expect(throws: BackupOperationError.missingMedia(1)) { try await backup.export(kind: .automatic) }
-        #expect(try backup.catalog().isEmpty)
+        let receipt = try await backup.export(kind: .manual, passphrase: password)
+        var isDirectory: ObjCBool = false
+        #expect(FileManager.default.fileExists(atPath: receipt.fileURL.path, isDirectory: &isDirectory)); #expect(!isDirectory.boolValue)
+        // A different phone: its own key store, no pool anywhere near.
+        let target = try makeStore(base, "Target")
+        let restoring = BackupCoordinator(store: target, backupDirectory: base.appendingPathComponent("TargetBackups"), keyStore: MemoryBackupKeyStore())
+        try await restoring.configurePassphrase("another phone key")
+        let shared = base.appendingPathComponent("Shared").appendingPathComponent(receipt.fileURL.lastPathComponent)
+        try FileManager.default.createDirectory(at: shared.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: receipt.fileURL, to: shared)
+        let preview = try await restoring.preview(file: shared, passphrase: password)
+        let result = try await restoring.restore(preview: preview, mode: .replace)
+        let row = try #require(try result.container.mainContext.fetch(FetchDescriptor<Media>()).first { $0.id == media.id })
+        #expect(row.content(in: target.mediaFiles) == data)
+    }
+
+    @Test func aFileAWriterFoundAlreadyStoredIsNotSweptBetweenTheCheckAndTheRowSave() throws {
+        let base = try scratch(); defer { try? FileManager.default.removeItem(at: base) }
+        let store = MediaFileStore(root: base.appendingPathComponent("MediaFiles"))
+        let data = bytes(1, count: 3_000), day = TimeInterval(86_400), t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        _ = try store.ingest(data: data)
+        _ = store.sweep(live: [], now: t0)                       // no row names it: the grace starts
+        _ = try store.ingest(data: data)                          // an import brings the same bytes back and will name them from a row
+        var result = store.sweep(live: [], now: t0.addingTimeInterval(8 * day))   // the old grace would be over
+        #expect(result.removed.isEmpty); #expect(store.exists(sha256: sha(data)))
+        result = store.sweep(live: [], now: t0.addingTimeInterval(14 * day))      // six days after the claim: still inside the new grace
+        #expect(result.removed.isEmpty)
+        result = store.sweep(live: [], now: t0.addingTimeInterval(16 * day))
+        #expect(result.removed == [sha(data)])
     }
 
     @Test func poolSweepKeepsEveryObjectARetainedSetNamesAndDeletesTheRestAfterTheGrace() async throws {

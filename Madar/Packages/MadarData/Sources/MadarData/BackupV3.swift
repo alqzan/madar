@@ -84,7 +84,7 @@ enum BackupPool {
 }
 
 extension BackupArtifact {
-    struct V3WriteResult: Sendable { var newObjects = 0; var reusedObjects = 0 }
+    struct V3WriteResult: Sendable { var newObjects = 0; var reusedObjects = 0; var lostMedia = 0 }
 
     /// A package folder holding exactly an index and an object list.
     static func v3Looking(_ directory: URL) throws -> Bool {
@@ -113,22 +113,33 @@ extension BackupArtifact {
             let inline = (try? row.decode("data", as: Data.self)).flatMap { $0.isEmpty ? nil : $0 }
             if isFile, row.isLive, row.fields["state"] == .string("ok") {
                 guard MediaFileStore.isValidHash(sha), size >= 0 else { throw DataError.invalidBackup }
-                if !mediaStore.exists(sha256: sha, size: size) { missing += 1; continue }
-                needed[sha] = (size, nil, row.id)
-            } else if let inline {
+                if !mediaStore.exists(sha256: sha, size: size) {
+                    // The file is gone from this phone. A pool object an earlier set wrote still carries it; otherwise the row is written as a lost
+                    // medium (as an over-budget book is): one missing file never stops a backup, least of all the safety copy before a restore.
+                    let name = BackupObjectNaming.name(master: master, sha256Hex: sha, size: size)
+                    let target = BackupPool.objectURL(root: poolRoot, keyID: keyID, name: name)
+                    let expected = BackupObjectEnvelope.encryptedLength(forPlaintext: size, chunkSize: BackupObjectEnvelope.defaultChunkSize)
+                    if let attributes = try? manager.attributesOfItem(atPath: target.path), (attributes[.size] as? NSNumber)?.intValue == expected { needed[sha] = (size, nil, row.id) }
+                    else {
+                        missing += 1
+                        indexRows[i].fields["data"] = .null; indexRows[i].fields["storage"] = .string(""); indexRows[i].fields["state"] = .string("missing")
+                        continue
+                    }
+                } else { needed[sha] = (size, nil, row.id) }
+            } else if row.isLive, row.fields["state"] == .string("ok"), let inline {
                 guard BackupCodec.hash(inline) == sha, inline.count == size else { throw DataError.invalidBackup }
                 if needed[sha] == nil { needed[sha] = (size, inline, row.id) }
             } else {
-                indexRows[i].fields["storage"] = .string(""); continue
+                // A removed or merged-away row (its bytes may still sit inline from before V20) or a row with no bytes carries none.
+                indexRows[i].fields["data"] = .null; indexRows[i].fields["storage"] = .string(""); continue
             }
             withBytes.insert(row.id); objectOf[row.id] = (sha, size)
             indexRows[i].fields["data"] = .null; indexRows[i].fields["storage"] = .string(Media.fileStorage)
         }
-        guard missing == 0 else { throw BackupOperationError.missingMedia(missing) }
         let poolDirectory = poolRoot.appendingPathComponent(BackupPool.directoryName(keyID), isDirectory: true)
         try manager.createDirectory(at: poolDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         BackupPool.excludeFromDeviceBackup(poolDirectory)
-        var result = V3WriteResult(); var names: [String: String] = [:]
+        var result = V3WriteResult(); result.lostMedia = missing; var names: [String: String] = [:]
         let ordered = needed.keys.sorted()
         for (position, sha) in ordered.enumerated() {
             try cancellation.check()
@@ -146,7 +157,7 @@ extension BackupArtifact {
                     guard manager.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600]) else { throw DataError.invalidBackup }
                     let handle = try FileHandle(forWritingTo: url); do { try handle.write(contentsOf: inline); try handle.close() } catch { try? handle.close(); throw error }
                     source = url
-                } else { source = mediaStore.url(sha256: sha) }
+                } else { source = mediaStore.url(sha256: sha); guard manager.fileExists(atPath: source.path) else { throw BackupOperationError.missingMedia(1) } }
                 try BackupObjectWriter.encrypt(source: source, to: target, master: master, sha256Hex: sha, size: item.size)
                 try BackupObjectReader.verify(source: target, master: master, expectedName: name)
                 result.newObjects += 1

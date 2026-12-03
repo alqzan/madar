@@ -54,15 +54,19 @@ import Darwin
     }
     /// The plain export is one in-memory ZIP, so file-backed media come back inline for it (V20). Over the ZIP's 512 MiB bound the
     /// export says so in Arabic instead of failing later; a split by date is the answer for a big diary.
-    nonisolated static func hydratingFileMedia(_ rows: [DataRecord], from store: MediaFileStore, cancellation: BackupCancellation) throws -> [DataRecord] {
+    nonisolated static func hydratingFileMedia(_ rows: [DataRecord], from store: MediaFileStore, cancellation: BackupCancellation,
+                                               tooLarge: String = "حجم الصور والمقاطع أكبر من أن يُصدَّر ملفًا واحدًا مفتوحًا. استعمل النسخة الاحتياطية المشفّرة، أو صدّر الأيام على دفعات.") throws -> [DataRecord] {
         var rows = rows
         let targets = rows.indices.filter { rows[$0].model == "Media" && rows[$0].fields["storage"]?.string == Media.fileStorage && rows[$0].isLive && rows[$0].fields["state"] == .string("ok") }
         let total = targets.reduce(0) { $0 + Int(rows[$1].fields["sizeBytes"]?.number ?? 0) }
-        guard total <= 400 * 1024 * 1024 else { throw DataError.invalidValue("حجم الصور والمقاطع أكبر من أن يُصدَّر ملفًا واحدًا مفتوحًا. استعمل النسخة الاحتياطية المشفّرة، أو صدّر الأيام على دفعات.") }
+        guard total <= 400 * 1024 * 1024 else { throw DataError.invalidValue(tooLarge) }
         for i in targets {
             try cancellation.check()
             let sha = rows[i].fields["sha256"]?.string ?? "", size = Int(rows[i].fields["sizeBytes"]?.number ?? -1)
-            guard store.exists(sha256: sha, size: size), let bytes = try? store.read(sha256: sha) else { throw DataError.invalidBackup }
+            // A file that is gone from this phone leaves its row as a lost medium; it never stops the export.
+            guard store.exists(sha256: sha, size: size), let bytes = try? store.read(sha256: sha) else {
+                rows[i].fields["data"] = .null; rows[i].fields["storage"] = .string(""); rows[i].fields["state"] = .string("missing"); continue
+            }
             rows[i].fields["data"] = try JSONValue.encode(bytes); rows[i].fields["storage"] = .string("")
         }
         return rows
@@ -116,12 +120,12 @@ import Darwin
             return destination
         }
     }
-    public func preview(file: URL, passphrase: String? = nil, progress: @escaping @Sendable (BackupProgress) -> Void = { _ in }, cancellation: BackupCancellation = BackupCancellation()) async throws -> RestorePreview {
+    public func preview(file: URL, passphrase: String? = nil, poolRoot: URL? = nil, progress: @escaping @Sendable (BackupProgress) -> Void = { _ in }, cancellation: BackupCancellation = BackupCancellation()) async throws -> RestorePreview {
         // T04: without a typed passphrase the key kept on this device (Keychain, this device only) opens this device's backups.
         // 29 Nov 2026: every key this phone knows (its own and those synced from the owner's other iPhones) is tried in turn.
         let candidates: [BackupCredential?] = passphrase == nil ? try keyStore.candidates() : [nil]
         guard !candidates.isEmpty else { throw BackupOperationError.backupNotConfigured }
-        let roots = poolRoots(near: file)
+        let roots = poolRoots(near: file) + (poolRoot.map { [$0] } ?? [])
         let value = try await background(cancellation) {
             var lastError: any Error = BackupOperationError.backupNotConfigured
             for storedCredential in candidates {
@@ -152,7 +156,7 @@ import Darwin
             warnings.append("تنقص هذه النسخة \(missing) من ملفات الصور أو التسجيلات في مكانها المعتاد. اتركها تُحمَّل من iCloud Drive أو ضعها بجوار النسخة قبل الاستعادة.")
         }
         if store.isCloudBacked { warnings.append("الاستعادة إلى مخزن مرتبط بالسحاب غير متاحة حتى تُثبت المصالحة وانتشار الحذف.") }
-        return .init(id:UUID(),fileURL:file,fileName:file.lastPathComponent,createdAt:value.0.manifest.createdAt,counts:Self.counts(value.0.records),currentCounts:Self.counts(records),additions:value.0.records.count { existingByKey[RecordFingerprint.key($0)] == nil },updates:updates,deletions:records.filter { $0.isLive && !backupKeys.contains(RecordFingerprint.key($0)) }.count,earliestDate:dates.min(),latestDate:dates.max(),skippedCount:0,warnings:warnings,validated:value.0,fileHash:value.1,generationID:store.binding.generationID,currentFingerprint:try RecordFingerprint.hash(records))
+        return .init(id:UUID(),fileURL:file,fileName:file.lastPathComponent,createdAt:value.0.manifest.createdAt,counts:Self.counts(value.0.records),currentCounts:Self.counts(records),additions:value.0.records.count { existingByKey[RecordFingerprint.key($0)] == nil },updates:updates,deletions:records.filter { $0.isLive && !backupKeys.contains(RecordFingerprint.key($0)) }.count,earliestDate:dates.min(),latestDate:dates.max(),skippedCount:0,warnings:warnings,validated:value.0,fileHash:value.1,generationID:store.binding.generationID,currentFingerprint:try RecordFingerprint.hash(records),extraPoolRoots:poolRoot.map { [$0] } ?? [])
     }
     public func restore(preview: RestorePreview, mode: RestoreMode, passphrase: String? = nil, progress: @escaping @Sendable (BackupProgress) -> Void = { _ in }, cancellation: BackupCancellation = BackupCancellation(), now: Date = Date(), authorization: @MainActor () async throws -> Void = {}, validation: @MainActor () throws -> Void = {}) async throws -> RestoreResult {
         guard !store.isCloudBacked else { throw BackupOperationError.cloudRestoreUnsupported }
@@ -178,7 +182,7 @@ import Darwin
             let restoredCount = RecordFingerprint.changeCount(from: current, to: plan)
             // Every medium the result names must be in the media file store before anything is staged: a v3 set's come from the pool, and a v1/v2
             // file's inline bytes move into the store here. A medium that cannot be found stops the restore with nothing changed.
-            let mediaStore = store.mediaFiles, pool = preview.validated.pool, roots = poolRoots(near: preview.fileURL)
+            let mediaStore = store.mediaFiles, pool = preview.validated.pool, roots = poolRoots(near: preview.fileURL) + preview.extraPoolRoots
             let planned = try await background(cancellation) { try BackupArtifact.materializeMedia(in: plan, pool: pool, poolRoots: roots, store: mediaStore, cancellation: cancellation, progress: progress) }
             try cancellation.check()
             let id = UUID(); stagedGeneration = id
@@ -260,12 +264,18 @@ import Darwin
         let generationID = store.binding.generationID
         let rows = try currentRecords(), budget = bookBudget
         // A store with any medium in the media file store writes a v3 set (media once, in the encrypted pool); older stores keep v1/v2 untouched.
-        let pooled = rows.contains { $0.model == "Media" && $0.isLive && $0.fields["storage"]?.string == Media.fileStorage && $0.fields["state"] == .string("ok") }
+        // A manual export is the one file the owner hands to a share sheet, so it cannot lean on a pool beside it: it carries its media inline
+        // (up to the same limit as the plain export); an automatic or safety copy keeps its media in the pool.
+        let pooled = kind != .manual && rows.contains { $0.model == "Media" && $0.isLive && $0.fields["storage"]?.string == Media.fileStorage && $0.fields["state"] == .string("ok") }
         let mediaStore = store.mediaFiles
         // SwiftData stays on its owning actor. The immutable projection needs only the captured rows and budget.
         let (archived, excludedBooks, counts, incremental, count, recordsHash) = try await background(cancellation) {
             // The archive writer verifies each media payload's hash and size. Validate the row shape without copying those bytes.
             try cancellation.check()
+            let rows = kind == .manual
+                ? try Self.hydratingFileMedia(rows, from: mediaStore, cancellation: cancellation,
+                                              tooLarge: "حجم الصور والمقاطع أكبر من أن يُحفظ في نسخة يدوية واحدة. النسخة التلقائية في iCloud تحفظها كاملة؛ أو صدّر الأيام على دفعات.")
+                : rows
             try RecordValidator.validate(rows.map { row in
                 guard row.model == "Media", row.fields["data"] != nil else { return row }
                 var metadata = row

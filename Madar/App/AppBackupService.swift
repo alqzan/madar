@@ -147,13 +147,13 @@ import WidgetKit
     func share(file: URL) async throws {
         try presentShare(file)
     }
-    func previewRestore(file: URL, passphrase: String?, progress: @escaping @MainActor @Sendable (BackupUIProgress) -> Void) async throws -> BackupRestorePreview {
+    func previewRestore(file: URL, passphrase: String?, poolRoot: URL? = nil, progress: @escaping @MainActor @Sendable (BackupUIProgress) -> Void) async throws -> BackupRestorePreview {
         clearPreviews()
         cancellation = BackupCancellation()
         let cache = FileManager.default.temporaryDirectory.appending(path: "MadarImport-\(UUID().uuidString).\(file.pathExtension == "madarbackupset" ? "madarbackupset" : "madarbackup")")
         do {
             try await Task.detached(priority: .utility) { try FileManager.default.copyItem(at: file, to: cache) }.value
-            let preview = try await coordinator.preview(file: cache, passphrase: passphrase, progress: reporter(progress), cancellation: cancellation)
+            let preview = try await coordinator.preview(file: cache, passphrase: passphrase, poolRoot: poolRoot, progress: reporter(progress), cancellation: cancellation)
             previews[preview.id] = preview
             // Retained only until explicit restoration when an automatic safety key is not configured.
             if let passphrase, try !coordinator.hasConfiguredKey() { previewPasswords[preview.id] = passphrase }
@@ -271,7 +271,8 @@ import WidgetKit
             progress(.init(message: "يُنزّل النسخة من iCloud…"))
             try await Self.download(file.url)
         }
-        let preview = try await previewRestore(file: file.url, passphrase: nil, progress: progress)
+        // The set was copied into a temporary folder; its pool objects stay where iCloud Drive keeps them, beside the set.
+        let preview = try await previewRestore(file: file.url, passphrase: nil, poolRoot: file.url.deletingLastPathComponent(), progress: progress)
         return try await restore(previewID: preview.id, mode: .merge, progress: progress)
     }
     nonisolated private static func download(_ url: URL) async throws {

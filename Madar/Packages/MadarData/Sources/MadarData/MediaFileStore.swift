@@ -10,6 +10,9 @@ import Darwin
 public final class MediaFileStore: @unchecked Sendable {
     public let root: URL
     private let lock = NSLock()
+    /// Hashes a writer found already stored and is about to name from a row. The next sweep treats them as live (and forgets their old
+    /// «unnamed» date), so a file whose grace was nearly over is not deleted between the writer's check and its row's save.
+    private var claimed = Set<String>()
     public init(root: URL) { self.root = root }
 
     // MARK: Process-wide store for the readers inside the app
@@ -47,6 +50,13 @@ public final class MediaFileStore: @unchecked Sendable {
 
     // MARK: Writing
 
+    /// Whether the file is stored; if so it is claimed against the next sweep, atomically with the check.
+    private func claimExisting(_ sha256: String, size: Int) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard exists(sha256: sha256, size: size) else { return false }
+        claimed.insert(sha256); return true
+    }
+
     /// A fresh path inside `Incoming/` for a writer to fill, then hand to `adopt`.
     public func newIncomingURL() throws -> URL {
         try FileManager.default.createDirectory(at: incomingDirectory, withIntermediateDirectories: true)
@@ -62,7 +72,7 @@ public final class MediaFileStore: @unchecked Sendable {
         guard (attributes[.size] as? NSNumber)?.intValue == size else { try? FileManager.default.removeItem(at: incoming); throw DataError.invalidValue("media size") }
         let destination = url(sha256: sha256)
         lock.lock(); defer { lock.unlock() }
-        if exists(sha256: sha256, size: size) { try? FileManager.default.removeItem(at: incoming); return }
+        if exists(sha256: sha256, size: size) { claimed.insert(sha256); try? FileManager.default.removeItem(at: incoming); return }
         try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
         Self.flush(incoming)
         if FileManager.default.fileExists(atPath: destination.path) { try? FileManager.default.removeItem(at: destination) }   // wrong-size leftover
@@ -74,7 +84,7 @@ public final class MediaFileStore: @unchecked Sendable {
     /// Stores in-memory bytes (a camera photo, a recording) and returns their identity.
     @discardableResult public func ingest(data: Data) throws -> (sha256: String, size: Int) {
         let hash = Self.hex(SHA256.hash(data: data))
-        if exists(sha256: hash, size: data.count) { return (hash, data.count) }
+        if claimExisting(hash, size: data.count) { return (hash, data.count) }
         let incoming = try newIncomingURL()
         guard FileManager.default.createFile(atPath: incoming.path, contents: nil, attributes: [.posixPermissions: 0o600]) else { throw DataError.invalidValue("media store") }
         let handle = try FileHandle(forWritingTo: incoming)
@@ -86,7 +96,7 @@ public final class MediaFileStore: @unchecked Sendable {
     /// Stores a file already on disk. `move: true` consumes the source (same volume rename, no copy); otherwise it is copied.
     @discardableResult public func ingest(fileAt source: URL, move: Bool) throws -> (sha256: String, size: Int) {
         let (hash, size) = try Self.hashFile(at: source)
-        if exists(sha256: hash, size: size) { if move { try? FileManager.default.removeItem(at: source) }; return (hash, size) }
+        if claimExisting(hash, size: size) { if move { try? FileManager.default.removeItem(at: source) }; return (hash, size) }
         let incoming = try newIncomingURL()
         if move, rename(source.path, incoming.path) == 0 {} else { try FileManager.default.copyItem(at: source, to: incoming); if move { try? FileManager.default.removeItem(at: source) } }
         try adopt(incoming: incoming, sha256: hash, size: size)
@@ -129,6 +139,7 @@ public final class MediaFileStore: @unchecked Sendable {
     /// Run only while no import, backup or restore is in flight; the caller guarantees that.
     @discardableResult public func sweep(live: Set<String>, now: Date = Date(), grace: TimeInterval = 7 * 86_400) -> SweepResult {
         lock.lock(); defer { lock.unlock() }
+        let live = live.union(claimed); claimed.removeAll()
         var ledger = (try? JSONDecoder().decode(Ledger.self, from: Data(contentsOf: ledgerURL))) ?? Ledger()
         var removed: [String] = []; var graceStarted = 0
         var present = Set<String>()
