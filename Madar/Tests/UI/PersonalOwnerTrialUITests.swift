@@ -28,7 +28,7 @@ import XCTest
         XCTAssertEqual(first["store.days"], days.count)
         XCTAssertEqual(first["countUpAfter"] ?? 0, days.count - ordinary.count)
         XCTAssertEqual(first["replay.created"], 0); XCTAssertEqual(first["replay.unchanged"], 1)
-        let diary = app.buttons["diary-days"]; XCTAssertTrue(diary.waitForExistence(timeout: 30)); diary.tap()
+        let diary = app.diaryDoor("diary-days"); XCTAssertTrue(diary.waitForExistence(timeout: 30)); diary.tap()
         app.buttons["diary-hub-letters"].tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "diary-letter-sealed").firstMatch.waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["diary-letter-text"].exists)

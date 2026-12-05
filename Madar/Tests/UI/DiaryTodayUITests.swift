@@ -16,7 +16,7 @@ import XCTest
     func testRestoredDiaryOpensWithoutWelcomeAndNamesItsMissingPhoto() throws {
         continueAfterFailure = false
         let app = launch("restored")
-        XCTAssertTrue(app.buttons["diary-write"].waitForExistence(timeout: 25))
+        XCTAssertTrue(app.diaryOpener.waitForExistence(timeout: 25))
         XCTAssertFalse(app.buttons["diary-welcome-next"].exists)
         let excerpt = app.staticTexts.matching(NSPredicate(format: "label == %@", "ذكرى مستوردة بقيت بتاريخها")).firstMatch
         XCTAssertTrue(excerpt.exists)
@@ -29,9 +29,9 @@ import XCTest
         XCTAssertTrue(excerpt.exists, "The year card keeps its excerpt; the write control sits in today's card, above it")
         capture(app, "M3-restored-diary-s1-L")
         app.terminate(); app.launch()
-        XCTAssertTrue(app.buttons["diary-days"].waitForExistence(timeout: 25))
+        XCTAssertTrue(app.diaryDoor("diary-days").waitForExistence(timeout: 25))
         XCTAssertFalse(app.buttons["diary-welcome-next"].exists)
-        app.buttons["diary-days"].tap()
+        app.diaryDoor("diary-days").tap()
         // The hub opens on the days timeline (owner, 14 Nov); the month grid lives under «السنوات».
         let index = app.buttons["diary-hub-index"]; XCTAssertTrue(index.waitForExistence(timeout: 10), app.debugDescription); index.tap()
         let restoredYear = app.buttons["diary-hub-index-year-2025"]
@@ -42,7 +42,7 @@ import XCTest
         XCTAssertTrue(month.label.contains("ربيع"), "Month accessibility includes the other calendar")
         capture(app, "M3-restored-hub-L")
     }
-    func testTodayPaperSourcesYesterdayYearAndLateWriting() throws {
+    func testTodayPaperSourcesYesterdayAndYear() throws {
         continueAfterFailure = false
         let app = launch("today")
         XCTAssertTrue(app.buttons["diary-today"].waitForExistence(timeout: 25)); app.buttons["diary-today"].tap()
@@ -50,24 +50,20 @@ import XCTest
         app.swipeUp(); capture(app, "M3-V05-today-scrolled-L")
         app.closeDiaryDay()
         let year = app.buttons["diary-year-2025-10-15"]
+        for _ in 0..<5 where !year.isHittable { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(year.waitForExistence(timeout: 10), app.debugDescription); year.tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "عشاء عند أهلي")).firstMatch.waitForExistence(timeout: 10))
         app.closeDiaryDay()
-        let yesterday = app.buttons["diary-front-day-2026-10-14"]
+        let yesterday = app.buttons["diary-strip-day-2026-10-14"]
         XCTAssertTrue(yesterday.waitForExistence(timeout: 10), app.debugDescription)
-        for _ in 0..<4 where !yesterday.isHittable { app.swipeUp(velocity: .slow) }
+        for _ in 0..<4 where !yesterday.isHittable { app.swipeDown(velocity: .slow) }
         yesterday.tap()
         XCTAssertTrue(app.staticTexts["دوام طويل. وصلت البيت قبل العشاء بدقائق."].waitForExistence(timeout: 10))
+        // Owner, 5 Dec 2026: no «اليوم/أمس» choice on the writing surface; the page writes to the day it shows.
         app.closeDiaryDay(); app.openDiaryEditorFromHome()
-        let editor = app.textViews["diary-editor-text"]; XCTAssertTrue(editor.waitForExistence(timeout: 10))
-        app.buttons["diary-editor-yesterday"].tap(); editor.tap(); editor.typeText("سطر متأخر محفوظ في أمس"); app.buttons["diary-editor-save"].tap()
-        XCTAssertTrue(editor.waitForNonExistence(timeout: 10), app.debugDescription)
-        app.closeDiaryDay()
-        XCTAssertTrue(yesterday.waitForExistence(timeout: 10), app.debugDescription)
-        for _ in 0..<4 where !yesterday.isHittable { app.swipeUp(velocity: .slow) }
-        yesterday.tap()
-        let late = app.staticTexts["سطر متأخر محفوظ في أمس"]; for _ in 0..<4 where !late.isHittable { app.swipeUp() }
-        XCTAssertTrue(late.exists); XCTAssertTrue(app.staticTexts["كُتبت لاحقًا"].exists)
+        XCTAssertTrue(app.textViews["diary-editor-text"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["diary-editor-yesterday"].exists)
+        XCTAssertFalse(app.buttons["diary-editor-today"].exists)
     }
     private func capture(_ app: XCUIApplication, _ name: String) { let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = name; shot.lifetime = .keepAlways; add(shot) }
 }

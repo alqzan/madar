@@ -38,7 +38,7 @@ import XCTest
         let predicate = NSPredicate(format: "value CONTAINS %@", "مسودة تحفظ قبل الرجوع")
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: field)], timeout: 10), .completed, "The draft is read again when today's page reopens: \(String(describing: field.value))")
     }
-    func testDiaryWriteRouteKeepsTheGrownComposerAndYesterdayOpensTheSameDraft() {
+    func testDiaryWriteRouteKeepsTheGrownComposerAndYesterdayOpensYesterdaysPage() {
         continueAfterFailure = false
         let app = launch("empty", rootRouteHarness: true)
         app.openDiaryEditorFromHome()
@@ -49,12 +49,10 @@ import XCTest
         todayRoute.tap(); todayRoute.tap()
         XCTAssertEqual(editor.value as? String, "مسودة اليوم", "The same write target must not replace its live draft.")
         XCTAssertEqual(app.textViews.matching(identifier: "diary-editor-text").count, 1, "Repeating the same route must not stack a second editor.")
+        XCTAssertFalse(app.buttons["diary-editor-yesterday"].exists, "The writing surface has no day choice")
         app.buttons["ui-test-open-diary-yesterday"].tap()
-        // «أمس» keeps its own writing page; it opens on the draft already begun, still for today.
-        let page = app.textViews["diary-editor-text"]
-        XCTAssertTrue(page.waitForExistence(timeout: 8), app.debugDescription)
-        XCTAssertTrue(NSPredicate(format: "value CONTAINS %@", "مسودة اليوم").evaluate(with: page), "\(String(describing: page.value))")
-        XCTAssertTrue(app.buttons["diary-editor-today"].isSelected, app.debugDescription)
+        // Owner, 5 Dec 2026: «أمس» opens yesterday's own page (a way back to today is offered); today's draft stays where it was.
+        XCTAssertTrue(app.buttons["diary-day-today"].waitForExistence(timeout: 10), app.debugDescription)
         app.terminate()
     }
     func testClearedDraftStaysEmptyAfterNavigationAndBackground() {
@@ -98,14 +96,12 @@ import XCTest
         app.openDiaryEditorFromHome()
         let editor = app.textViews["diary-editor-text"]
         XCTAssertTrue(editor.waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertTrue(app.buttons["diary-editor-today"].isSelected, app.debugDescription)
         editor.tap(); editor.typeText("كتابة عبر فجر اليوم")
         // The draft is written (with its day) before the day turns.
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "المسودة محفوظة")).firstMatch.waitForExistence(timeout: 10), app.debugDescription)
         app.buttons["ui-test-advance-diary-clock"].tap()
         let originalDayNotice = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "تُحفظ في صفحتها الأصلية")).firstMatch
         XCTAssertTrue(originalDayNotice.waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertTrue(app.buttons["diary-editor-today"].isSelected, app.debugDescription)
         app.buttons["diary-editor-save"].tap()
         // The words went to the page they were begun on (the 14th, before the day turned), not to the new day.
         app.open(URL(string: "madar://notes/day/2026-10-14")!)
@@ -119,7 +115,7 @@ import XCTest
     func testDiaryRootClosesCleanYearbookAndExport() {
         continueAfterFailure = false
         let app = launch("home", rootRouteHarness: true)
-        let days = app.buttons["diary-days"]
+        let days = app.diaryDoor("diary-days")
         XCTAssertTrue(days.waitForExistence(timeout: 8), app.debugDescription); days.tap()
         app.buttons["diary-hub-more"].tap()
         let yearbook = app.buttons["diary-yearbook"]
@@ -129,7 +125,7 @@ import XCTest
         XCTAssertTrue(app.staticTexts["diary-home-title"].waitForExistence(timeout: 12), app.debugDescription)
         XCTAssertFalse(app.buttons["diary-book-close"].exists, app.debugDescription)
 
-        app.buttons["diary-days"].tap()
+        app.diaryDoor("diary-days").tap()
         app.buttons["diary-hub-more"].tap()
         let export = app.buttons["diary-export"]
         XCTAssertTrue(export.isHittable, app.debugDescription); export.tap()
@@ -142,7 +138,7 @@ import XCTest
     func testDiaryRootClosesCleanLetterComposerAndReschedule() {
         continueAfterFailure = false
         let app = launch("lettersRoutes", rootRouteHarness: true)
-        app.buttons["diary-days"].tap()
+        app.diaryDoor("diary-days").tap()
         app.buttons["diary-hub-letters"].tap()
         app.buttons["diary-letter-compose"].tap()
         let composer = app.textViews["diary-letter-text-input"]
@@ -151,7 +147,7 @@ import XCTest
         XCTAssertTrue(composer.waitForNonExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(app.staticTexts["diary-home-title"].waitForExistence(timeout: 10), app.debugDescription)
 
-        app.buttons["diary-days"].tap()
+        app.diaryDoor("diary-days").tap()
         app.buttons["diary-hub-letters"].tap()
         app.buttons["diary-letter-orphan-date"].tap()
         let reschedule = app.buttons["diary-letter-reschedule-save"]
@@ -165,7 +161,7 @@ import XCTest
     func testDirtyOrphanLetterDateCanBeKeptOrDiscardedBeforeReturningHome() {
         continueAfterFailure = false
         let app = launch("lettersRoutes", rootRouteHarness: true)
-        app.buttons["diary-days"].tap()
+        app.diaryDoor("diary-days").tap()
         app.buttons["diary-hub-letters"].tap()
         let orphanDate = app.buttons["diary-letter-orphan-date"]
         XCTAssertTrue(orphanDate.waitForExistence(timeout: 8), app.debugDescription)
@@ -209,7 +205,7 @@ import XCTest
         discard.tap()
         XCTAssertTrue(picker.waitForNonExistence(timeout: 8), app.debugDescription)
         XCTAssertTrue(app.staticTexts["diary-home-title"].waitForExistence(timeout: 10), app.debugDescription)
-        app.buttons["diary-days"].tap()
+        app.diaryDoor("diary-days").tap()
         app.buttons["diary-hub-letters"].tap()
         XCTAssertTrue(orphanDate.waitForExistence(timeout: 8), "Discarding the date leaves the letter available for rescheduling.")
     }
@@ -217,7 +213,7 @@ import XCTest
     func testDiaryRootWaitsForDirtyLetterComposerUntilExplicitDiscard() {
         continueAfterFailure = false
         let app = launch("letters", rootRouteHarness: true)
-        app.buttons["diary-days"].tap(); app.buttons["diary-hub-letters"].tap()
+        app.diaryDoor("diary-days").tap(); app.buttons["diary-hub-letters"].tap()
         app.buttons["diary-letter-compose"].tap()
         let composer = app.textViews["diary-letter-text-input"]
         XCTAssertTrue(composer.waitForExistence(timeout: 8), app.debugDescription)
@@ -236,7 +232,7 @@ import XCTest
     func testDiaryLetterLocksInputsAndWaitsForSealBeforeRootRoute() {
         continueAfterFailure = false
         let app = launch("letters", rootRouteHarness: true, diaryCommandHoldMS: 3500)
-        app.buttons["diary-days"].tap(); app.buttons["diary-hub-letters"].tap()
+        app.diaryDoor("diary-days").tap(); app.buttons["diary-hub-letters"].tap()
         app.buttons["diary-letter-compose"].tap()
         let composer = app.textViews["diary-letter-text-input"]
         XCTAssertTrue(composer.waitForExistence(timeout: 8), app.debugDescription)
@@ -267,16 +263,14 @@ import XCTest
         XCTAssertTrue(currentMonth.label.contains("جمادى"), currentMonth.label)
         XCTAssertTrue(app.buttons["diary-year-2025-10-15"].waitForExistence(timeout: 10), app.debugDescription)
         capture(app, "M3-V01-window-L")
-        // OR-10: one card per past year, newest first; a card opens that day, whose «اكتب في هامشها» writes the margin.
-        XCTAssertTrue(app.buttons["diary-year-2024-10-15"].exists, app.debugDescription)
-        // The strip runs right to left: the newest year is the rightmost card.
-        XCTAssertGreaterThan(app.buttons["diary-year-2025-10-15"].frame.minX, app.buttons["diary-year-2024-10-15"].frame.minX)
+        // 4 Dec 2026: the home keeps ONE memory line, the newest year; older years are reached from the archive.
+        XCTAssertFalse(app.buttons["diary-year-2024-10-15"].exists, app.debugDescription)
         XCTAssertFalse(app.buttons["diary-year-previous"].exists)
-        app.swipeUp()
+        let memory = app.buttons["diary-year-2025-10-15"]
+        for _ in 0..<5 where !memory.isHittable { app.swipeUp(velocity: .slow) }
         capture(app, "M3-V01-window-scrolled-L")
-        app.swipeDown()
-        app.buttons["diary-year-2024-10-15"].tap()
-        XCTAssertTrue(app.staticTexts["مشينا بعد المغرب، والجو صار يحتمل."].waitForExistence(timeout: 8))
+        memory.tap()
+        XCTAssertTrue(app.staticTexts["عشاء عند أهلي، وأمي سوّت المرقوق. ضحكنا على صور العيد القديمة."].waitForExistence(timeout: 8), app.debugDescription)
         let margin = app.buttons["diary-day-write"]
         XCTAssertTrue(margin.waitForExistence(timeout: 8)); margin.tap()
         let editor = app.textViews["diary-editor-text"]
@@ -407,7 +401,7 @@ import XCTest
     func testFirstDayHasWorkingOneTapKeyboardAndCancelWritesNothing() throws {
         continueAfterFailure = false
         let app = launch("empty")
-        XCTAssertTrue(app.buttons["diary-write"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.diaryOpener.waitForExistence(timeout: 10))
         capture(app, "M3-V01-first-day-L")
         app.openDiaryEditorFromHome()
         XCTAssertTrue(app.textViews["diary-editor-text"].waitForExistence(timeout: 10))

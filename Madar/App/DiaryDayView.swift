@@ -24,7 +24,7 @@ struct DiaryDayView: View {
     var showsNavigationTools = true
     /// The room root offers its customize screen from the menu (the home that used to carry that button is gone).
     var onCustomize: (() -> Void)? = nil
-    /// «أمس» from madar://notes/write?day=yesterday: the composer starts on that day when it has no draft yet.
+    /// Kept for the callers' sake and ignored (owner, 5 Dec 2026): the page always writes to the day it shows, and the home opens yesterday's page itself.
     var writeDayPreset: String? = nil
     /// Updated only after a root request has waited for open diary drafts to settle.
     var rootReturnToTodayToken: UUID? = nil
@@ -86,6 +86,8 @@ struct DiaryDayView: View {
     @State private var expandedRuns: Set<String> = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var readingOpen = false
+    /// The composer's cursor is in its field: everything that is not the date, the lines or the field steps aside.
+    @State private var writingFocused = false
     @State private var reviewOpen = false
     @State private var afterIsha = false
 #if DEBUG
@@ -106,11 +108,17 @@ struct DiaryDayView: View {
                 .accessibilityIdentifier("diary-sealed-letter-line")
         }
     }
+    /// Ramadan's one quiet line under the date (the header draws it with the look chosen in the settings).
+    private var ramadanLine: String? {
+        guard let appearance, let day = appearance.ramadanDay else { return nil }
+        let head = "اليوم " + service.digits.string(day) + " من رمضان"
+        let tail = appearance.iftarAt.map { "الإفطار بعد " + countdown($0) } ?? (appearance.night ? "ليلة من رمضان" : nil)
+        return tail.map { MadarInlineText.joined([head, $0]) } ?? head
+    }
     private var inlineWriting: Bool { shownDay == today }
     private var visiblePrompt: String? { selectedPrompt ?? prompt }
     private var friday: Bool { appearance?.friday == true && travel == nil }
     private var shownDay: GregorianDay { selected ?? day }
-    private var fridayStyle: DiaryFridayStyle { DiaryFridayStyle(app) }
     private var service: AppDiaryService { AppDiaryService(app: app) }
     private var canReadDiary: Bool { app.protectedDataAuthorized }
     private var pageReloadID: String {
@@ -138,14 +146,6 @@ struct DiaryDayView: View {
         archiveInitialTab = tab
         archiveOpen = true
     }
-    private func archiveButton(_ title: String, icon: String, tab: String, id: String) -> some View {
-        Button { openArchive(tab: tab) } label: {
-            Label(title, systemImage: icon).font(DiaryType.label).foregroundStyle(theme.ink)
-                .frame(maxWidth: .infinity, minHeight: 44).contentShape(Capsule())
-                .background(theme.surface, in: Capsule())
-                .overlay { Capsule().stroke(theme.line) }
-        }.buttonStyle(.madarPlain).accessibilityIdentifier(id)
-    }
     private var secondInk: Color {
         switch app.string("notes.secondInk") {
         case "green": theme.color("ghad");
@@ -164,31 +164,28 @@ struct DiaryDayView: View {
     }
     @ViewBuilder private var dayContent: some View {
             VStack(spacing: 0) {
-                if let appearance, let ramadanDay = appearance.ramadanDay {
-                    DiaryRamadanBanner(
-                        style: DiaryRamadanStyle(app),
-                        dayText: "اليوم " + service.digits.string(ramadanDay) + " من رمضان",
-                        headline: appearance.iftarAt.map { "الإفطار بعد " + countdown($0) }
-                            ?? (appearance.night ? "ليلة من رمضان" : "رمضان")
-                    ).padding(.horizontal, 18).padding(.vertical, 6).accessibilityIdentifier("diary-ramadan")
-                }
-
                 if let travel {
                     DiaryTravelHeader(
                         page: travel, subtitle: service.bothDates(shownDay, calendar: first),
                         distance: service.kilometres(travel.kilometres), digits: service.digits,
                         day: shownDay, today: today, selected: $selected, onReturnToToday: onReturnToToday)
                 } else {
-                    DiaryDayHeader(app: app, theme: theme, shownDay: shownDay, today: today, appearance: appearance, friday: friday, selected: $selected, onReturnToToday: onReturnToToday)
+                    DiaryDayHeader(app: app, theme: theme, shownDay: shownDay, today: today, appearance: appearance, friday: friday, selected: $selected,
+                                   onReturnToToday: onReturnToToday, ramadan: ramadanLine,
+                                   weekAvailable: friday && appearance?.weekAvailable == true, onWeek: { weekOpen = true })
                 }
-                if let memoryRail { memoryRail }
-                if showsNavigationTools && showsArchiveShortcuts {
-                    HStack {
-                        Spacer()
-                        archiveButton("كل الذكريات", icon: "clock.arrow.circlepath", tab: "timeline", id: "diary-day-archive")
-                    }.padding(.horizontal, 18).padding(.top, 4).padding(.bottom, 4)
-                }
+                // The memory rail belongs to the home; a page being written on never carries it.
+                if let memoryRail, !composerExpanded, !writingFocused { memoryRail }
+                // A due letter is never hidden by the way today's page opens (the home dock opens it with the cursor in the field).
                 if !composerExpanded {
+                if shownDay == today, let waitingLetter {
+                    DiaryLetterWaitingCard(
+                        letter: waitingLetter, digitsTitle: service.diaryDates(waitingLetter.writtenDay)
+                    ) { openingLetter = waitingLetter }.padding(.horizontal, 18).padding(.vertical, 6)
+                }
+                }
+                // While the cursor is in the field the page keeps only its date, its lines and the field: the cards wait until it leaves.
+                if !composerExpanded, !writingFocused {
                 if let returnDay, !returnDismissed {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("آخر صفحة كتبتها: " + service.bothDates(returnDay, calendar: first)).font(DiaryType.label)
@@ -208,22 +205,11 @@ struct DiaryDayView: View {
                     }.padding(16).overlay(alignment: .bottom) { Rectangle().fill(theme.line).frame(height: 1) }
                         .accessibilityElement(children: .contain).accessibilityIdentifier("diary-return")
                 }
-                if appearance?.weekAvailable == true, typeSize.isAccessibilitySize {
-                    HStack {
-                        Button("صندوق الأسبوع") { weekOpen = true }.accessibilityIdentifier("diary-week-open");
-                        Spacer(); Text("يوم الجمعة").foregroundStyle(theme.color("ghad"))
-                    }.font(DiaryType.label).frame(minHeight: 44).padding(.horizontal, 22)
-                }
                 if let travelReturn {
                     DiaryTravelReturnCard(
                         trip: travelReturn, days: dayCount(travelReturn.days),
                         distance: service.kilometres(travelReturn.kilometres)
                     ) { stampsOpen = true }.padding(.horizontal, 18).padding(.vertical, 6)
-                }
-                if shownDay == today, let waitingLetter {
-                    DiaryLetterWaitingCard(
-                        letter: waitingLetter, digitsTitle: service.diaryDates(waitingLetter.writtenDay)
-                    ) { openingLetter = waitingLetter }.padding(.horizontal, 18).padding(.vertical, 6)
                 }
                 if intentionsOpen {
                     DiaryIntentionsView(app: app, day: shownDay, evening: service.intentionEvening(shownDay), inline: true, onClose: { intentionsOpen = false })
@@ -335,30 +321,6 @@ struct DiaryDayView: View {
                                             .accessibilityIdentifier("diary-day-read-retry")
                                     }.padding(20)
                                 }
-                                if afterIsha, shownDay == today, travel == nil, canReadDiary {
-                                    Button { reviewOpen = true } label: {
-                                        Text("محاسبة اليوم").font(DiaryType.label).foregroundStyle(theme.color("ink3Text")).frame(minHeight: 44).contentShape(.rect)
-                                    }.buttonStyle(.madarPlain).padding(.leading, DiaryDayMetrics.contentLeading).padding(.trailing, 18)
-                                        .accessibilityIdentifier("diary-review-link")
-                                }
-                if canReadDiary, (!analysisText.isEmpty || !intentions.isEmpty),
-                                   (aiAvailability == .ready || aiAvailability == .needsDownload) {
-                                    Button {
-                        aiComposerOpen = true
-                                    } label: {
-                                        Label(
-                            aiAvailability == .ready ? "اسأل عن هذا اليوم" : "جهّز المساعد على جهازك",
-                                            systemImage: "sparkles"
-                                        )
-                                            .font(DiaryType.label).foregroundStyle(theme.accent)
-                                            .padding(.horizontal, 18).padding(.vertical, 12)
-                                            .background(theme.surface.opacity(0.82), in: Capsule())
-                                            .glassEffect(.regular.interactive(), in: .capsule)
-                                    }
-                                    .buttonStyle(.madarPlain)
-                                    .padding(.leading, DiaryDayMetrics.contentLeading).padding(.trailing, 18).padding(.top, 8)
-                                    .accessibilityIdentifier("diary-ai-analysis")
-                                }
                                 Spacer(minLength: 70)
                             }.padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading).frame(
                                 minHeight: geometry.size.height, alignment: .topLeading
@@ -380,21 +342,6 @@ struct DiaryDayView: View {
                                 DiaryPassportStamp(city: travel.city, date: service.stampDate(travel.arrival)).padding(
                                     .top, 40
                                 ).padding(.trailing, 4)
-                            }
-                        }.overlay(alignment: .topTrailing) {
-                            if friday, !typeSize.isAccessibilitySize {
-                                HStack(alignment: .top, spacing: 5) {
-                                    if fridayStyle == .ribbon { ribbon("يوم الجمعة", color: theme.accent, height: 88) };
-                                    if appearance?.weekAvailable == true {
-                                        Button {
-                                            weekOpen = true
-                                        } label: {
-                                            ribbon("صندوق الأسبوع", color: theme.color("ghad"), height: 130).frame(
-                                                width: 44
-                                            ).contentShape(.rect)
-                                        }.buttonStyle(.madarPlain).accessibilityIdentifier("diary-week-open")
-                                    }
-                                }.padding(.trailing, 12)
                             }
                         }
                         .onChange(of: page?.lines.map(\.id), initial: true) { old, new in
@@ -423,29 +370,8 @@ struct DiaryDayView: View {
             .frame(maxWidth: 680).frame(maxWidth: .infinity)
             .background(theme.background).foregroundStyle(theme.ink).environment(\.roomTheme, theme).scrollDismissesKeyboard(inlineWriting ? .never : .interactively)
             .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    if showsNavigationTools {
-                        Button {
-                            searchOpen = true
-                        } label: {
-                            Image(systemName: "magnifyingglass")
-                        }.accessibilityLabel("ابحث في مذكراتك")
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button { readingOpen = true } label: { Label("اقرأ", systemImage: "book") }.accessibilityIdentifier("diary-day-read")
-                        if let onCustomize { Button { onCustomize() } label: { Label("خصّص المذكرات", systemImage: "slider.horizontal.3") }.accessibilityIdentifier("diary-customize") }
-                        // After Isha the page shows its own «محاسبة اليوم» link; the menu keeps it only before then.
-                        if shownDay == today, travel == nil, !(afterIsha && canReadDiary) {
-                            Button { reviewOpen = true } label: { Label("محاسبة اليوم", systemImage: "moon.stars") }.accessibilityIdentifier("diary-day-review")
-                        }
-                        if inlineWriting, showsQuestionsAction {
-                            Button { questionsOpen = true } label: { Label("أسئلة الكتابة", systemImage: "questionmark.bubble") }
-                                .accessibilityIdentifier("diary-day-questions")
-                        }
-                    } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("المزيد").accessibilityIdentifier("diary-day-more").madarTourAnchor(.diaryBrowse)
-                }
+                // One «⋯» holds every tool of the page (owner, 5 Dec 2026); nothing else sits in the bar.
+                ToolbarItem(placement: .topBarTrailing) { moreMenu }
                 ToolbarItem(placement: .topBarTrailing) {
                     if niyyaSaved, let token = app.undoToken, token.id == niyyaToken {
                         Button("تراجع") {
@@ -538,7 +464,7 @@ struct DiaryDayView: View {
             .onChange(of: expandComposerOnOpen) { _, open in if open, inlineWriting { composerExpanded = true } }
             .onChange(of: shownDay) { _, _ in
                 clearDayContent()
-                inlineEdit = nil; insertAt = nil; anchorLabel = nil; composerExpanded = false
+                inlineEdit = nil; insertAt = nil; anchorLabel = nil; composerExpanded = false; writingFocused = false
             }
             .onChange(of: rootReturnToTodayToken) { _, token in
                 guard embeddedInNavigationStack, token != nil else { return }
@@ -580,6 +506,40 @@ struct DiaryDayView: View {
             }
     }
 
+    private var canAskAI: Bool {
+        canReadDiary && (!analysisText.isEmpty || !intentions.isEmpty) && (aiAvailability == .ready || aiAvailability == .needsDownload)
+    }
+    /// Every tool of the page in one menu, in the order a writer reaches for them: read, find, then the page's own helpers.
+    private var moreMenu: some View {
+        Menu {
+            Section {
+                Button { readingOpen = true } label: { Label("اقرأ", systemImage: "book") }.accessibilityIdentifier("diary-day-read")
+                if showsNavigationTools {
+                    Button { searchOpen = true } label: { Label("ابحث في مذكراتك", systemImage: "magnifyingglass") }.accessibilityIdentifier("diary-day-search")
+                    if showsArchiveShortcuts {
+                        Button { openArchive(tab: "timeline") } label: { Label("كل الذكريات", systemImage: "clock.arrow.circlepath") }.accessibilityIdentifier("diary-day-archive")
+                    }
+                }
+            }
+            Section {
+                if shownDay == today, travel == nil {
+                    Button { reviewOpen = true } label: { Label("محاسبة اليوم", systemImage: "moon.stars") }.accessibilityIdentifier("diary-day-review")
+                }
+                if inlineWriting, showsQuestionsAction {
+                    Button { questionsOpen = true } label: { Label("أسئلة الكتابة", systemImage: "questionmark.bubble") }
+                        .accessibilityIdentifier("diary-day-questions")
+                }
+                if canAskAI {
+                    Button { aiComposerOpen = true } label: {
+                        Label(aiAvailability == .ready ? "اسأل عن هذا اليوم" : "جهّز المساعد على جهازك", systemImage: "sparkles")
+                    }.accessibilityIdentifier("diary-ai-analysis")
+                }
+                if let onCustomize { Button { onCustomize() } label: { Label("خصّص المذكرات", systemImage: "slider.horizontal.3") }.accessibilityIdentifier("diary-customize") }
+            }
+        } label: { Image(systemName: "ellipsis.circle") }
+            .accessibilityLabel("المزيد").accessibilityIdentifier("diary-day-more").madarTourAnchor(.diaryBrowse)
+    }
+
     private func clearDayContent() {
         page = nil
         periodLabels = [:]
@@ -617,11 +577,11 @@ struct DiaryDayView: View {
                     // 14 Nov (T10/T12): every page is written in the one composer; an older page takes a note in its margin (no second editor).
                     DiaryInlineComposer(app: app, insertAt: $insertAt, anchor: $anchorLabel, edit: $inlineEdit, focusTick: $focusTick,
                                         expanded: $composerExpanded, page: page, margin: shownDay == today ? nil : shownDay,
-                                        presetDay: writeDayPreset, saved: { Task { await refreshLines() } })
+                                        onFocusChange: { writingFocused = $0 }, saved: { Task { await refreshLines() } })
                         .id(shownDay).madarTourAnchor(.diaryWrite)
                     if travel != nil {
                         Button { stampsOpen = true } label: {
-                            Text("الأختام").font(DiaryType.label).frame(maxWidth: .infinity, minHeight: 44).glassEffect(.regular.interactive(), in: .capsule)
+                            Text("الأختام").font(DiaryType.label).foregroundStyle(theme.accent).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                         }.buttonStyle(.madarPlain).padding(.horizontal, 18).accessibilityIdentifier("diary-stamps-open")
                     }
                 }.background(theme.background)
@@ -760,13 +720,6 @@ struct DiaryDayView: View {
             }.padding(.top, 14).overlay(alignment: .top) { Rectangle().fill(theme.line).frame(height: 1) }
                 .padding(.horizontal, 54).contentShape(Rectangle())
         }.buttonStyle(.madarPlain).accessibilityIdentifier("diary-day-echo")
-    }
-    private func ribbon(_ title: String, color: Color, height: CGFloat) -> some View {
-        Text(title).font(.custom("thmanyahsans-Regular", size: 11, relativeTo: .caption2)).foregroundStyle(
-            theme.background
-        ).fixedSize().rotationEffect(.degrees(90)).frame(width: 24, height: height - 8).frame(
-            height: height, alignment: .top
-        ).background(DiaryRibbonShape().fill(color)).accessibilityLabel(title)
     }
     private func countdown(_ date: Date) -> String {
         let formatter = DateComponentsFormatter(); formatter.unitsStyle = .full;

@@ -2,8 +2,9 @@ import SwiftUI
 import MadarCore
 import MadarDesign
 
-/// The day page's heading: both dates, a visible today marker, a direct return on past days and, on Fridays, the chosen ornament.
-/// It owns no state of its own: the page hands it the day and a binding for the tab choice.
+/// The day page's heading (owner, 4 Dec 2026): the date is the title, the weekday and the diary's first calendar large and clear, the other
+/// calendar quietly under it. Friday, Ramadan and the way back to today are one quiet line each, and nothing is drawn outside the heading's
+/// own frame (the old arch reached up under the clock). It owns no state: the page hands it the day and a binding for the day shown.
 struct DiaryDayHeader: View {
     @Bindable var app: AppSession
     let theme: RoomTheme
@@ -13,89 +14,129 @@ struct DiaryDayHeader: View {
     let friday: Bool
     @Binding var selected: GregorianDay?
     var onReturnToToday: (() -> Void)? = nil
+    /// Ramadan's one line: the day of the month and the time left to iftar.
+    var ramadan: String? = nil
+    /// Friday's week box: a quiet word on the kicker line.
+    var weekAvailable = false
+    var onWeek: (() -> Void)? = nil
     private var service: AppDiaryService { AppDiaryService(app: app) }
     private var first: FirstCalendar { app.diaryFirstCalendar }
     private var fridayStyle: DiaryFridayStyle { DiaryFridayStyle(app) }
+    private var night: Bool { appearance?.night == true }
+
+    /// The date in the diary's first calendar (`notes.calendarFirst`); with the weekday beside it this is the page's title.
+    private var titleDate: String {
+        (first == .hijri && night ? "ليلة " : "")
+            + service.dateTitle(first == .hijri ? appearance?.hijriDisplayDay ?? shownDay : shownDay, calendar: first)
+    }
+    /// The other calendar, smaller, under the title (both dates always).
+    private var secondaryDate: String {
+        (first == .gregorian && night ? "ليلة " : "")
+            + service.dateTitle(first == .gregorian ? appearance?.hijriDisplayDay ?? shownDay : shownDay,
+                                calendar: first == .hijri ? .gregorian : .hijri)
+    }
+    private var kicker: String? {
+        switch (shownDay == today, friday) {
+        case (true, true): "اليوم، جمعة مباركة"
+        case (true, false): "اليوم"
+        case (false, true): "جمعة مباركة"
+        case (false, false): nil
+        }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            if shownDay == today {
-                Text("اليوم").font(DiaryType.label).foregroundStyle(theme.accent)
-                    .accessibilityIdentifier("diary-day-today-label")
-            }
-            Text(
-                service.weekday(shownDay) + "، "
-                    + (first == .gregorian && appearance?.night == true ? "ليلة " : "")
-                    + service.dateTitle(
-                        first == .gregorian ? appearance?.hijriDisplayDay ?? shownDay : shownDay,
-                        calendar: first == .hijri ? .gregorian : .hijri)
-                    + (friday ? "، " + service.dateTitle(shownDay, calendar: first) : "")
-            )
-            .font(DiaryType.label).foregroundStyle(theme.color("ink3Text")).accessibilityIdentifier("diary-day-secondary-date")
-            let title = Text(
-                friday
-                    ? "جمعة مباركة"
-                    : (first == .hijri && appearance?.night == true ? "ليلة " : "")
-                        + service.dateTitle(first == .hijri ? appearance?.hijriDisplayDay ?? shownDay : shownDay, calendar: first)
-            ).foregroundStyle(friday ? theme.accent : theme.ink).font(
-                .custom("thmanyahserifdisplay-Bold", size: 28, relativeTo: .largeTitle)
-            ).lineLimit(1).minimumScaleFactor(0.7).accessibilityIdentifier("diary-day-title")
-            if friday {
-                VStack(spacing: 4) {
-                    title
-                    if shownDay != today { dateChoice("العودة إلى اليوم", id: "today", value: today) }
-                }
-            } else {
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .bottom, spacing: 8) {
-                        title
-                        Spacer(minLength: 4)
-                        if shownDay != today { dateChoice("العودة إلى اليوم", id: "today", value: today) }
+        VStack(alignment: .leading, spacing: 3) {
+            if kicker != nil || weekAvailable {
+                HStack(spacing: 6) {
+                    if friday { fridayMark }
+                    if let kicker {
+                        Text(kicker).font(DiaryType.label).foregroundStyle(theme.accent)
+                            .accessibilityIdentifier("diary-day-kicker")
                     }
-                    VStack(alignment: .leading, spacing: 4) {
-                        title
-                        if shownDay != today { dateChoice("العودة إلى اليوم", id: "today", value: today) }
+                    Spacer(minLength: 8)
+                    if weekAvailable, let onWeek {
+                        // The week's box is one quiet word on Friday, no ribbon hanging over the page.
+                        Button(action: onWeek) {
+                            HStack(spacing: 3) {
+                                Text("صندوق الأسبوع")
+                                Image(systemName: "chevron.backward").font(.system(size: 11, weight: .semibold))
+                            }
+                            .font(DiaryType.label).foregroundStyle(theme.color("ghad")).frame(minHeight: 44).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.madarPlain).accessibilityIdentifier("diary-week-open")
                     }
                 }
             }
-        }.padding(.horizontal, 18).padding(.vertical, 4).frame(
-            maxWidth: .infinity, alignment: friday ? .center : .leading
-        ).padding(.top, friday && fridayStyle != .ribbon ? 34 : 0).background {
-            if friday { ornament }
+            title
+            Text(secondaryDate).font(DiaryType.label).foregroundStyle(theme.color("ink3Text"))
+                .accessibilityIdentifier("diary-day-secondary-date")
+            if let ramadan { ramadanLine(ramadan) }
+            if shownDay != today { returnToToday }
+        }
+        .padding(.horizontal, 18).padding(.top, 4).padding(.bottom, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The weekday and the date read as one title; only the date carries `diary-day-title`, as before.
+    private var title: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(service.weekday(shownDay))
+                Text(titleDate).accessibilityIdentifier("diary-day-title")
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                Text(service.weekday(shownDay))
+                Text(titleDate).accessibilityIdentifier("diary-day-title")
+            }
+        }
+        .font(.custom("thmanyahserifdisplay-Bold", size: 28, relativeTo: .largeTitle)).foregroundStyle(theme.ink)
+        .lineLimit(1).minimumScaleFactor(0.8)
+    }
+
+    /// OR-16: Friday keeps the look chosen in the diary settings, drawn as one small mark beside the word, never a frame around the date.
+    @ViewBuilder private var fridayMark: some View {
+        switch fridayStyle {
+        case .mihrab:
+            DiaryMihrabShape().stroke(theme.accent, lineWidth: 1).frame(width: 12, height: 16)
+                .accessibilityHidden(true).accessibilityIdentifier("diary-friday-mihrab")
+        case .medallion:
+            ZStack {
+                Circle().stroke(theme.accent.opacity(0.6), lineWidth: 0.8)
+                DiaryStarShape().fill(theme.accent).frame(width: 9, height: 9)
+            }.frame(width: 18, height: 18).accessibilityHidden(true).accessibilityIdentifier("diary-friday-medallion")
+        case .ribbon:
+            DiaryRibbonShape().fill(theme.accent).frame(width: 8, height: 17).accessibilityHidden(true)
         }
     }
 
-    /// OR-16: the Friday title wears the look chosen in the diary settings.
-    @ViewBuilder private var ornament: some View {
-        switch fridayStyle {
-        case .ribbon: DiaryFridayFrame().stroke(theme.accent.opacity(0.65), lineWidth: 0.7).padding(.horizontal, 12)
-        case .mihrab:
-            ZStack(alignment: .top) {
-                DiaryMihrabShape().stroke(theme.accent.opacity(0.55), lineWidth: 1).padding(.horizontal, 56)
-                DiaryStarShape().fill(theme.accent).frame(width: 22, height: 22).padding(.top, 16)
-            }.accessibilityHidden(true).accessibilityIdentifier("diary-friday-mihrab")
-        case .medallion:
-            ZStack {
-                Circle().stroke(theme.accent.opacity(0.6), lineWidth: 1)
-                DiaryStarShape().fill(theme.accent).frame(width: 18, height: 18)
-            }.frame(width: 36, height: 36).frame(maxHeight: .infinity, alignment: .top).accessibilityHidden(true)
-                .accessibilityIdentifier("diary-friday-medallion")
+    /// The Ramadan look chosen in the settings becomes the small mark at the start of the line.
+    private func ramadanLine(_ text: String) -> some View {
+        let accent = MadarToken.colors[theme.dark ? "rooms.notes.ramadan.accentDark" : "rooms.notes.ramadan.accent"] ?? theme.accent
+        return HStack(spacing: 6) {
+            switch DiaryRamadanStyle(app) {
+            case .night: DiaryCrescentShape().fill(accent).frame(width: 13, height: 13)
+            case .lantern: DiaryLanternView(gold: accent).frame(width: 12, height: 18)
+            case .paper:
+                ZStack { Circle().stroke(accent.opacity(0.6), lineWidth: 0.8); DiaryCrescentShape().fill(accent).frame(width: 8, height: 8) }
+                    .frame(width: 15, height: 15)
+            }
+            Text(text).font(DiaryType.label).foregroundStyle(theme.accent)
         }
+        .padding(.top, 2)
+        .accessibilityElement(children: .combine).accessibilityIdentifier("diary-ramadan")
     }
-    private func dateChoice(_ title: String, id: String, value: GregorianDay) -> some View {
-        let label = id == "today" && shownDay != today ? "العودة إلى اليوم" : title
-        return Button {
-            if id == "today", shownDay != today, let onReturnToToday { onReturnToToday() }
-            else { selected = value }
+
+    private var returnToToday: some View {
+        Button {
+            if let onReturnToToday { onReturnToToday() } else { selected = today }
         } label: {
-            Text(label).font(DiaryType.label).frame(minHeight: 38).padding(.horizontal, 10).background(
-                shownDay == value ? theme.surface : .clear, in: .rect(topLeadingRadius: 10, topTrailingRadius: 10)
-            ).overlay {
-                UnevenRoundedRectangle(topLeadingRadius: 10, topTrailingRadius: 10).stroke(
-                    shownDay == value ? theme.color("ink3Text") : theme.line)
-            }.contentShape(.rect.inset(by: -3))
+            HStack(spacing: 4) {
+                Text("العودة إلى اليوم")
+                Image(systemName: "chevron.backward").font(.system(size: 11, weight: .semibold))
+            }
+            .font(DiaryType.label).foregroundStyle(theme.accent)
+            .frame(minHeight: 44).contentShape(Rectangle())
         }
-        .buttonStyle(.madarPlain).accessibilityIdentifier("diary-day-" + id).accessibilityAddTraits(
-            shownDay == value ? .isSelected : [])
+        .buttonStyle(.madarPlain).accessibilityIdentifier("diary-day-today")
     }
 }

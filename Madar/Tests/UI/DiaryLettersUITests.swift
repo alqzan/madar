@@ -9,7 +9,7 @@ import XCTest
         let app = XCUIApplication()
         app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_DIARY_FIXTURE": "letters", "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-15T15:00:00+03:00", "MADAR_UI_DIARY_HUB_READ_FAILURE_ONCE": "1"]
         app.launch()
-        let days = app.buttons["diary-days"]
+        let days = app.diaryDoor("diary-days")
         XCTAssertTrue(days.waitForExistence(timeout: 25), app.debugDescription); days.tap()
         let error = app.staticTexts["diary-hub-error"]
         XCTAssertTrue(error.waitForExistence(timeout: 10), app.debugDescription)
@@ -52,7 +52,7 @@ import XCTest
         XCTAssertTrue(text.label.hasPrefix("أرجو أن تكون"));capture(app,"F01-letter-open-L")
         app.buttons["diary-letter-done"].tap()
         XCTAssertTrue(app.buttons["diary-letter-waiting"].waitForNonExistence(timeout:10))
-        app.closeDiaryDay();let days=app.buttons["diary-days"];XCTAssertTrue(days.waitForExistence(timeout:10),app.debugDescription);days.tap();XCTAssertTrue(app.buttons["diary-hub-letters"].waitForExistence(timeout:10));app.buttons["diary-hub-letters"].tap()
+        app.closeDiaryDay();let days=app.diaryDoor("diary-days");XCTAssertTrue(days.waitForExistence(timeout:10),app.debugDescription);days.tap();XCTAssertTrue(app.buttons["diary-hub-letters"].waitForExistence(timeout:10));app.buttons["diary-hub-letters"].tap()
         XCTAssertTrue(app.buttons["diary-letter-opened"].waitForExistence(timeout:10));XCTAssertTrue(app.descendants(matching:.any).matching(identifier:"diary-letter-sealed").firstMatch.exists)
         capture(app,"F01-mailbox-L")
     }

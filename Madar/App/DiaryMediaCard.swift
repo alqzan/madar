@@ -36,10 +36,10 @@ struct DiaryMediaCard: View {
             if media.kind == "photo" {
                 // Shrunk off the main thread once, instead of decoding a camera photo again at every redraw of the day.
                 Button { if let openPhoto { openPhoto(media) } else { open() } } label: {
-                    DiaryDataThumbnail(data: media.data, maxPixel: 450) { image in
-                        image.resizable().scaledToFill()
-                    }
-                    .frame(maxWidth: .infinity).aspectRatio(4 / 3, contentMode: .fit).clipShape(.rect(cornerRadius: 16))
+                    // A fixed 4:3 window (a tall photo is cropped to it, never allowed to fill the screen); the viewer shows the whole picture.
+                    Color.clear.aspectRatio(4 / 3, contentMode: .fit).frame(maxWidth: .infinity)
+                        .overlay { DiaryDataThumbnail(data: media.data, maxPixel: 450) { image in image.resizable().scaledToFill() } }
+                        .clipShape(.rect(cornerRadius: 16))
                 }
                     .buttonStyle(.madarPlain).accessibilityLabel("افتح الصورة").accessibilityIdentifier("diary-media-" + media.id.uuidString)
             } else if media.kind == "audio" {
@@ -56,7 +56,7 @@ struct DiaryMediaCard: View {
                     let title = (savedTitle ?? media.title).flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
                     Button { titleDraft = title ?? ""; editingTitle = true } label: {
                         HStack(spacing: 8) {
-                            Text(title ?? "أضف عنوانًا للتسجيل").font(title == nil ? DiaryType.writing : DiaryType.heading)
+                            Text(title ?? "أضف عنوانًا للتسجيل").font(title == nil ? DiaryType.label : DiaryType.heading)
                                 .foregroundStyle(title == nil ? theme.color("ink3Text") : theme.ink)
                                 .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
                             Image(systemName: "pencil").font(MadarTypography.fine()).foregroundStyle(theme.color("ink3Text"))
@@ -70,54 +70,46 @@ struct DiaryMediaCard: View {
                     ProgressView(value: playback.activeID == media.id ? playback.position : 0).tint(theme.accent)
                     Text(media.duration.map { "مدة التسجيل: " + seconds($0) } ?? "تسجيل صوتي")
                         .font(MadarTypography.fine()).accessibilityIdentifier("diary-audio-duration-label")
+                    recordingMenu
                 }.padding(10).background(theme.surface, in: .capsule)
                 if !media.levelSamples.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("مستوى الصوت عبر التسجيل").font(MadarTypography.fine())
-                        DiaryAudioLevelChart(samples: media.levelSamples)
-                    }.accessibilityIdentifier("diary-audio-levels")
+                    DiaryAudioLevelChart(samples: media.levelSamples).accessibilityIdentifier("diary-audio-levels")
                 }
                 if !visibleTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Label("تفريغ التسجيل", systemImage: "text.quote").font(DiaryType.label)
-                            Spacer()
-                            if editingTranscript {
-                                Button("إلغاء") { editingTranscript = false }.font(DiaryType.label).frame(minHeight: 44)
-                                    .accessibilityIdentifier("diary-audio-transcript-cancel")
-                            } else {
-                                Button("عدّل النص") { transcriptDraft = visibleTranscript; editingTranscript = true }
-                                    .font(DiaryType.label).frame(minHeight: 44).accessibilityIdentifier("diary-audio-transcript-open")
-                            }
-                        }
+                    VStack(alignment: .leading, spacing: 4) {
                         if editingTranscript {
                             // Grows with the text (owner 12 Nov: the whole recording's text, never a clipped box).
                             TextField("نص التسجيل", text: $transcriptDraft, axis: .vertical).font(DiaryType.writing).lineLimit(4...).lineSpacing(6).padding(8)
-                                .background(theme.background, in: .rect(cornerRadius: 12))
+                                .background(theme.surface, in: .rect(cornerRadius: 12))
                                 .accessibilityIdentifier("diary-audio-transcript-edit")
-                            Button {
-                                guard !savingTranscript, let voice else { return }
-                                voice.editTranscript(transcriptDraft); savingTranscript = true
-                                Task { @MainActor in
-                                    defer { savingTranscript = false }
-                                    await voice.saveTranscriptEdits()
-                                    if !voice.transcriptIsDirty { editingTranscript = false }
-                                }
-                            } label: {
-                                HStack {
-                                    if savingTranscript { ProgressView().tint(theme.background) }
-                                    Text("احفظ التفريغ")
-                                }.font(DiaryType.label).frame(maxWidth: .infinity, minHeight: 44).foregroundStyle(theme.background)
-                                    .background(theme.accent, in: .capsule)
-                            }.buttonStyle(.madarPlain).disabled(savingTranscript)
-                                .accessibilityIdentifier("diary-audio-transcript-save-inline")
+                            HStack {
+                                Button("إلغاء") { editingTranscript = false }.font(DiaryType.label).frame(minHeight: 44)
+                                    .accessibilityIdentifier("diary-audio-transcript-cancel")
+                                Spacer()
+                                Button {
+                                    guard !savingTranscript, let voice else { return }
+                                    voice.editTranscript(transcriptDraft); savingTranscript = true
+                                    Task { @MainActor in
+                                        defer { savingTranscript = false }
+                                        await voice.saveTranscriptEdits()
+                                        if !voice.transcriptIsDirty { editingTranscript = false }
+                                    }
+                                } label: {
+                                    HStack {
+                                        if savingTranscript { ProgressView() }
+                                        Text("احفظ التفريغ")
+                                    }.font(DiaryType.label).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(Rectangle())
+                                }.buttonStyle(.madarPlain).disabled(savingTranscript)
+                                    .accessibilityIdentifier("diary-audio-transcript-save-inline")
+                            }
                         } else {
-                            // Owner, 10 Nov: the whole transcript stays on the page, never behind an inner scroll.
+                            // Owner, 10 Nov: the whole transcript stays on the page, never behind an inner scroll. 5 Dec: it is the line itself, no box.
                             Text(visibleTranscript).font(DiaryType.writing).lineSpacing(8).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                                 .accessibilityIdentifier("diary-audio-transcript-text")
+                            Button("عدّل النص") { transcriptDraft = visibleTranscript; editingTranscript = true }
+                                .font(DiaryType.label).foregroundStyle(theme.color("ink3Text")).frame(minHeight: 44).accessibilityIdentifier("diary-audio-transcript-open")
                         }
                     }
-                    .padding(12).background(theme.surface, in: .rect(cornerRadius: 14))
                     .accessibilityElement(children: .contain).accessibilityIdentifier("diary-audio-transcript")
                 } else if let voice, voice.converting {
                     HStack(spacing: 10) {
@@ -130,12 +122,6 @@ struct DiaryMediaCard: View {
                         Label("حوّل التسجيل إلى نص هنا", systemImage: "text.quote")
                             .font(DiaryType.label).frame(maxWidth: .infinity, minHeight: 44)
                     }.buttonStyle(.madarPlain).accessibilityIdentifier("diary-transcribe-" + media.id.uuidString)
-                }
-                if let voice {
-                    DisclosureGroup("التسجيل والنص") {
-                        DiaryVoiceControls(controller: voice, showsTranscriptEditor: false)
-                        if !voice.converting { Button { Task { await voice.transcribe(media) } } label: { Text("أعِد تحويل التسجيل").frame(minHeight: 44).contentShape(Rectangle()) }.accessibilityIdentifier("diary-transcribe-again-" + media.id.uuidString) }
-                    }.font(MadarTypography.caption())
                 }
             } else if media.kind == "missing" {
                 // N01: the export referenced this file but did not contain it; the entry keeps the marker.
@@ -158,6 +144,24 @@ struct DiaryMediaCard: View {
             .onChange(of: transcript) { _, value in voice?.loadExistingTranscript(media, text: value) }
             .sheet(item: $preview) { item in DiaryQuickLook(url: item.url).onDisappear { try? FileManager.default.removeItem(at: item.url.deletingLastPathComponent()) } }
             .onDisappear { if playback.activeID == media.id { playback.stop() } }
+    }
+    /// The recording's own options (language, a language download, converting again) behind one small «⋯» in the player.
+    @ViewBuilder private var recordingMenu: some View {
+        if let voice {
+            Menu {
+                if !voice.converting {
+                    Button { Task { await voice.transcribe(media) } } label: { Label("أعِد تحويل التسجيل", systemImage: "text.quote") }
+                        .accessibilityIdentifier("diary-transcribe-again-" + media.id.uuidString)
+                }
+                Picker(selection: Binding(get: { voice.language }, set: { voice.language = $0 })) {
+                    Text("العربية").tag("ar-SA"); Text("الإنجليزية").tag("en-US")
+                } label: { Label("لغة التسجيل", systemImage: "globe") }.pickerStyle(.menu).disabled(voice.recording || voice.converting)
+                if voice.canDownload, voice.downloadProgress == nil { Button { voice.downloadLanguage() } label: { Label("حمّل لغة الإملاء", systemImage: "arrow.down.circle") } }
+                if voice.downloadProgress != nil { Button { voice.cancelDownload() } label: { Label("ألغِ التحميل", systemImage: "xmark.circle") } }
+            } label: {
+                Image(systemName: "ellipsis").frame(width: 36, height: 44).contentShape(Rectangle())
+            }.foregroundStyle(theme.color("ink3Text")).accessibilityLabel("خيارات التسجيل").accessibilityIdentifier("diary-audio-options")
+        }
     }
     private func seconds(_ n: Int) -> String {
         DiaryDurationFormat.elapsed(n, digits: AppDiaryService(app: app).digits)

@@ -37,6 +37,8 @@ extension View {
         modifier(DiaryRootDraftBlocking(app: app, isBlocking: isBlocking))
     }
 }
+/// Owner, 4 Dec 2026: the diary home is for looking back: the past days, a little of this month and one memory. Today's page is not on
+/// the home; it waits in a small window docked above the tab bar, and a tap pushes it (with the back arrow) with the cursor in its field.
 struct DiaryHomeView: View {
     @Bindable var app: AppSession
     @Environment(\.roomTheme) private var theme
@@ -44,22 +46,20 @@ struct DiaryHomeView: View {
     @Environment(\.roomVisit) private var roomVisit
     @Environment(\.isFrontRoom) private var isFrontRoom
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @State private var roomWidth: CGFloat = 0
-    /// False once today's card has scrolled out of sight: the bottom bar then offers the same write control.
-    @State private var todayCardVisible = true
-    /// «Card Fan» (owner, 23 Nov): the memories open like a fanned hand of cards once per visit.
-    @State private var memoriesFanned = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var todayIntention: String?
-    private var wide: Bool { isPadWide(sizeClass) && roomWidth >= 960 }
-    private var roomWidthReady: Bool { !isPadWide(sizeClass) || roomWidth > 0 }
+    @ScaledMetric(relativeTo: .body) private var tileWidth: CGFloat = 128
+    @ScaledMetric(relativeTo: .body) private var tileHeight: CGFloat = 168
+    @State private var roomWidth: CGFloat = 0
+    /// The docked window steps aside while a keyboard is up (the intention review is the home's one field).
+    @State private var keyboardUp = false
+    /// The sections fade up once, when the home's data first arrives.
+    @State private var shown = false
+    /// iPad (and a wide Mac window): the days run across the whole width, the month and the memory stand side by side under them, not a stretched phone column.
+    private var wide: Bool { isPadWide(sizeClass) && roomWidth >= 760 }
     private var rootToday: Bool { rootEnabled && snapshot != nil && failure == nil }
-    /// Shipping behaviour: the room opens on today's page. The legacy home-first suites run with the flag off; the root has its own suite (`MADAR_UI_DIARY_ROOT=1`).
-    /// Owner, 29 Nov 2026: the room opens on its front (write, quick line, the same day in earlier years, today's question, the month),
-    /// not on today's page; today's page opens from «اكتب مذكرة اليوم».
+    /// The today-page suites drive the page the docked window opens, as the room's root (`MADAR_UI_DIARY_ROOT=1`): same page, same composer.
     private var rootEnabled: Bool {
 #if DEBUG
-        // The today-page suites drive the page «اكتب مذكرة اليوم» opens directly (`MADAR_UI_DIARY_ROOT=1`): same page, same composer.
         let environment = ProcessInfo.processInfo.environment
         if environment["MADAR_UI_STORE_ID"] != nil, environment["MADAR_UI_DIARY_ROOT"] == "1" { return true }
 #endif
@@ -68,12 +68,13 @@ struct DiaryHomeView: View {
     private struct RootParams { var entryID: UUID?; var routeID: UUID?; var focus = false; var prompt: String?; var expand = false; var preset: String?; var token = UUID(); var returnToTodayToken = UUID() }
     @State private var rootParams = RootParams()
     @State private var snapshot: DiaryHomeSnapshot?
+    @State private var lookback: DiaryHomeLookback?
     @State private var customizing = false
     @State private var archiveOpen = false
     @State private var searchOpen = false
     @State private var queuedDiaryRoute: Route?
     @State private var reader: GregorianDay?
-    /// Set by the write buttons: the day page opens with the cursor already in its one writing field.
+    /// Set by the docked window: the day page opens with the cursor already in its one writing field.
     @State private var focusReaderComposer = false
     @State private var readerPrompt: String?
     @State private var readerPreset: String?
@@ -96,69 +97,24 @@ struct DiaryHomeView: View {
     /// A backup (the first automatic one runs at launch) holds the diary's reads; the page waits for it instead of showing an error.
     @State private var refreshAfterMaintenance = false
     private var service: AppDiaryService { AppDiaryService(app: app) }
-    private func rootDayView(_ snapshot: DiaryHomeSnapshot, memoryRail: AnyView?) -> some View {
+    private func rootDayView(_ snapshot: DiaryHomeSnapshot) -> some View {
         DiaryDayView(app: app, day: snapshot.today, initialEntryID: rootParams.entryID, initialEntryRouteID: rootParams.routeID,
                      embeddedInNavigationStack: true, focusComposerOnOpen: rootParams.focus, prompt: rootParams.prompt,
-                     expandComposerOnOpen: rootParams.expand, memoryRail: memoryRail,
-                     showsArchiveShortcuts: false,
+                     expandComposerOnOpen: rootParams.expand,
                      onCustomize: { customizing = true }, writeDayPreset: rootParams.preset,
                      rootReturnToTodayToken: rootParams.returnToTodayToken, intentionFollowUp: intentionFollowUp,
-                     onIntentionFollowUpSaved: { intentionFollowUp = $0 }, showsQuestionsAction: !wide)
+                     onIntentionFollowUpSaved: { intentionFollowUp = $0 })
             .task(id: rootParams.token) { if rootParams.preset != nil { guard (try? await Task.sleep(for: .seconds(5))) != nil else { return }; rootParams.preset = nil } }
             .id(rootParams.token).environment(\.roomTheme, theme)
     }
     var body: some View {
-        VStack(spacing: 0) {
+        Group {
             if rootToday, let snapshot {
-                // 14 Nov owner (T10): the room opens on today's page itself; nothing is pushed over a home.
-                // One fixed position for today's page, so a rotation or a folded sidebar never rebuilds it (and never replays an old request).
-                HStack(spacing: 0) {
-                    rootDayView(snapshot, memoryRail: rootMemoryRail(snapshot))
-                    if wide {
-                        // 14 Nov owner (iPad): the page keeps the room's start edge; the years, the recent days and the questions stand beside it.
-                        Divider()
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 14) {
-                                homeBlocks(snapshot)
-                                if hidden("memory") && (hidden("days") || !snapshot.days.contains(where: { $0.day < snapshot.today })) {
-                                    archiveLink
-                                }
-                                DiaryQuestionsCard(app: app) { question in writeToday(snapshot.today, prompt: question) }
-                            }.padding(.horizontal, 14).padding(.vertical, 12)
-                        }.frame(width: 380).accessibilityIdentifier("diary-pad-sidebar")
-                    }
-                }
+                rootDayView(snapshot)
             } else if rootEnabled && snapshot == nil && failure == nil {
                 ProgressView("تُفتح صفحتك…").frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-            header.padding(.horizontal, 14).padding(.top, 8)
-            ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                if let snapshot {
-                    if let intentionFollowUp { intentionFollowUpCard(intentionFollowUp) }
-                    if wide {
-                        // iPad, wide: writing on the start side, the years and the month beside it.
-                        HStack(alignment: .top, spacing: 28) {
-                            VStack(alignment: .leading, spacing: 14) { frontWriting(snapshot) }.frame(width: 440)
-                            VStack(alignment: .leading, spacing: 16) { frontLooking(snapshot) }.frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    } else {
-                        DiaryWriteHero(page: snapshot.todayPage, service: service) { writeToday(snapshot.today) }
-                        DiaryQuickLine(app: app)
-                        if !hidden("memory") { years(snapshot) }
-                        DiaryQuestionsCard(app: app) { question in writeToday(snapshot.today, prompt: question) }
-                        DiaryMonthCalendar(app: app, today: snapshot.today) { day in reader = day }
-                    }
-                } else if let failure {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(failure).font(DiaryType.writing)
-                        Button { Task { await refresh(retrying: true) } } label: { Text("حاول مرة أخرى").frame(minHeight: 44).contentShape(Rectangle()) }.accessibilityIdentifier("diary-home-retry")
-                    }
-                }
-                else { ProgressView("تُفتح صفحتك…") }
-            }.padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 12)
-            .frame(maxWidth: !isPadWide(sizeClass) ? .infinity : wide ? 1100 : 720).frame(maxWidth: .infinity)
-            }
+                front
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { roomWidth = $0 }
@@ -187,6 +143,10 @@ struct DiaryHomeView: View {
                 }
             }
         }
+        #if canImport(UIKit)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
+        #endif
         .fullScreenCover(isPresented: $searchOpen, onDismiss: { routedSearchQuery = nil; routedSearchRequestID = nil; applyPendingDiaryRootIfReady() }) { DiarySearchView(app: app, initialQuery: routedSearchQuery, initialQueryRequestID: routedSearchRequestID).environment(\.roomTheme, theme) }
         .fullScreenCover(isPresented: $archiveOpen, onDismiss: {
             clearHubRoute()
@@ -204,7 +164,7 @@ struct DiaryHomeView: View {
         .sheet(isPresented: $customizing, onDismiss: { Task { await refresh() }; applyPendingDiaryRootIfReady() }) { DiaryCustomizeView(app: app).environment(\.roomTheme, theme).madarSheetErrorAlert(app) }
         .navigationDestination(item: $reader) { day in
             DiaryDayView(app: app, day: day, initialEntryID: readerEntryID, initialEntryRouteID: readerEntryRouteID, embeddedInNavigationStack: true, focusComposerOnOpen: focusReaderComposer, prompt: readerPrompt, expandComposerOnOpen: readerExpandComposer, onReturnToToday: { returnRootToToday() }, writeDayPreset: readerPreset)
-                .environment(\.roomTheme, theme).madarSheetErrorAlert(app).toolbarVisibility(.visible, for: .navigationBar)
+                .id(day).environment(\.roomTheme, theme).madarSheetErrorAlert(app).toolbarVisibility(.visible, for: .navigationBar)
                 .hidesRoomAccessory(app, id: "diary-day-destination")
                 .task { if readerPreset != nil { guard (try? await Task.sleep(for: .seconds(5))) != nil else { return }; readerPreset = nil } }
         }
@@ -262,33 +222,274 @@ struct DiaryHomeView: View {
             searchOpen = true
         }
     }
+
+    // MARK: The home
+
+    private var front: some View {
+        let gutter: CGFloat = wide ? 28 : 16
+        let column: CGFloat = !isPadWide(sizeClass) ? .infinity : wide ? 1120 : 720
+        return VStack(spacing: 0) {
+            header.padding(.horizontal, gutter).padding(.top, 8)
+                .frame(maxWidth: column).frame(maxWidth: .infinity)
+            ScrollView {
+                Group {
+                    if let snapshot, let lookback { home(snapshot, lookback) }
+                    else if let failure {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(failure).font(DiaryType.writing)
+                            Button { Task { await refresh(retrying: true) } } label: { Text("حاول مرة أخرى").frame(minHeight: 44).contentShape(Rectangle()) }.accessibilityIdentifier("diary-home-retry")
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    else { ProgressView("تُفتح صفحتك…").frame(maxWidth: .infinity).padding(.top, 48) }
+                }
+                .padding(.horizontal, gutter).padding(.top, 6).padding(.bottom, 24)
+                .frame(maxWidth: column).frame(maxWidth: .infinity)
+            }
+            // The docked window takes its room from the scroll view's own safe area, so the last line of the page clears it.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let snapshot, !keyboardUp {
+                    DiaryTodayDock(labels: app.dateLabels(snapshot.today, first: app.diaryFirstCalendar, compact: true, weekday: true),
+                                   state: dockState(snapshot.todayPage)) { writeToday(snapshot.today) }
+                        .frame(maxWidth: isPadWide(sizeClass) ? 560 : .infinity)
+                        .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 8)
+                        .frame(maxWidth: .infinity)
+                        .background {
+                            // Lines scrolling under the window fade into the paper instead of showing round its edges.
+                            LinearGradient(colors: [theme.background.opacity(0), theme.background.opacity(0.92), theme.background],
+                                           startPoint: .top, endPoint: .bottom).allowsHitTesting(false)
+                        }
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: keyboardUp)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: snapshot == nil)
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Text("المذكرات").font(DiaryType.title).accessibilityAddTraits(.isHeader).accessibilityIdentifier("diary-home-title")
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button { searchOpen = true } label: { Image(systemName: "magnifyingglass").frame(width: 44, height: 44).glassEffect(.regular.interactive(), in: .circle) }
+                .buttonStyle(.madarPlain).accessibilityLabel("ابحث في مذكراتك").accessibilityIdentifier("diary-search")
+            Menu {
+                Button { openArchive(tab: "timeline") } label: { Label("كل الأيام السابقة", systemImage: "calendar") }.accessibilityIdentifier("diary-days")
+                Button { openArchive(tab: "letters") } label: { Label("الرسائل", systemImage: "envelope") }.accessibilityIdentifier("diary-home-letters")
+                Divider()
+                Button { customizing = true } label: { Label("خصّص المذكرات", systemImage: "slider.horizontal.3") }.accessibilityIdentifier("diary-customize")
+            } label: {
+                Image(systemName: "ellipsis").foregroundStyle(theme.ink).frame(width: 44, height: 44).glassEffect(.regular.interactive(), in: .circle)
+            }
+            .accessibilityLabel("المزيد").accessibilityIdentifier("diary-home-more")
+        }.padding(.vertical, 4)
+    }
+
+    @ViewBuilder private func home(_ snapshot: DiaryHomeSnapshot, _ lookback: DiaryHomeLookback) -> some View {
+        VStack(alignment: .leading, spacing: 26) {
+            if let intentionFollowUp { intentionFollowUpCard(intentionFollowUp).madarEntrance(order: 0, shown: shown) }
+            if wide {
+                // iPad: the days run across the whole width as one row; the month and the memory stand side by side under it.
+                pastDays(lookback).madarEntrance(order: 1, shown: shown)
+                HStack(alignment: .top, spacing: 48) {
+                    thisMonth(lookback).frame(maxWidth: 500, alignment: .leading)
+                    memory(snapshot).frame(maxWidth: .infinity, alignment: .leading)
+                }.madarEntrance(order: 2, shown: shown)
+            } else {
+                pastDays(lookback).madarEntrance(order: 1, shown: shown)
+                thisMonth(lookback).madarEntrance(order: 2, shown: shown)
+                memory(snapshot).madarEntrance(order: 3, shown: shown)
+            }
+        }
+        .onAppear { shown = true }
+    }
+
+    private func sectionTitle(_ text: String) -> some View {
+        Text(text).font(.custom("thmanyahsans-Bold", size: 14, relativeTo: .subheadline)).foregroundStyle(theme.secondaryInk)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// «الأيام الماضية»: yesterday at the start edge, older days further along; a day with nothing saved is still there, faint.
+    private func pastDays(_ lookback: DiaryHomeLookback) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle("الأيام الماضية")
+            if !lookback.days.contains(where: \.written) {
+                // Two quiet weeks (or a new diary): one line instead of fourteen empty tiles.
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(lookback.hasOlderWriting ? "لم تكتب في الأسبوعين الماضيين." : "أيامك الماضية تظهر هنا بعد أن تكتب.")
+                        .font(DiaryType.label).foregroundStyle(theme.color("ink3Text")).frame(maxWidth: .infinity, alignment: .leading)
+                    if lookback.hasOlderWriting {
+                        Button { openArchive(tab: "timeline") } label: {
+                            Text("كل الأيام").font(DiaryType.label).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(Rectangle())
+                        }.buttonStyle(.madarPlain).accessibilityIdentifier("diary-strip-all")
+                    }
+                }
+            } else if typeSize.isAccessibilitySize {
+                pastDaysList(lookback)
+            } else {
+                ScrollView(.horizontal) {
+                    HStack(alignment: .top, spacing: 10) {
+                        ForEach(lookback.days) { item in tile(item) }
+                        DiaryAllDaysTile(width: tileWidth, height: tileHeight) { openArchive(tab: "timeline") }
+                    }.scrollTargetLayout()
+                }
+                .scrollIndicators(.hidden)
+                .scrollTargetBehavior(.viewAligned)
+                .contentMargins(.horizontal, wide ? 28 : 16, for: .scrollContent)
+                .padding(.horizontal, wide ? -28 : -16)
+                .accessibilityIdentifier("diary-strip")
+            }
+        }
+        .madarTourAnchor(.diaryBrowse)
+    }
+    private func tile(_ item: DiaryLookbackDay) -> some View {
+        DiaryDayTile(item: item, labels: app.dateLabels(item.day, first: app.diaryFirstCalendar, compact: true, weekday: true),
+                     width: tileWidth, height: tileHeight) { open(item.day) }
+    }
+    /// From AX1 up the strip becomes a list: the date in both calendars and the day's words.
+    private func pastDaysList(_ lookback: DiaryHomeLookback) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(lookback.days) { item in
+                Button { open(item.day) } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        MadarDateLabel(app.dateLabels(item.day, first: app.diaryFirstCalendar, weekday: true), primaryFont: DiaryType.label, secondaryFont: MadarTypography.fine())
+                        Text(item.written ? (item.excerpt ?? "") : "لم تكتب")
+                            .font(item.written ? DiaryType.writing : DiaryType.label)
+                            .foregroundStyle(item.written ? theme.ink : theme.color("ink3Text"))
+                            .multilineTextAlignment(.leading)
+                    }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).padding(.vertical, 8).contentShape(Rectangle())
+                }.buttonStyle(.madarPlain).accessibilityIdentifier("diary-strip-day-" + item.day.description)
+                Divider().overlay(theme.line)
+            }
+            Button { openArchive(tab: "timeline") } label: {
+                Text("كل الأيام").font(DiaryType.label).foregroundStyle(theme.accent).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+            }.buttonStyle(.madarPlain).accessibilityIdentifier("diary-strip-all")
+        }
+    }
+
+    /// «هذا الشهر»: three quiet numbers, then the month with a dot under each written day. Both read from the same look back.
+    private func thisMonth(_ lookback: DiaryHomeLookback) -> some View {
+        let month = service.monthLabels(lookback.today)
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                sectionTitle("هذا الشهر")
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text(month.primary).font(DiaryType.label).foregroundStyle(theme.secondaryInk)
+                    Text(month.secondary).font(MadarTypography.fine()).foregroundStyle(theme.color("ink3Text"))
+                }
+                .multilineTextAlignment(.trailing)
+                .accessibilityElement(children: .combine).accessibilityIdentifier("diary-current-month")
+            }
+            if lookback.figures.daysWritten == 0 {
+                Text("لم تكتب في هذا الشهر بعد.").font(DiaryType.label).foregroundStyle(theme.color("ink3Text"))
+            } else {
+                DiaryMonthFiguresRow(figures: lookback.figures, digits: service.digits)
+            }
+            DiaryMonthCalendar(app: app, today: lookback.today, days: lookback.monthDays, written: lookback.written) { day in open(day) }
+        }
+    }
+
+    /// «في مثل هذا اليوم» (owner, 29 Nov 2026): only the same date in earlier years. The home keeps one, the newest; none, no section.
+    @ViewBuilder private func memory(_ snapshot: DiaryHomeSnapshot) -> some View {
+        if !hidden("memory"), let page = yearPages(snapshot).first {
+            Button { open(page.day) } label: {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        sectionTitle("في مثل هذا اليوم")
+                        Text(service.yearsAgo(page.day, from: snapshot.today, hijri: snapshot.selection.match == .hijri))
+                            .font(DiaryType.label).foregroundStyle(theme.accent)
+                        Spacer(minLength: 0)
+                    }
+                    HStack(alignment: .top, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            if let words = excerpt(page) {
+                                Text(words).font(DiaryType.writing).lineSpacing(5).lineLimit(typeSize.isAccessibilitySize ? nil : 4)
+                                    .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            if page.photo == nil, page.missingPhotos > 0 {
+                                // A photo the import did not carry is named, never invented.
+                                Label(page.missingPhotos == 1 ? "صورة هذا اليوم لم تُنقل" : page.missingPhotos == 2 ? "صورتا هذا اليوم لم تُنقلا" : "صور هذا اليوم لم تُنقل", systemImage: "photo.on.rectangle.angled")
+                                    .font(DiaryType.label).foregroundStyle(theme.color("ink3Text"))
+                            }
+                            MadarDateLabel(app.dateLabels(page.day, first: app.diaryFirstCalendar), primaryFont: DiaryType.label, secondaryFont: MadarTypography.fine())
+                                .foregroundStyle(theme.color("ink3Text"))
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        if let data = page.photo, !typeSize.isAccessibilitySize {
+                            DiaryDataThumbnail(data: data, maxPixel: 240) { image in
+                                image.resizable().scaledToFill().frame(width: 76, height: 76).clipShape(.rect(cornerRadius: 14))
+                            }.id(page.photoID?.uuidString ?? page.id).frame(width: 76, height: 76).accessibilityHidden(true)
+                        }
+                    }
+                }
+                .padding(.top, 16)
+                .overlay(alignment: .top) { Rectangle().fill(theme.line).frame(height: 1) }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.madarPressableTile)
+            .accessibilityIdentifier("diary-year-" + page.day.description)
+        }
+    }
+    /// Only the same date in earlier years, newest first; a year with neither words nor a photo is skipped.
+    private func yearPages(_ snapshot: DiaryHomeSnapshot) -> [DiaryDisplayDay] {
+        let exact = snapshot.selection.match == .gregorian || snapshot.selection.match == .hijri
+        return !exact ? [] : snapshot.selection.days.compactMap { day in snapshot.days.first { $0.day == day } }
+            .filter { $0.day < snapshot.today }
+            .filter { page in page.photo != nil || page.lines.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
+    }
+    /// The owner's own words first; a room's line only when nothing was written that day.
+    private func excerpt(_ page: DiaryDisplayDay) -> String? {
+        let roomKinds: Set<String> = ["quran", "mal", "mihbara", "habits", "salah"]
+        let lines = page.lines.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        guard let line = lines.first(where: { $0.kind == "normal" || $0.kind == "late" }) ?? lines.first(where: { !roomKinds.contains($0.kind) }) else { return nil }
+        return line.markdown == true ? DayOneMarkdown.plain(line.text) : line.text
+    }
+
+    /// What today's page already holds, in one line under its date: «لم تكتب بعد», or how many lines and when the last one was.
+    private func dockState(_ page: DiaryDisplayDay) -> String {
+        let own = page.lines.filter { ($0.kind == "normal" || $0.kind == "late") && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        guard let last = own.max(by: { $0.at < $1.at }) else {
+            let media = page.media.filter { $0.kind != "missing" }
+            return media.isEmpty ? "لم تكتب بعد" : service.attachmentSummary(media)
+        }
+        let time = service.time(last.at, zone: last.tzID), count = own.count
+        switch count {
+        case 1: return "كتبت سطرًا واحدًا، " + time
+        case 2: return "كتبت سطرين، آخرهما " + time
+        default: return "كتبت " + service.digits.string(count) + ((3...10).contains(count % 100) ? " أسطر" : " سطرًا") + "، آخرها " + time
+        }
+    }
+
+    // MARK: Opening pages and routes
+
+    /// A past day, the month or the memory: the day's page is pushed to read (and to note in its margin).
+    private func open(_ day: GregorianDay) {
+        readerEntryID = nil; readerEntryRouteID = nil
+        reader = day
+    }
+    /// One place to write: today's page, with its field focused. The full page (camera, files, formatting) is one tap from there.
+    private func writeToday(_ day: GregorianDay, prompt: String? = nil, expand: Bool = false, preset: String? = nil) {
+        readerPreset = preset
+        readerPrompt = prompt
+        readerExpandComposer = expand
+        focusReaderComposer = true
+        reader = day
+    }
     private func clearHubRoute() { routedHubTab = nil; routedLetterID = nil; routedLetterRequestID = nil }
+    /// «العودة إلى اليوم» from a past page: the root page when today is the root (test harness), otherwise today's page itself, pushed.
     private func returnRootToToday() {
-        reader = nil
-        rootParams.returnToTodayToken = UUID()
+        if rootToday {
+            reader = nil
+            rootParams.returnToTodayToken = UUID()
+        } else if let today = snapshot?.today {
+            readerEntryID = nil; readerEntryRouteID = nil; focusReaderComposer = false; readerPrompt = nil; readerPreset = nil; readerExpandComposer = false
+            reader = today
+        } else {
+            reader = nil
+        }
     }
     private func openArchive(tab: String) {
         routedHubTab = tab
         archiveOpen = true
-    }
-    private func rootMemoryRail(_ snapshot: DiaryHomeSnapshot) -> AnyView? {
-        guard !wide, roomWidthReady else { return nil }
-        // 30 Nov 2026: with no page on this date in earlier years the strip is gone, and so was the only way to the past days on a
-        // phone; the plain «كل الذكريات» link stands in for it.
-        if hidden("memory") || typeSize.isAccessibilitySize || yearPages(snapshot).isEmpty {
-            return AnyView(archiveLink.padding(.horizontal, 14).padding(.vertical, 8))
-        }
-        return AnyView(years(snapshot).padding(.horizontal, 14).padding(.top, 6))
-    }
-    private var archiveLink: some View {
-        HStack {
-            Spacer()
-            Button { openArchive(tab: "timeline") } label: {
-                Label("كل الذكريات", systemImage: "clock.arrow.circlepath")
-                    .font(DiaryType.label).foregroundStyle(theme.accent)
-                    .frame(minHeight: 44).contentShape(Rectangle())
-            }.buttonStyle(.madarPlain).accessibilityIdentifier("diary-all-memories")
-        }
     }
     private func applyQueuedDiaryRouteIfReady() {
         guard pendingDiaryRootRequestID == nil,
@@ -299,8 +500,12 @@ struct DiaryHomeView: View {
     private func openDiaryRoute(_ route: Route) {
         if route.path.first == "write", route.path.count == 1 {
             let day = route.parameters["day"] ?? "today"
-            // Today is written on today's page, with the composer already grown; «أمس» is the same composer started on that day.
-            if let today = try? service.currentDay() { writeToday(today, expand: true, preset: day == "today" ? nil : day) }
+            // Today is written on today's page, with the composer already grown. «أمس» pushes yesterday's own page with the cursor in it
+            // (owner, 4 Dec 2026); the root harness keeps the old shape: today's composer started on that day.
+            if let today = try? service.currentDay() {
+                if day == "yesterday", !rootToday { readerPreset = nil; readerPrompt = nil; readerExpandComposer = true; focusReaderComposer = true; readerEntryID = nil; readerEntryRouteID = nil; reader = today.adding(days: -1) }
+                else { writeToday(today, expand: true, preset: day == "today" ? nil : day) }
+            }
         }
         else if route.path.first == "day", let key = route.path.last, let day = try? GregorianDay(key) {
             readerEntryID = nil; readerEntryRouteID = nil; reader = day
@@ -336,283 +541,10 @@ struct DiaryHomeView: View {
         clearHubRoute()
         rootParams.returnToTodayToken = UUID()
     }
-    private var header: some View {
-        HStack(alignment: .center, spacing: 10) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("المذكرات").font(DiaryType.title).accessibilityIdentifier("diary-home-title")
-                // Today's date, both calendars: a tap reads today's page (the write button below opens it with the cursor ready).
-                if let snapshot {
-                    Button { reader = snapshot.today } label: {
-                        HStack(spacing: 4) {
-                            MadarDateLabel(app.dateLabels(snapshot.today, weekday: true), primaryFont: DiaryType.label, secondaryFont: MadarTypography.fine())
-                            Image(systemName: "chevron.backward").font(.system(size: 9, weight: .semibold))
-                        }.foregroundStyle(theme.color("ink3Text")).frame(minHeight: 32).contentShape(Rectangle())
-                    }.buttonStyle(.madarPlain).accessibilityLabel("صفحة اليوم").accessibilityIdentifier("diary-today")
-                }
-            }.frame(maxWidth: .infinity, alignment: .leading)
-            Button { searchOpen = true } label: { Image(systemName: "magnifyingglass").frame(width: 44, height: 44).glassEffect(.regular.interactive(), in: .circle) }.buttonStyle(.madarPlain).accessibilityLabel("ابحث في مذكراتك").accessibilityIdentifier("diary-search")
-            Button { archiveOpen = true } label: { Image(systemName: "calendar").frame(width: 44, height: 44).glassEffect(.regular.interactive(), in: .circle) }.buttonStyle(.madarPlain).accessibilityLabel("أيامك").accessibilityIdentifier("diary-days").madarTourAnchor(.diaryBrowse)
-            Button { customizing = true } label: { Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44).glassEffect(.regular.interactive(), in: .circle) }
-                .buttonStyle(.madarPlain).accessibilityLabel("خصّص المذكرات").accessibilityIdentifier("diary-customize")
-        }.padding(.vertical, 4)
-    }
-    /// The two blocks below today's card, in the order the owner chose in the customize screen.
-    @ViewBuilder private func homeBlocks(_ snapshot: DiaryHomeSnapshot) -> some View {
-        ForEach(blocks, id: \.self) { block in
-            switch block {
-            case "memory": if !hidden("memory") { years(snapshot) }
-            case "days": if !hidden(block) { recentDays(snapshot) }
-            default: EmptyView()
-            }
-        }
-    }
-
-    // MARK: Today
-
-    /// 12 Nov, owner: the home opens on today's page, alive: both dates, the intention, the latest lines, the day's photos and the one write control.
-    /// A tap anywhere on the card opens the page; the write capsule opens it with the cursor in the composer.
-    private func todayCard(_ snapshot: DiaryHomeSnapshot) -> some View {
-        let day = snapshot.todayPage
-        let lines = day.lines.filter { $0.kind != "intention" && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.suffix(3)
-        let travelling = snapshot.travellingToday
-        let empty = lines.isEmpty && day.media.isEmpty && day.photo == nil && !travelling
-        let auto: Set<String> = ["salah", "quran", "mihbara", "mal", "habits"]
-        return VStack(alignment: .leading, spacing: 12) {
-            MadarDateLabel(app.dateLabels(day.day, weekday: true), primaryFont: DiaryType.heading, secondaryFont: DiaryType.label)
-                .accessibilityIdentifier("diary-today-date")
-            if let todayIntention {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("النيّة").font(DiaryType.label).foregroundStyle(theme.color("accentText"))
-                    Text(todayIntention).font(DiaryType.writing).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-                }.accessibilityIdentifier("diary-today-intention")
-            }
-            if empty {
-                Text("صفحة اليوم تنتظر سطرك الأول.").font(DiaryType.writing).foregroundStyle(theme.color("ink3Text")).accessibilityIdentifier("diary-today-invitation")
-            } else {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(Array(lines)) { line in
-                        let isAuto = auto.contains(line.kind)
-                        HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            Text(service.time(line.at, zone: line.tzID)).font(DiaryType.label).foregroundStyle(theme.color("ink3Text")).frame(width: 46, alignment: .center)
-                            Text(line.markdown == true ? DayOneMarkdown.plain(line.text) : line.text)
-                                .font(.custom("thmanyahseriftext-Regular", size: isAuto ? 15 : 17, relativeTo: .body)).italic(isAuto).lineLimit(2)
-                                .foregroundStyle(isAuto ? theme.color("autoInkText") : theme.ink).frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                }.accessibilityIdentifier("diary-today-lines")
-                recentMedia(day)
-            }
-            HStack {
-                Spacer(minLength: 0)
-                Button { writeToday(day.day) } label: {
-                    Label("اكتب", systemImage: "pencil").font(MadarTypography.section())
-                        .padding(.horizontal, 20).frame(minHeight: 48).foregroundStyle(theme.background).background(theme.ink, in: .capsule)
-                }.buttonStyle(.madarPlain).accessibilityIdentifier("diary-write").madarTourAnchor(.diaryWrite)
-            }
-        }
-        .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            Button { reader = day.day } label: {
-                RoundedRectangle(cornerRadius: 24).fill(theme.surface).overlay { RoundedRectangle(cornerRadius: 24).stroke(theme.line) }
-            }.buttonStyle(.madarPlain).accessibilityLabel("صفحة اليوم").accessibilityIdentifier("diary-today")
-        }
-        .onScrollVisibilityChange(threshold: 0.2) { visible in todayCardVisible = visible }
-    }
-
-    /// The writing half of the front: the large write button, the quick line and today's question.
-    @ViewBuilder private func frontWriting(_ snapshot: DiaryHomeSnapshot) -> some View {
-        DiaryWriteHero(page: snapshot.todayPage, service: service) { writeToday(snapshot.today) }
-        DiaryQuickLine(app: app)
-        DiaryQuestionsCard(app: app) { question in writeToday(snapshot.today, prompt: question) }
-    }
-    /// The looking-back half: the same day in earlier years and the month.
-    @ViewBuilder private func frontLooking(_ snapshot: DiaryHomeSnapshot) -> some View {
-        if !hidden("memory") { years(snapshot) }
-        DiaryMonthCalendar(app: app, today: snapshot.today) { day in reader = day }
-    }
-    /// «في مثل هذا اليوم» (owner, 29 Nov 2026): only the same date in earlier years, newest first; a week or a month ago is not a memory
-    /// here. A year with neither words nor a photo is skipped; with nothing from earlier years the strip is not shown at all.
-    private func yearPages(_ snapshot: DiaryHomeSnapshot) -> [DiaryDisplayDay] {
-        let exact = snapshot.selection.match == .gregorian || snapshot.selection.match == .hijri
-        return !exact ? [] : snapshot.selection.days.compactMap { day in snapshot.days.first { $0.day == day } }
-            .filter { $0.day < snapshot.today }
-            .filter { page in page.photo != nil || page.lines.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
-    }
-    @ViewBuilder private func years(_ snapshot: DiaryHomeSnapshot) -> some View {
-        let pages = yearPages(snapshot)
-        if !pages.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Image(systemName: "calendar.badge.clock").foregroundStyle(theme.color("accentText"))
-                    Text("في مثل هذا اليوم").font(DiaryType.heading).lineLimit(1).minimumScaleFactor(0.8)
-                    Spacer(minLength: 2)
-                    Button { openArchive(tab: "timeline") } label: {
-                        Text("كل الذكريات").font(DiaryType.label).foregroundStyle(theme.accent)
-                            .frame(minHeight: 40).contentShape(Rectangle())
-                    }.buttonStyle(.madarPlain).accessibilityIdentifier("diary-all-memories")
-                }
-                ScrollView(.horizontal) {
-                    HStack(alignment: .top, spacing: 10) {
-                        ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
-                            DiaryAnniversaryCard(page: page, yearsAgo: service.yearsAgo(page.day, from: snapshot.today, hijri: snapshot.selection.match == .hijri),
-                                                 labels: app.dateLabels(page.day), excerpt: excerpt(page), index: index) { reader = page.day }
-                                .rotationEffect(.degrees(memoriesFanned || reduceMotion ? 0 : -5 - Double(index) * 3), anchor: .bottom)
-                                .offset(y: memoriesFanned || reduceMotion ? 0 : 14)
-                                .opacity(memoriesFanned || reduceMotion ? 1 : 0)
-                                .animation(reduceMotion ? nil : .spring(duration: 0.55, bounce: 0.28).delay(0.05 + Double(min(index, 5)) * 0.07), value: memoriesFanned)
-                        }
-                    }.padding(.vertical, 2)
-                }.scrollIndicators(.hidden).accessibilityIdentifier("diary-years")
-                .onAppear { memoriesFanned = true }
-            }
-        }
-    }
-    /// The owner's own words first; a room's line only when nothing was written that day.
-    private func excerpt(_ page: DiaryDisplayDay) -> String? {
-        let roomKinds: Set<String> = ["quran", "mal", "mihbara", "habits", "salah"]
-        let lines = page.lines.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        guard let line = lines.first(where: { $0.kind == "normal" || $0.kind == "late" }) ?? lines.first(where: { !roomKinds.contains($0.kind) }) else { return nil }
-        return line.markdown == true ? DayOneMarkdown.plain(line.text) : line.text
-    }
-    private func yearCard(_ page: DiaryDisplayDay, snapshot: DiaryHomeSnapshot) -> some View {
-        let compact = app.string("notes.memorySize") == "medium" && !typeSize.isAccessibilitySize
-        let photoWidth: CGFloat = compact ? 44 : 52
-        let photoHeight: CGFloat = compact ? 52 : 64
-        let roomKinds: Set<String> = ["quran", "mal", "mihbara", "habits", "salah"]
-        let lines = page.lines.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        let written = lines.first { $0.kind == "normal" || $0.kind == "late" }
-            ?? lines.first { !roomKinds.contains($0.kind) }
-        let automatic = app.bool("notes.showAutoSections") ? lines.last { roomKinds.contains($0.kind) } : nil
-        return Button { reader = page.day } label: {
-            HStack(alignment: .top, spacing: 10) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(service.distance(page.day, snapshot.today)).font(.custom("thmanyahsans-Bold", size: 13, relativeTo: .subheadline)).foregroundStyle(theme.color("accentText"))
-                    MadarDateLabel(app.dateLabels(page.day)).foregroundStyle(theme.color("ink3Text"))
-                    if let written {
-                        Text(written.markdown == true ? DayOneMarkdown.plain(written.text) : written.text)
-                            .font(.custom("thmanyahseriftext-Regular", size: 16, relativeTo: .body))
-                            .lineSpacing(4).lineLimit(compact ? 1 : 2).multilineTextAlignment(.leading)
-                    }
-                    if let automatic {
-                        // The memory previews an automatic line already enabled for this day. Opening the card reads the whole page.
-                        Text(automatic.text).font(DiaryType.label).foregroundStyle(theme.color("autoInkText"))
-                            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                    }
-                    // A photo the import did not carry is named, never invented.
-                    if page.photo == nil, page.missingPhotos > 0 { Label(page.missingPhotos == 1 ? "صورة هذا اليوم لم تُنقل" : page.missingPhotos == 2 ? "صورتا هذا اليوم لم تُنقلا" : "صور هذا اليوم لم تُنقل", systemImage: "photo.on.rectangle.angled").font(DiaryType.label).foregroundStyle(theme.color("ink3Text")) }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                if let data = page.photo, !typeSize.isAccessibilitySize {
-                    DiaryDataThumbnail(data: data, maxPixel: 144) { image in
-                        image.resizable().scaledToFill().frame(width: photoWidth, height: photoHeight).clipShape(.rect(cornerRadius: 10)).accessibilityHidden(true)
-                    }.id(page.photoID?.uuidString ?? page.id).frame(width: photoWidth, height: photoHeight)
-                }
-            }.padding(12).frame(width: typeSize.isAccessibilitySize ? 300 : compact ? 195 : 230, alignment: .leading)
-                .background(theme.surface, in: .rect(cornerRadius: 20)).overlay { RoundedRectangle(cornerRadius: 20).stroke(theme.line) }
-                .contentShape(.rect(cornerRadius: 20))
-        }.buttonStyle(.madarPlain).accessibilityIdentifier("diary-year-" + page.day.description)
-    }
-    /// «أيامك» appears once a past day exists; before that the bottom bar and the first-page card are the only way in.
-    @ViewBuilder private func recentDays(_ snapshot: DiaryHomeSnapshot) -> some View {
-        if snapshot.days.contains(where: { $0.day < snapshot.today }) { recentDaysList(snapshot) }
-    }
-    private func recentDaysList(_ snapshot: DiaryHomeSnapshot) -> some View {
-        let days = snapshot.days.filter { $0.day < snapshot.today }.prefix(5)
-        let month = service.monthLabels(snapshot.today)
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-            Button { openArchive(tab: "timeline") } label: { HStack { Text("كل الأيام السابقة").font(DiaryType.heading); Image(systemName: "arrow.left").font(.caption) } }.buttonStyle(.madarPlain)
-                Spacer()
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(month.primary).font(DiaryType.label).foregroundStyle(theme.color("ink3Text"))
-                    Text(month.secondary).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(month.combined)
-                .accessibilityIdentifier("diary-current-month")
-            }.padding(.top, 4)
-            VStack(spacing: 0) {
-                ForEach(Array(days)) { day in
-                    Button { reader = day.day } label: {
-                        HStack(spacing: 14) {
-                            VStack(spacing: 2) {
-                                MadarDateLabel(app.dateLabels(day.day, compact: true)).frame(width: 80, alignment: .leading)
-                                Text(service.weekday(day.day)).font(.custom("thmanyahsans-Regular", size: 11, relativeTo: .caption2)).foregroundStyle(theme.color("ink3Text"))
-                            }.frame(minWidth: 35)
-                            Text(day.excerpt).font(.custom("thmanyahseriftext-Regular", size: 17, relativeTo: .body)).frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
-                            recentMedia(day)
-                        }.padding(16)
-                    }.buttonStyle(.madarPlain).accessibilityIdentifier("diary-recent-" + day.day.description)
-                    if day.id != days.last?.id { Divider().overlay(theme.line) }
-                }
-            }.background(theme.surface, in: .rect(cornerRadius: 22)).overlay { RoundedRectangle(cornerRadius: 22).stroke(theme.line, lineWidth: 1) }
-        }.accessibilityElement(children: .contain).accessibilityIdentifier("diary-recent-days")
-    }
-    @ViewBuilder private func recentMedia(_ day: DiaryDisplayDay) -> some View {
-        let hasPagePhoto = day.photo != nil && !day.media.contains(where: { $0.id == day.photoID })
-        let media = Array(day.media.suffix(3))
-        if hasPagePhoto || !media.isEmpty {
-            HStack(spacing: 4) {
-                if hasPagePhoto, let data = day.photo {
-                    DiaryDataThumbnail(data: data, maxPixel: 120) { $0.resizable().scaledToFill().frame(width: 36, height: 36).clipShape(.rect(cornerRadius: 8)) }
-                        .id(day.photoID?.uuidString ?? day.id).frame(width: 36, height: 36)
-                }
-                ForEach(media) { item in
-                    Group {
-                        if item.kind == "photo" {
-                            DiaryDataThumbnail(data: item.data, maxPixel: 120) { $0.resizable().scaledToFill().frame(width: 36, height: 36).clipShape(.rect(cornerRadius: 8)) }
-                        } else {
-                            Image(systemName: item.kind == "audio" ? "waveform" : item.kind == "video" ? "play.rectangle" : "doc")
-                                .font(.system(size: 15, weight: .medium)).foregroundStyle(theme.accent)
-                                .frame(width: 36, height: 36).background(theme.background, in: .rect(cornerRadius: 8))
-                        }
-                    }.id(item.id)
-                }
-                let total = day.media.count + (hasPagePhoto ? 1 : 0)
-                if total > 3 { Text("+" + service.digits.string(total - 3)).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk) }
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("مرفقات هذا اليوم، " + service.digits.string(day.media.count))
-            .accessibilityIdentifier("diary-recent-media-" + day.day.description)
-        }
-    }
-    /// One place to write: today's page, with its field focused. The full page (camera, files, formatting) is one tap from there.
-    private func writeToday(_ day: GregorianDay, prompt: String? = nil, expand: Bool = false, preset: String? = nil) {
-        readerPreset = preset
-        readerPrompt = prompt
-        readerExpandComposer = expand
-        focusReaderComposer = true
-        reader = day
-    }
-    /// 12 Nov: one control (it used to be two that opened the same page). A tap opens today's page with the cursor in the composer;
-    /// the latest line and its time say what is already there.
-    private func todayBar(_ day: DiaryDisplayDay, travelling: Bool) -> some View {
-        todayButton(day, travelling: travelling).padding(.horizontal, 14).padding(.vertical, 8).background(theme.background)
-    }
-    private func todayButton(_ day: DiaryDisplayDay, travelling: Bool) -> some View {
-        let empty = day.lines.isEmpty && day.media.isEmpty && day.photo == nil && !travelling
-        let latest = day.lines.last(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
-        return Button { writeToday(day.day) } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "pencil").font(.system(size: 18, weight: .semibold))
-                if empty {
-                    Text("اكتب سطرك الأول اليوم").font(MadarTypography.section())
-                } else {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("اكتب في صفحة اليوم").font(MadarTypography.section())
-                        if let latest {
-                            Text("آخرها " + service.time(latest.at, zone: latest.tzID) + "، " + (latest.markdown == true ? DayOneMarkdown.plain(latest.text) : latest.text))
-                                .font(DiaryType.label).lineLimit(1).opacity(0.85)
-                        }
-                    }
-                }
-                Spacer(minLength: 0)
-            }.padding(.horizontal, 22).frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
-                .foregroundStyle(theme.background).background(theme.ink, in: .capsule)
-        }.buttonStyle(.madarPlain).accessibilityIdentifier(empty ? "diary-write" : "diary-today")
-    }
-    private var blocks: [String] { DiaryHomeLayout(app.values["notes.layout"]).order }
     private func hidden(_ block: String) -> Bool { app.values["notes.layout"]?.object?["hidden"]?.array?.contains(.string(block)) == true }
+
+    // MARK: Reading
+
     private func refresh(retrying: Bool = false) async {
 #if DEBUG
         let environment = ProcessInfo.processInfo.environment
@@ -642,19 +574,19 @@ struct DiaryHomeView: View {
                 value = try await service.homeOffMain()
                 guard generation == refreshGeneration, !Task.isCancelled else { return }
             }
-            snapshot = value; failure = nil
-            todayIntention = (try? service.intentions(value.today))?.first?.text
+            let look = try await service.homeLookbackOffMain(today: value.today)
+            guard generation == refreshGeneration, !Task.isCancelled else { return }
+            snapshot = value; lookback = look; failure = nil
             if let pendingFollowUps = try? await service.dueIntentionFollowUpsOffMain() {
                 guard generation == refreshGeneration, !Task.isCancelled else { return }
-                let next = pendingFollowUps.first
-                intentionFollowUp = next
+                intentionFollowUp = pendingFollowUps.first
             }
         } catch BackupOperationError.busy where app.maintenanceInProgress {
             guard generation == refreshGeneration, !Task.isCancelled else { return }
             refreshAfterMaintenance = true
         } catch {
             guard generation == refreshGeneration, !Task.isCancelled else { return }
-            snapshot = nil
+            snapshot = nil; lookback = nil
             failure = madarUserMessage(error)
         }
     }

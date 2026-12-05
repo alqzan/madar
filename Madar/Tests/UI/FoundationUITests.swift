@@ -66,7 +66,8 @@ import UIKit
         if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
         defer { if isPad { XCUIDevice.shared.orientation = .portrait } }
         let app = XCUIApplication()
-        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_DIARY_ROOT": "1"]
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L"]
+        // No MADAR_UI_DIARY_ROOT: that harness makes today's page the diary's root with no home behind it, and this test must reach the real home.
         app.launch()
         saveTourTestCity(in: app)
 
@@ -122,7 +123,7 @@ import UIKit
                 }
             }
             if step == "تصفّح مذكراتك" {
-                let instructions = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "«اقرأ»", "«كل الذكريات»")).firstMatch
+                let instructions = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "الشريط", "«كل الأيام»")).firstMatch
                 XCTAssertTrue(instructions.exists, app.debugDescription)
             }
             if ["أضف عادة", "المصحف", "الأيام القادمة", "النسخ والاستعادة"].contains(step) {
@@ -142,15 +143,27 @@ import UIKit
             XCTAssertTrue(showSidebar.isHittable, "The tour must keep the saved folded preference.")
         } else {
             app.buttons["tab-notes"].tap()
-            // 29 Nov 2026: the tour leaves the diary on today's page, where «المزيد» holds «اقرأ».
+            // 4 Dec 2026: the tour leaves the diary on its home; today's page waits in the docked window and «المزيد» there holds «اقرأ».
+            // A first visit to an empty diary lands on today's page already (the room intro opens the write link); otherwise the dock opens it.
             let more = app.buttons["diary-day-more"]
+            if !more.waitForExistence(timeout: 8) {
+                let dock = app.buttons["diary-today"]
+                XCTAssertTrue(dock.waitForExistence(timeout: 10), app.debugDescription)
+                dock.tap()
+            }
             XCTAssertTrue(more.waitForExistence(timeout: 10), app.debugDescription)
             more.tap()
-            XCTAssertTrue(app.buttons["diary-day-read"].waitForExistence(timeout: 5), app.debugDescription)
+            // The menu row is also found by its Arabic label: the simulator does not always carry a row's identifier.
+            let read = app.buttons.matching(NSPredicate(format: "identifier == 'diary-day-read' OR label == 'اقرأ'")).firstMatch
+            XCTAssertTrue(read.waitForExistence(timeout: 5), app.debugDescription)
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap()
-            XCTAssertTrue(app.buttons["diary-day-read"].waitForNonExistence(timeout: 5), app.debugDescription)
-            // iPhone opens the diary on today's page; past days live under «كل الذكريات» at its top.
-            let days = app.buttons["diary-all-memories"]
+            XCTAssertTrue(read.waitForNonExistence(timeout: 5), app.debugDescription)
+            app.closeDiaryDay()
+            // Past days live in the «⋯» menu as «كل الأيام السابقة» (and at the end of the strip once something is written).
+            let homeMore = app.buttons["diary-home-more"]
+            XCTAssertTrue(homeMore.waitForExistence(timeout: 10), app.debugDescription)
+            homeMore.tap()
+            let days = app.diaryDoor("diary-days")
             XCTAssertTrue(days.waitForExistence(timeout: 10), app.debugDescription)
             days.tap()
             let displayMenu = app.buttons["diary-hub-view-menu"]

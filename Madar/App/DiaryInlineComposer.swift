@@ -40,7 +40,8 @@ private struct InlineVoiceEvents: ViewModifier {
             .onChange(of: voice.lastMedia?.id) { _, id in if id != nil { saved() } }
             .onChange(of: voice.converting) { _, busy in if !busy { saved() } }
             .onChange(of: voice.message) { _, value in
-                if !voice.recording, !voice.microphoneDenied, !value.isEmpty { notice = value }
+                // While a take is saved or converted its own row already says so; only the outcome becomes the one faint line.
+                if !voice.recording, !voice.converting, !voice.savingAudio, !voice.microphoneDenied, !value.isEmpty { notice = value }
             }
             .modifier(DiaryVoiceConsentAlert(controller: voice))
             .background { DiaryVoiceInsightTask(controller: voice).frame(width: 1, height: 1).accessibilityHidden(true) }
@@ -62,8 +63,8 @@ struct DiaryInlineComposer: View {
     var page: DiaryDisplayDay? = nil
     /// An older page takes a note in its margin: no photos, voice or day choice, and its own draft.
     var margin: GregorianDay? = nil
-    /// «أمس» asked by a route: the composer starts on that day when the page has no draft yet.
-    var presetDay: String? = nil
+    /// Told when the cursor enters or leaves the folded field, so the page can step its cards aside while the keyboard is up.
+    var onFocusChange: (Bool) -> Void = { _ in }
     let saved: () -> Void
     @Environment(\.roomTheme) private var theme
     @State private var text = ""
@@ -89,6 +90,7 @@ struct DiaryInlineComposer: View {
     @State private var cameraOpen = false
     @State private var choosingFile = false
     @State private var draftStatus = ""
+    @State private var photoPickerOpen = false
     /// The Markdown the formatted field started from; a change that leaves it equal is not the user's.
     @State private var richBaseline = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -173,27 +175,22 @@ struct DiaryInlineComposer: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            grabber
-            if expanded { expandedHeader; dayChoice }
+            if expanded { grabber; expandedHeader; harnessIfRequested }
             if let note = staleDayNote { Text(note).font(MadarTypography.fine()).foregroundStyle(theme.color("ink3Text")).frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("diary-draft-day-note") }
             if chipShown { chip }
-            if draftDay == "yesterday", !expanded, edit == nil {
-                Text("ستُحفظ في صفحة أمس").font(MadarTypography.fine()).foregroundStyle(theme.color("late")).frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("diary-draft-yesterday-note")
-            }
-            if let notice, failure == nil {
-                Text(notice).font(MadarTypography.fine()).foregroundStyle(theme.color("ink3Text")).frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("diary-inline-notice")
-            }
+            // One faint line at most: what just happened (a take saved, a photo added) or what went wrong. It fades by itself.
             if let failure {
                 Text(failure).font(MadarTypography.fine()).foregroundStyle(theme.color("late")).frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("diary-inline-failure")
+            } else if let notice {
+                Text(notice).font(MadarTypography.fine()).foregroundStyle(theme.color("ink3Text")).frame(maxWidth: .infinity, alignment: .leading)
+                    .transition(.opacity).accessibilityIdentifier("diary-inline-notice")
             }
             if voiceShown {
-                DiaryVoiceFeedback(controller: voice, showsTranscriptEditor: false).accessibilityIdentifier("diary-inline-voice")
+                DiaryVoiceFeedback(controller: voice, showsTranscriptEditor: false, compact: true).accessibilityIdentifier("diary-inline-voice")
             }
             if let similar, edit == nil, margin == nil, !trimmedText.isEmpty { similarLine(similar) }
             if expanded {
-                savedContext
                 richField
                 if edit == nil, margin == nil, let day = try? service.currentDay() {
                     DiaryDayPhotos(app: app, day: day) { asset in await linkLibraryPhoto(asset) }
@@ -205,10 +202,21 @@ struct DiaryInlineComposer: View {
                 voiceRow
             } else {
                 collapsedRow
+                if focused, edit == nil { accessoryBar }
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 8).frame(maxWidth: 680, maxHeight: expanded ? .infinity : nil).frame(maxWidth: .infinity).background(theme.background)
         .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: chipShown)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: notice)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: focused)
+        .photosPicker(isPresented: $photoPickerOpen, selection: $photos, maxSelectionCount: 10, selectionBehavior: .ordered, matching: .images)
+        .onChange(of: notice) { _, value in
+            guard let value else { return }
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(4))
+                if notice == value { notice = nil }
+            }
+        }
         .task {
             // The shared draft is read once the page is up (a page that was just left flushes its draft first). What the field holds when the wait
             // begins is remembered: anything different afterwards was typed by the user in the meantime and is never overwritten.
@@ -241,6 +249,7 @@ struct DiaryInlineComposer: View {
             Task { await loadDraft(typedSince: before) }
         }
         .onChange(of: cameraOpen) { _, open in if !open { holdCommit = false } }
+        .onChange(of: photoPickerOpen) { _, open in if !open, photos.isEmpty { holdCommit = false } }
         // Finish a paragraph in the inline field when leaving. The expanded surface keeps its draft and flushes it before suspension.
         .onChange(of: scenePhase) { _, phase in
             guard phase == .background, visible, loaded, edit == nil, !saving else { return }
@@ -251,32 +260,11 @@ struct DiaryInlineComposer: View {
             }
         }
         .onChange(of: focused) { old, new in
+            onFocusChange(new || expanded)
             // Leaving the field (a tap on the page, another room) is a boundary; folding out or the keyboard bar are not.
             if new { holdCommit = false }
             guard old, !new, !holdCommit, visible, touchedSinceLoad, loaded, edit == nil, canSend, !expanded, !voiceBusy, !cameraOpen, !choosingFile else { return }
             Task { await send() }
-        }
-        .toolbar {
-            // One bar above the keyboard, only while this composer's field has the cursor.
-            ToolbarItemGroup(placement: .keyboard) {
-                if focused, edit == nil, !expanded {
-                    if margin == nil {
-                    PhotosPicker(selection: $photos, maxSelectionCount: 10, selectionBehavior: .ordered, matching: .images) { Image(systemName: "photo") }.accessibilityLabel("أضف صورة").accessibilityIdentifier("diary-keyboard-photo")
-                        .disabled(importingPhotos)
-                        .simultaneousGesture(TapGesture().onEnded { holdCommit = true })
-                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                        Button { holdCommit = true; focused = false; cameraOpen = true } label: { Image(systemName: "camera") }
-                            .accessibilityLabel("التقط صورة").accessibilityIdentifier("diary-keyboard-camera")
-                    }
-                    if trimmed.isEmpty {
-                        Button { holdCommit = true; Task { await startRecording(); holdCommit = false } } label: { Image(systemName: "mic") }
-                            .accessibilityLabel("سجّل صوتًا").accessibilityIdentifier("diary-keyboard-record")
-                    }
-                    }
-                    Spacer()
-                    Button("تمّ") { focused = false }.accessibilityIdentifier("diary-keyboard-done")
-                }
-            }
         }
         .onChange(of: text) { _, _ in if edit == nil { failure = nil; notice = nil; if loaded, text != loadedText { touchedSinceLoad = true }; scheduleDraft() } }
         .onChange(of: editText) { _, _ in failure = nil }
@@ -351,12 +339,15 @@ struct DiaryInlineComposer: View {
             Text(MadarInlineText.joined([wordCount(words), draftStatus].filter { !$0.isEmpty })).font(MadarTypography.fine())
                 .foregroundStyle(theme.color("ink3Text")).lineLimit(1).accessibilityIdentifier("diary-draft-status")
             Spacer(minLength: 4)
-            Button { finish() } label: {
-                Text(saving ? "يُحفظ…" : edit != nil ? "احفظ التعديل" : "تمّ").font(.custom("thmanyahsans-Bold", size: 13, relativeTo: .subheadline))
-                    .padding(.horizontal, 16).frame(minHeight: 44).foregroundStyle(theme.background)
-                    .background(theme.dark ? theme.accent : theme.ink, in: .capsule).opacity(edit != nil && !canSend ? 0.4 : 1)
-            }.buttonStyle(.madarPlain).disabled(saving || (edit != nil && !canSend)).accessibilityIdentifier("diary-editor-save")
         }
+    }
+    /// The one «تمّ» of the grown surface (owner, 5 Dec 2026): plain accent text at the end of the tools row, never a filled capsule.
+    private var doneButton: some View {
+        Button { finish() } label: {
+            Text(saving ? "يُحفظ…" : edit != nil ? "احفظ التعديل" : "تمّ").font(.custom("thmanyahsans-Bold", size: 15, relativeTo: .body))
+                .padding(.horizontal, 12).frame(minHeight: 44).foregroundStyle(theme.accent).contentShape(Rectangle())
+                .opacity(edit != nil && !canSend ? 0.4 : 1)
+        }.buttonStyle(.madarPlain).disabled(saving || (edit != nil && !canSend)).accessibilityIdentifier("diary-editor-save")
     }
     /// «تمّ»: commit written words, or finish clearing the draft before folding.
     private func finish() {
@@ -375,53 +366,17 @@ struct DiaryInlineComposer: View {
         Task { await send() }
     }
 
-    /// While the field covers the page: the latest line already there and what is attached, in one quiet line each.
-    @ViewBuilder private var savedContext: some View {
-        if let page {
-            if let last = page.lines.last(where: { $0.kind != "intention" && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("كتبت في هذه الصفحة").font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
-                    Text(last.markdown == true ? DayOneMarkdown.plain(last.text) : last.text).font(DiaryType.writing).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                }.accessibilityElement(children: .combine).accessibilityIdentifier("diary-editor-saved-context")
-            }
-            if !page.media.isEmpty {
-                Label(service.attachmentSummary(page.media), systemImage: "paperclip").font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk)
-                    .frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine).accessibilityIdentifier("diary-editor-saved-media")
-            }
-        }
-    }
-
     @State private var currentDay: GregorianDay?
-    /// A draft begun on an earlier day (the day turned at Fajr while it was open) keeps that day's page; the writer is told.
+    /// A draft begun on an earlier day (the day turned at Fajr while it was open, or an old «أمس» draft) keeps that day's page; the writer is told.
     private var staleDayNote: String? {
-        guard edit == nil, margin == nil, let writing = draftWritingDay, let today = currentDay,
-              (draftDay == "today" && writing < today) || (draftDay == "yesterday" && writing < today.adding(days: -1)) else { return nil }
+        guard edit == nil, margin == nil, let writing = draftWritingDay, let today = currentDay, writing < today else { return nil }
         return MadarInlineText.joined(["مسودة عن " + service.diaryDates(writing), "تُحفظ في صفحتها الأصلية"])
     }
-    /// «اليوم» or «أمس»: the late-writing choice, only on the grown surface (today's page itself takes today's lines).
-    @ViewBuilder private var dayChoice: some View {
-        if edit == nil, margin == nil {
-            HStack(spacing: 8) {
-                dayButton("today", "اليوم"); dayButton("yesterday", "أمس")
-                if draftDay == "yesterday" { Text("كُتبت لاحقًا").font(MadarTypography.caption()).foregroundStyle(theme.color("late")) }
-                Spacer(minLength: 0)
-            }
+    /// UI tests only (never shown to a person): the buttons that drive diary routes while the grown surface is open.
+    @ViewBuilder private var harnessIfRequested: some View {
 #if DEBUG
-            if ProcessInfo.processInfo.environment["MADAR_UI_DIARY_ROOT_ROUTE_HARNESS"] == "1" { harness }
+        if edit == nil, margin == nil, ProcessInfo.processInfo.environment["MADAR_UI_DIARY_ROOT_ROUTE_HARNESS"] == "1" { harness }
 #endif
-        }
-    }
-    private func dayButton(_ value: String, _ label: String) -> some View {
-        Button {
-            guard draftDay != value, let today = try? service.currentDay() else { return }
-            draftDay = value; draftWritingDay = value == "yesterday" ? today.adding(days: -1) : nil
-            // The day is part of the stored draft: write it again even when the words did not change.
-            lastSaved = ""; scheduleDraft()
-        } label: {
-            Text(label).font(MadarTypography.caption()).padding(.horizontal, 16).frame(minHeight: 42)
-                .foregroundStyle(draftDay == value ? theme.background : theme.ink).background(draftDay == value ? theme.ink : theme.surface, in: .capsule)
-        }.buttonStyle(.madarPlain).disabled(saving || voiceBusy).accessibilityIdentifier("diary-editor-" + value)
-            .accessibilityAddTraits(draftDay == value ? .isSelected : [])
     }
 #if DEBUG
     private var harness: some View {
@@ -468,11 +423,13 @@ struct DiaryInlineComposer: View {
         }.padding(.horizontal, 8).frame(minHeight: 44)
     }
 
+    /// The folded field: a hairline under the words, not a box. At rest the photo, the grow button and the microphone sit beside it;
+    /// with the cursor in it they move to the bar above the keyboard, so the field has the whole width.
     private var collapsedRow: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            if margin == nil {
-                PhotosPicker(selection: $photos, maxSelectionCount: 10, selectionBehavior: .ordered, matching: .images) {
-                    Image(systemName: "photo").font(.system(size: 19)).frame(width: 44, height: 44).contentShape(Circle())
+        HStack(alignment: .bottom, spacing: 4) {
+            if margin == nil, !focused {
+                Button { holdCommit = true; photoPickerOpen = true } label: {
+                    Image(systemName: "photo").font(.system(size: 19)).frame(width: 44, height: 44).contentShape(Rectangle())
                 }.buttonStyle(.madarPlain).foregroundStyle(theme.color("ink3Text")).disabled(edit != nil || saving || importingPhotos)
                     .accessibilityLabel("أضف صورة").accessibilityIdentifier("diary-inline-photo")
             }
@@ -485,20 +442,16 @@ struct DiaryInlineComposer: View {
                         .font(DiaryType.writing).lineLimit(1...5).focused($focused).accessibilityIdentifier("diary-inline-field")
                 }
             }
-            .padding(.horizontal, 14).padding(.vertical, 10).frame(minHeight: 44)
-            .background(theme.surface, in: .rect(cornerRadius: 22))
-            .overlay { RoundedRectangle(cornerRadius: 22).stroke(theme.line, lineWidth: 0.7) }
+            .padding(.horizontal, 6).padding(.vertical, 10).frame(minHeight: 44)
+            .overlay(alignment: .bottom) { Rectangle().fill(focused ? theme.accent.opacity(0.6) : theme.line).frame(height: 0.8) }
             .disabled(saving)
-            if edit == nil {
+            if edit == nil, !focused {
                 // The full surface stays one tap away (camera, files, formatting, a longer text); the identifiers keep their old meaning.
-                Button { holdCommit = true; Task { await keepDraft(); toggle(true); holdCommit = false } } label: {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 15)).frame(width: 44, height: 44).contentShape(Rectangle())
-                }.buttonStyle(.madarPlain).foregroundStyle(theme.color("ink3Text"))
-                    .accessibilityLabel("كبّر الحقل: كاميرا وملفات وتنسيق").accessibilityIdentifier(trimmed.isEmpty ? "diary-day-write" : "diary-inline-expand")
+                expandButton
             }
-            if trimmed.isEmpty && edit == nil && margin == nil {
+            if trimmed.isEmpty && edit == nil && margin == nil && !focused {
                 Button { Task { await startRecording() } } label: {
-                    Image(systemName: "mic").font(.system(size: 19)).frame(width: 44, height: 44).contentShape(Circle())
+                    Image(systemName: "mic").font(.system(size: 19)).frame(width: 44, height: 44).contentShape(Rectangle())
                 }.buttonStyle(.madarPlain).foregroundStyle(theme.color("ink3Text"))
                     .accessibilityLabel("سجّل صوتًا").accessibilityIdentifier("diary-inline-record")
             } else if edit != nil {
@@ -510,6 +463,42 @@ struct DiaryInlineComposer: View {
                     .accessibilityLabel("احفظ التعديل").accessibilityIdentifier("diary-inline-send")
             }
         }
+    }
+
+    private var expandButton: some View {
+        Button { holdCommit = true; Task { await keepDraft(); toggle(true); holdCommit = false } } label: {
+            Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 15)).frame(width: 44, height: 44).contentShape(Rectangle())
+        }.buttonStyle(.madarPlain).foregroundStyle(theme.color("ink3Text"))
+            .accessibilityLabel("كبّر الحقل: كاميرا وملفات وتنسيق").accessibilityIdentifier(trimmed.isEmpty ? "diary-day-write" : "diary-inline-expand")
+    }
+
+    /// The bar right above the keyboard while the cursor is in the folded field (owner, 5 Dec 2026): photo, camera, microphone, a file and the
+    /// grown surface on one side, one «تمّ» on the other. It lives in the page's own layout, so it never depends on the system keyboard toolbar.
+    private var accessoryBar: some View {
+        HStack(spacing: 2) {
+            if margin == nil {
+                Button { holdCommit = true; photoPickerOpen = true } label: { Image(systemName: "photo").frame(width: 44, height: 44).contentShape(Rectangle()) }
+                    .buttonStyle(.madarPlain).disabled(importingPhotos).accessibilityLabel("أضف صورة").accessibilityIdentifier("diary-keyboard-photo")
+                if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                    Button { holdCommit = true; focused = false; cameraOpen = true } label: { Image(systemName: "camera").frame(width: 44, height: 44).contentShape(Rectangle()) }
+                        .buttonStyle(.madarPlain).accessibilityLabel("التقط صورة").accessibilityIdentifier("diary-keyboard-camera")
+                }
+                if trimmed.isEmpty {
+                    Button { holdCommit = true; Task { await startRecording(); holdCommit = false } } label: { Image(systemName: "mic").frame(width: 44, height: 44).contentShape(Rectangle()) }
+                        .buttonStyle(.madarPlain).accessibilityLabel("سجّل صوتًا").accessibilityIdentifier("diary-keyboard-record")
+                }
+                Button { holdCommit = true; focused = false; choosingFile = true } label: { Image(systemName: "paperclip").frame(width: 44, height: 44).contentShape(Rectangle()) }
+                    .buttonStyle(.madarPlain).accessibilityLabel("أرفق ملفًا").accessibilityIdentifier("diary-keyboard-file")
+            }
+            expandButton
+            Spacer(minLength: 4)
+            Button { focused = false } label: {
+                Text("تمّ").font(.custom("thmanyahsans-Bold", size: 15, relativeTo: .body)).foregroundStyle(theme.accent)
+                    .padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
+            }.buttonStyle(.madarPlain).accessibilityIdentifier("diary-keyboard-done")
+        }
+        .foregroundStyle(theme.color("ink3Text")).font(.system(size: 19))
+        .transition(.opacity)
     }
 
     /// Tools on the full surface (owner, 29 Nov 2026): photo and recording stay in sight beside the words; the camera, a file,
@@ -530,6 +519,7 @@ struct DiaryInlineComposer: View {
                     .buttonStyle(.madarPlain).accessibilityLabel("أخفِ لوحة الكتابة").accessibilityIdentifier("diary-editor-hide-keyboard")
             }
             moreMenu
+            doneButton
         }.foregroundStyle(theme.color("ink3Text"))
     }
 
@@ -653,7 +643,6 @@ struct DiaryInlineComposer: View {
                 text = Self.merged(stored: draft.text, typed: typed)
             } else {
                 hasDraftRecord = false; lastSaved = ""; draftID = UUID(); draftDay = "today"; draftWritingDay = nil
-                if margin == nil, presetDay == "yesterday", let now = try? service.currentDay() { draftDay = "yesterday"; draftWritingDay = now.adding(days: -1) }
                 text = typed ?? ""
             }
         } catch { failure = madarUserMessage(error) }
@@ -773,6 +762,7 @@ struct DiaryInlineComposer: View {
         } catch { failure = madarUserMessage(error); return false }
     }
     private func addFile(_ result: Result<URL, Error>) async {
+        defer { holdCommit = false }
         do {
             let url = try result.get(); let access = url.startAccessingSecurityScopedResource(); defer { if access { url.stopAccessingSecurityScopedResource() } }
             let type = try url.resourceValues(forKeys: [.contentTypeKey]).contentType ?? .data

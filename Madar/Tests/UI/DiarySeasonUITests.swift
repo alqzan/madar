@@ -30,13 +30,13 @@ import XCTest
     }
     func testFridayFrameAndActualWeekRoute() throws {
         continueAfterFailure=false
-        let app=launch("today","2026-10-16T16:00:00+03:00");XCTAssertEqual(app.staticTexts["diary-day-title"].label,"جمعة مباركة");capture(app,"M3-V14-friday-L");app.buttons["diary-week-open"].tap();XCTAssertTrue(app.buttons["diary-week-write"].waitForExistence(timeout:10));capture(app,"M3-V14-week-L")
+        let app=launch("today","2026-10-16T16:00:00+03:00");XCTAssertTrue(app.staticTexts["diary-day-title"].label.contains("١٦ أكتوبر"));XCTAssertEqual(app.staticTexts["diary-day-kicker"].label.contains("جمعة مباركة"),true);capture(app,"M3-V14-friday-L");app.buttons["diary-week-open"].tap();XCTAssertTrue(app.buttons["diary-week-write"].waitForExistence(timeout:10));capture(app,"M3-V14-week-L")
     }
     /// OR-16: the three Friday and three Ramadan looks chosen from the diary settings.
     func testFridayAndRamadanLooksFromSettings() throws {
         continueAfterFailure=false
         for (friday,ramadan) in [("mihrab","night"),("ribbon","lantern"),("medallion","paper")] {
-            let f=launch("today","2026-10-16T16:00:00+03:00",styles:"notes.fridayStyle="+friday);XCTAssertEqual(f.staticTexts["diary-day-title"].label,"جمعة مباركة")
+            let f=launch("today","2026-10-16T16:00:00+03:00",styles:"notes.fridayStyle="+friday);XCTAssertTrue(f.staticTexts["diary-day-kicker"].label.contains("جمعة مباركة"))
             if friday != "ribbon" {XCTAssertTrue(f.descendants(matching:.any)["diary-friday-"+friday].exists,friday)}
             XCTAssertTrue(f.buttons["diary-week-open"].exists);capture(f,"M3-V14-friday-"+friday+"-L");f.terminate()
             let r=launch("today","2024-03-11T15:00:00+03:00",styles:"notes.ramadanStyle="+ramadan);let banner=r.descendants(matching:.any).matching(identifier:"diary-ramadan").firstMatch
@@ -51,7 +51,7 @@ import XCTest
         XCTAssertTrue(night.staticTexts["diary-day-secondary-date"].label.contains("ليلة ٥ جمادى الأولى ١٤٤٨"), night.staticTexts["diary-day-secondary-date"].label)
         capture(night,"M3-V14-dark-L");night.terminate()
         // 14 Nov: the return card only names the last written page and says nothing needs making up; the archive is «كل الذكريات».
-        let back=launch("return","2026-10-15T15:00:00+03:00");let card=back.descendants(matching:.any)["diary-return"].firstMatch;XCTAssertTrue(card.waitForExistence(timeout:10),back.debugDescription);capture(back,"M3-V14-return-L")
+        let back=launch("return","2026-10-15T15:00:00+03:00");let done=back.buttons["diary-keyboard-done"];if done.waitForExistence(timeout:8){done.tap()};let card=back.descendants(matching:.any)["diary-return"].firstMatch;XCTAssertTrue(card.waitForExistence(timeout:10),back.debugDescription);capture(back,"M3-V14-return-L")
         XCTAssertTrue(back.staticTexts.containing(NSPredicate(format:"label BEGINSWITH %@","آخر صفحة كتبتها")).firstMatch.exists,back.debugDescription)
     }
     private func capture(_ app:XCUIApplication,_ name:String){let a=XCTAttachment(screenshot:app.screenshot());a.name=name;a.lifetime = .keepAlways;add(a)}

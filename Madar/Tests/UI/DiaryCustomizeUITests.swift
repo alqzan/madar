@@ -10,7 +10,7 @@ import XCTest
     func testSearchResetAndNoLayoutChoices() throws {
         continueAfterFailure = false
         let app = launch()
-        XCTAssertTrue(app.buttons["diary-customize"].waitForExistence(timeout: 25)); app.buttons["diary-customize"].tap()
+        XCTAssertTrue(app.diaryDoor("diary-customize").waitForExistence(timeout: 25)); app.diaryDoor("diary-customize").tap()
         XCTAssertTrue(app.buttons["diary-customize-section-memory"].waitForExistence(timeout: 10))
         capture(app, "M3-V04-customize-L")
         XCTAssertFalse(app.buttons["option-notes.homeShape-echoes"].exists || app.buttons["option-notes.homeShape-margin"].exists, "The home has one shape; no picker")
@@ -27,12 +27,12 @@ import XCTest
         // Decision 22 Nov 2026: a confirmed reset of every setting offers undo (the protocol keeps a reset undoable).
         XCTAssertTrue(app.buttons.matching(identifier: "undo-button").firstMatch.waitForExistence(timeout: 5), "A confirmed reset offers undo")
         reveal(back, app, down: true); back.tap()
-        XCTAssertTrue(app.buttons["diary-write"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.diaryOpener.waitForExistence(timeout: 10), app.debugDescription)
     }
     func testDictationFirstPromotesTheRecorderWithoutStartingIt() throws {
         continueAfterFailure = false
         let app = launch()
-        let customize = app.buttons["diary-customize"]
+        let customize = app.diaryDoor("diary-customize")
         XCTAssertTrue(customize.waitForExistence(timeout: 25), app.debugDescription)
         customize.tap()
         let ink = app.buttons["diary-customize-section-ink"]

@@ -22,6 +22,8 @@ import XCTest
         app.launch()
         let today = app.buttons["diary-today"]
         XCTAssertTrue(today.waitForExistence(timeout: 25)); today.tap()
+        // The page opens with the keyboard up; the tall trip header leaves the lines under it until «تمّ».
+        let done = app.buttons["diary-keyboard-done"]; if done.waitForExistence(timeout: 8) { done.tap() }
         let localTime = app.staticTexts["diary-day-line-time"]
         XCTAssertTrue(localTime.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertEqual(localTime.label, "١٢:٣٠ ص", "London's midnight entry must not fall back to Riyadh time")
@@ -48,7 +50,7 @@ import XCTest
     func testTravelCalendarFramesAndReturnEnvelope() throws {
         continueAfterFailure=false
         let app=XCUIApplication();app.launchEnvironment=["MADAR_UI_STORE_ID":UUID().uuidString,"MADAR_UI_DIARY_FIXTURE":"travel","MADAR_UI_SIZE":"L","MADAR_UI_THEME":"light","MADAR_UI_NOW":"2026-09-30T16:40:00+03:00"];app.launch()
-        let days=app.buttons.matching(identifier:"diary-days").firstMatch;XCTAssertTrue(days.waitForExistence(timeout:25));days.tap()
+        let days=app.diaryDoor("diary-days");XCTAssertTrue(days.waitForExistence(timeout:25));days.tap()
         // The archive opens on «الأيام» (14 Nov); the calendar is chosen from «طريقة العرض».
         let menu=app.buttons["diary-hub-view-menu"];XCTAssertTrue(menu.waitForExistence(timeout:15),app.debugDescription);menu.tap()
         let calendar=app.buttons["diary-hub-view-calendar"];XCTAssertTrue(calendar.waitForExistence(timeout:5),app.debugDescription);calendar.tap()

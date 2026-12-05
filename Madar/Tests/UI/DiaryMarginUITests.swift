@@ -6,9 +6,9 @@ import XCTest
         let app = XCUIApplication()
         app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_DIARY_FIXTURE": "margin", "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-15T15:00:00+03:00"]
         app.launch()
-        // 12 Nov: the home has no margin shape; a past year's card opens that day, and its «اكتب في هامشها» writes the margin.
-        XCTAssertTrue(app.buttons["diary-year-2024-10-15"].waitForExistence(timeout: 25), app.debugDescription)
-        app.buttons["diary-year-2024-10-15"].tap()
+        // 12 Nov: the home has no margin shape; a past day opens, and its «اكتب في هامشها» writes the margin.
+        XCTAssertTrue(app.buttons["diary-today"].waitForExistence(timeout: 25), app.debugDescription)
+        app.open(URL(string: "madar://notes/day/2024-10-15")!)   // 4 Dec 2026: the home keeps one memory (the newest year); an older day opens by its link
         let originalText = "مشينا بعد المغرب، والجو صار يحتمل."
         XCTAssertTrue(app.staticTexts[originalText].waitForExistence(timeout: 8))
         app.buttons["diary-day-write"].tap()
@@ -47,9 +47,9 @@ import XCTest
         let app = XCUIApplication()
         app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_DIARY_FIXTURE": "margin", "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-15T15:00:00+03:00"]
         app.launch()
-        XCTAssertTrue(app.buttons["diary-year-2024-10-15"].waitForExistence(timeout: 25), app.debugDescription)
+        XCTAssertTrue(app.buttons["diary-today"].waitForExistence(timeout: 25), app.debugDescription)
         capture(app, "M3-V03-margin-L")
-        app.buttons["diary-year-2024-10-15"].tap()
+        app.open(URL(string: "madar://notes/day/2024-10-15")!)   // 4 Dec 2026: the home keeps one memory (the newest year); an older day opens by its link
         XCTAssertTrue(app.staticTexts["مشينا بعد المغرب، والجو صار يحتمل."].waitForExistence(timeout: 8))
         app.buttons["diary-day-write"].tap()
         let text = app.textViews["diary-editor-text"]; XCTAssertTrue(text.waitForExistence(timeout: 10)); text.typeText("ما زلت أذكر ذلك المساء.")
@@ -61,7 +61,7 @@ import XCTest
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "ما زلت أذكر ذلك المساء.")).firstMatch.waitForExistence(timeout: 10))
         app.closeDiaryDay()
         app.terminate(); app.launch()
-        XCTAssertTrue(app.buttons["diary-year-2024-10-15"].waitForExistence(timeout: 25)); app.buttons["diary-year-2024-10-15"].tap()
+        XCTAssertTrue(app.buttons["diary-today"].waitForExistence(timeout: 25)); app.open(URL(string: "madar://notes/day/2024-10-15")!)   // 4 Dec 2026: the home keeps one memory (the newest year); an older day opens by its link
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "ما زلت أذكر ذلك المساء.")).firstMatch.waitForExistence(timeout: 10))
     }
     private func capture(_ app: XCUIApplication, _ name: String) {

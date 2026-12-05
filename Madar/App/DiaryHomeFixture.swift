@@ -15,7 +15,7 @@ import MadarDesign
 extension AppSession {
     func prepareDiaryHomeFixture(group: URL) throws {
         let env = ProcessInfo.processInfo.environment
-        guard let variant = env["MADAR_UI_DIARY_FIXTURE"], ["home", "empty", "echoes", "margin", "welcome", "restored", "today", "editor", "entryRoute", "return", "travel", "travelClock", "letters", "lettersRoutes", "intentionReview", "periods", "audioOnlyYear", "photos"].contains(variant), let id = env["MADAR_UI_STORE_ID"],
+        guard let variant = env["MADAR_UI_DIARY_FIXTURE"], ["home", "empty", "echoes", "margin", "welcome", "restored", "today", "editor", "entryRoute", "return", "travel", "travelClock", "letters", "lettersRoutes", "intentionReview", "periods", "audioOnlyYear", "photos", "lookback"].contains(variant), let id = env["MADAR_UI_STORE_ID"],
               group.lastPathComponent == id, group.deletingLastPathComponent().lastPathComponent == "UITestStores" else { return }
         selectedTab = "notes"
         let context = ModelContext(container)
@@ -131,6 +131,36 @@ extension AppSession {
             context.insert(media)
             let entry = Entry(); entry.dayKey = day.description; entry.eventAt = day.date(in: .riyadh).addingTimeInterval(12 * 3600)
             entry.dayPolicy = "midnight@1"; entry.tzID = "Asia/Riyadh"; entry.mediaID = media.id; context.insert(entry)
+            try context.save(); return
+        }
+        if variant == "lookback" {
+            // The home's look back (owner, 4 Dec 2026): two lines today; yesterday and the two days before written (one a photo day);
+            // then written days with gaps across two weeks; the same date one and two years ago, each with a photo.
+            let today = GregorianDay.containing(prayerUITestClock(.now), in: .riyadh)
+            func line(_ day: GregorianDay, _ text: String, hour: Int, photo: Int? = nil) {
+                let row = Entry(); row.dayKey = day.description; row.text = text
+                row.eventAt = day.date(in: .riyadh).addingTimeInterval(Double(hour) * 3600)
+                row.tzID = "Asia/Riyadh"; row.dayPolicy = "midnight@1"; row.source = "native"
+                if let photo {
+                    let media = Media(); media.kind = "photo"; media.contentType = "image/jpeg"; media.data = Self.diaryFixturePhoto(variant: photo)
+                    media.sizeBytes = media.data?.count ?? 0; context.insert(media); row.attachmentMediaIDs = [media.id]
+                }
+                context.insert(row)
+            }
+            line(today, "بدأت الصباح بقهوة على الشرفة.", hour: 8)
+            line(today, "اجتماع طويل ثم مشيت قليلًا بعد العصر.", hour: 16)
+            let past = [1: "دوام طويل. وصلت البيت قبل العشاء بدقائق.", 3: "اتصلت على خالي، وطال الحديث.", 5: "صمت. الإفطار عند أخي.",
+                        6: "بداية أسبوع هادئة.", 9: "يوم عادي.", 11: "زرنا جدتي بعد العصر.", 12: "رتبت المكتبة وأخرجت كتبًا قديمة.",
+                        8: "مشيت بعد المغرب، والجو صار يحتمل. مررت على المكتبة واشتريت كتابًا صغيرًا عن الخط العربي، وجلست أقرأ أول فصل في المقهى."]
+            for (age, text) in past { line(today.adding(days: -age), text, hour: 19) }
+            line(today.adding(days: -2), "البحر قبل الغروب.", hour: 17, photo: 2)
+            for age in 1...2 {
+                let day = try GregorianDay(year: today.year - age, month: today.month, day: today.day)
+                let page = DayPage(); page.dayKey = day.description; page.origin = "native"
+                let media = Media(); media.kind = "photo"; media.contentType = "image/jpeg"; media.data = Self.diaryFixturePhoto(variant: age)
+                media.sizeBytes = media.data?.count ?? 0; context.insert(media); page.photoMediaID = media.id; context.insert(page)
+                line(day, age == 1 ? "عشاء عند أهلي، وأمي سوّت المرقوق. ضحكنا على صور العيد القديمة." : "مشينا بعد المغرب، والجو صار يحتمل.", hour: 20)
+            }
             try context.save(); return
         }
         if variant == "intentionReview" {

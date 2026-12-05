@@ -159,11 +159,11 @@ import XCTest
         for _ in 0..<3 where !app.buttons["money-expense-open"].exists { if let back = app.buttons.matching(NSPredicate(format: "identifier ENDSWITH '-back'")).allElementsBoundByIndex.first(where: \.isHittable) { back.tap() } else if app.navigationBars.buttons.firstMatch.exists { app.navigationBars.buttons.firstMatch.tap() } else { app.swipeRight() } ; Thread.sleep(forTimeInterval: 1) }
         let notes = app.buttons["tab-notes"]; XCTAssertTrue(notes.waitForExistence(timeout: 20)); notes.tap()
         let next = app.buttons["diary-welcome-next"]
-        if next.waitForExistence(timeout: 5) { for _ in 0..<6 where next.exists { next.tap(); _ = app.buttons["diary-days"].waitForExistence(timeout: 2) } }
-        XCTAssertTrue(app.buttons["diary-days"].waitForExistence(timeout: 30), app.debugDescription); shot(app, "TRIAL-diary-home-L")
+        if next.waitForExistence(timeout: 5) { for _ in 0..<6 where next.exists { next.tap(); _ = app.diaryDoor("diary-days").waitForExistence(timeout: 2) } }
+        XCTAssertTrue(app.diaryDoor("diary-days").waitForExistence(timeout: 30), app.debugDescription); shot(app, "TRIAL-diary-home-L")
         for i in 1...3 { app.swipeUp(velocity: .slow); shot(app, "TRIAL-diary-home-s\(i)-L") }
         for _ in 0..<5 { app.swipeDown(velocity: .fast) }
-        app.buttons["diary-days"].tap()
+        app.diaryDoor("diary-days").tap()
         if app.buttons["diary-calendar-scale-year"].waitForExistence(timeout: 30) {
             shot(app, "TRIAL-diary-hub-L")
             for tab in ["diary-hub-view-timeline", "diary-hub-view-photos", "diary-hub-letters"] where app.buttons[tab].exists { app.buttons[tab].tap(); Thread.sleep(forTimeInterval: 1.5); shot(app, "TRIAL-" + tab + "-L") }

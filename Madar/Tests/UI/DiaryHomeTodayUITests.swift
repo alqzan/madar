@@ -1,6 +1,6 @@
 import XCTest
 
-/// 29 Nov: the room opens on its front (one write button, today's date opens today's page); the composer grows in place.
+/// 4 Dec: the room opens on a home that looks back; today's page waits in a docked window and is pushed with the cursor in its field; the composer grows in place.
 @MainActor final class DiaryHomeTodayUITests: XCTestCase {
     private func launch(_ fixture: String) -> XCUIApplication {
         let app = XCUIApplication()
@@ -9,39 +9,39 @@ import XCTest
     }
     private func capture(_ app: XCUIApplication, _ name: String) { let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = name; shot.lifetime = .keepAlways; add(shot) }
 
-    func testWriteButtonQuotesTheLatestLineAndTheDateOpensToday() throws {
+    func testDockQuotesWhenTheLatestLineWasAndOpensToday() throws {
         continueAfterFailure = false
         let app = launch("entryRoute")
-        let write = app.buttons["diary-write"]
-        XCTAssertTrue(write.waitForExistence(timeout: 25), app.debugDescription)
-        // 29 Nov: one write button; it says what is already written today.
-        XCTAssertTrue(write.label.contains("أكمل مذكرة اليوم"), write.label)
-        XCTAssertTrue(write.label.contains("السطر الثاني في اليوم نفسه"), write.label)
-        XCTAssertEqual(app.buttons.matching(identifier: "diary-write").count, 1, "One write control on screen")
-        capture(app, "B-home-today-card-L")
-        app.buttons["diary-today"].tap()
+        let dock = app.buttons["diary-today"]
+        XCTAssertTrue(dock.waitForExistence(timeout: 25), app.debugDescription)
+        // 4 Dec: one docked window; it says how much is already written today and when the last line was.
+        XCTAssertTrue(dock.label.contains("كتبت سطرين"), dock.label)
+        XCTAssertEqual(app.buttons.matching(identifier: "diary-today").count, 1, "One write control on screen")
+        capture(app, "B-home-dock-L")
+        dock.tap()
         XCTAssertTrue(app.staticTexts["diary-day-title"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["السطر الثاني في اليوم نفسه"].waitForExistence(timeout: 10))
     }
-    func testWriteCapsuleOpensTodayWithTheComposerFocused() throws {
+    func testDockOpensTodayWithTheComposerFocused() throws {
         continueAfterFailure = false
         let app = launch("entryRoute")
-        XCTAssertTrue(app.buttons["diary-write"].waitForExistence(timeout: 25)); app.buttons["diary-write"].tap()
+        XCTAssertTrue(app.buttons["diary-today"].waitForExistence(timeout: 25)); app.buttons["diary-today"].tap()
         XCTAssertTrue(app.textFields["diary-inline-field"].waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "The cursor is already in the composer")
     }
     func testEmptyTodayInvitesTheFirstLine() throws {
         continueAfterFailure = false
         let app = launch("empty")
-        let write = app.buttons["diary-write"]
-        XCTAssertTrue(write.waitForExistence(timeout: 25), app.debugDescription)
-        XCTAssertTrue(write.label.contains("اكتب مذكرة اليوم"), write.label)
+        let dock = app.buttons["diary-today"]
+        XCTAssertTrue(dock.waitForExistence(timeout: 25), app.debugDescription)
+        XCTAssertTrue(dock.label.contains("لم تكتب بعد"), dock.label)
     }
-    func testYearsStripOpensThatDay() throws {
+    func testMemoryLineOpensThatDay() throws {
         continueAfterFailure = false
         let app = launch("home")
-        XCTAssertTrue(app.descendants(matching: .any)["diary-years"].waitForExistence(timeout: 25), app.debugDescription)
-        let year = app.buttons["diary-year-2025-10-15"]; XCTAssertTrue(year.exists)
+        let year = app.buttons["diary-year-2025-10-15"]
+        for _ in 0..<5 where !year.exists { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(year.waitForExistence(timeout: 25), app.debugDescription)
         year.tap()
         XCTAssertTrue(app.staticTexts["diary-day-title"].waitForExistence(timeout: 10))
     }
@@ -51,7 +51,7 @@ import XCTest
     func testExpandTypeDoneWritesTheLine() throws {
         continueAfterFailure = false
         let app = launch("entryRoute")
-        XCTAssertTrue(app.buttons["diary-write"].waitForExistence(timeout: 25)); app.buttons["diary-write"].tap()
+        XCTAssertTrue(app.buttons["diary-today"].waitForExistence(timeout: 25)); app.buttons["diary-today"].tap()
         let field = app.textFields["diary-inline-field"]; XCTAssertTrue(field.waitForExistence(timeout: 15))
         app.buttons["diary-day-write"].tap()
         let editor = app.textViews["diary-editor-text"]; XCTAssertTrue(editor.waitForExistence(timeout: 10), app.debugDescription)
@@ -66,7 +66,7 @@ import XCTest
     func testExpandSendCommitsLikeTheQuietField() throws {
         continueAfterFailure = false
         let app = launch("entryRoute")
-        XCTAssertTrue(app.buttons["diary-write"].waitForExistence(timeout: 25)); app.buttons["diary-write"].tap()
+        XCTAssertTrue(app.buttons["diary-today"].waitForExistence(timeout: 25)); app.buttons["diary-today"].tap()
         XCTAssertTrue(app.textFields["diary-inline-field"].waitForExistence(timeout: 15))
         app.buttons["diary-day-write"].tap()
         let editor = app.textViews["diary-editor-text"]; XCTAssertTrue(editor.waitForExistence(timeout: 10))

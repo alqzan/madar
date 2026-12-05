@@ -3,7 +3,7 @@ import XCTest
     func testYearMonthDayTimelinePhotosAndCalendarPersistence() throws {
         continueAfterFailure = false
         let app = XCUIApplication(); app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_DIARY_FIXTURE": "editor", "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-15T15:00:00+03:00"]
-        app.launch(); XCTAssertTrue(app.buttons["diary-days"].waitForExistence(timeout: 25)); app.buttons["diary-days"].tap()
+        app.launch(); XCTAssertTrue(app.diaryDoor("diary-days").waitForExistence(timeout: 25)); app.diaryDoor("diary-days").tap()
         showDayView("calendar", app)
         let yearScale = app.buttons["diary-calendar-scale-year"]
         let monthScale = app.buttons["diary-calendar-scale"]
@@ -22,14 +22,14 @@ import XCTest
         showDayView("calendar", app); yearScale.tap()
         let hijri = app.buttons["diary-calendar-hijri"]; for _ in 0..<4 where !hijri.isHittable { app.swipeUp() }; hijri.tap()
         XCTAssertTrue(app.staticTexts["diary-hub-year"].waitForExistence(timeout: 10)); XCTAssertEqual(app.staticTexts["diary-hub-year"].label,"١٤٤٨")
-        app.terminate(); app.launch(); XCTAssertTrue(app.buttons["diary-days"].waitForExistence(timeout: 25)); app.buttons["diary-days"].tap()
+        app.terminate(); app.launch(); XCTAssertTrue(app.diaryDoor("diary-days").waitForExistence(timeout: 25)); app.diaryDoor("diary-days").tap()
         showDayView("calendar", app)
         XCTAssertTrue(app.staticTexts["diary-hub-year"].waitForExistence(timeout: 10)); XCTAssertEqual(app.staticTexts["diary-hub-year"].label,"١٤٤٨")
     }
     func testIndexYearsShowBothCalendars() throws {
         continueAfterFailure = false
         let app = XCUIApplication(); app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_DIARY_FIXTURE": "editor", "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-15T15:00:00+03:00"]
-        app.launch(); XCTAssertTrue(app.buttons["diary-days"].waitForExistence(timeout: 25)); app.buttons["diary-days"].tap()
+        app.launch(); XCTAssertTrue(app.diaryDoor("diary-days").waitForExistence(timeout: 25)); app.diaryDoor("diary-days").tap()
         XCTAssertTrue(app.buttons["diary-hub-view-menu"].waitForExistence(timeout: 10)); capture(app, "M3-V07-index-calendar-L")
         selectHubTab("index", app)
         let gregorianYear = app.descendants(matching: .any)["diary-hub-index-year-2026"]
@@ -54,8 +54,8 @@ import XCTest
         app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_DIARY_FIXTURE": "audioOnlyYear",
             "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-15T15:00:00+03:00"]
         app.launch()
-        XCTAssertTrue(app.buttons["diary-days"].waitForExistence(timeout: 25), app.debugDescription)
-        app.buttons["diary-days"].tap()
+        XCTAssertTrue(app.diaryDoor("diary-days").waitForExistence(timeout: 25), app.debugDescription)
+        app.diaryDoor("diary-days").tap()
         selectHubTab("index", app)
 
         let year = app.buttons["diary-hub-index-year-2025"]
@@ -94,10 +94,10 @@ import XCTest
         XCTAssertEqual(exported["days"] as? Int, store["days"], "The whole imported diary must be exportable")
         let notes = app.buttons["tab-notes"]; XCTAssertTrue(notes.waitForExistence(timeout: 20), app.debugDescription); notes.tap()
         let next = app.buttons["diary-welcome-next"]
-        if next.waitForExistence(timeout: 5) { capture(app, "TRIAL-diary-welcome-L"); for _ in 0..<6 where next.exists { next.tap(); _ = app.buttons["diary-days"].waitForExistence(timeout: 2) } }
-        XCTAssertTrue(app.buttons["diary-days"].waitForExistence(timeout: 20), app.debugDescription); capture(app, "TRIAL-diary-home-L")
+        if next.waitForExistence(timeout: 5) { capture(app, "TRIAL-diary-welcome-L"); for _ in 0..<6 where next.exists { next.tap(); _ = app.diaryDoor("diary-days").waitForExistence(timeout: 2) } }
+        XCTAssertTrue(app.diaryDoor("diary-days").waitForExistence(timeout: 20), app.debugDescription); capture(app, "TRIAL-diary-home-L")
         app.swipeUp(velocity: .slow); capture(app, "TRIAL-diary-home-s1-L"); app.swipeDown(velocity: .slow); app.swipeDown(velocity: .slow)
-        let opened = Date(); app.buttons["diary-days"].tap()
+        let opened = Date(); app.diaryDoor("diary-days").tap()
         XCTAssertTrue(app.buttons["diary-hub-view-menu"].waitForExistence(timeout: 30)); capture(app, "TRIAL-diary-hub-L")
         add(XCTAttachment(string: "hub opened in \(Date().timeIntervalSince(opened)) s"))
         capture(app, "TRIAL-diary-timeline-L")

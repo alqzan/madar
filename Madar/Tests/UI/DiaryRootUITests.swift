@@ -61,12 +61,17 @@ import XCTest
     }
     func testDaysEntryOpensCalendarAndPastDayReturnsToToday() throws {
         continueAfterFailure = false
-        let app = launch("home")
-        // 14 Nov: on today's page the archive is «كل الذكريات», beside the memories of this day.
-        let days = app.buttons["diary-all-memories"]
-        XCTAssertTrue(days.waitForExistence(timeout: 25), app.debugDescription)
-        XCTAssertEqual(days.label, "كل الذكريات", "Past-day browsing is named on the page: \(days.label)")
-        capture(app, "OWNER-notes-days-entry-L")
+        // 4 Dec 2026: the home is not today's page; the archive is «كل الأيام السابقة» in its «⋯» menu, and «العودة إلى اليوم» pushes today's page.
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_DIARY_FIXTURE": "home",
+                                 "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-15T15:00:00+03:00"]
+        app.launch()
+        let more = app.buttons["diary-home-more"]
+        XCTAssertTrue(more.waitForExistence(timeout: 25), app.debugDescription)
+        more.tap()
+        let days = app.buttons["diary-days"]
+        XCTAssertTrue(days.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(days.label, "كل الأيام السابقة", "Past-day browsing is named in the menu: \(days.label)")
         days.tap()
         // The archive opens on «الأيام»; the calendar is a view chosen from «طريقة العرض».
         let menu = app.buttons["diary-hub-view-menu"]; XCTAssertTrue(menu.waitForExistence(timeout: 15), app.debugDescription); menu.tap()
@@ -97,7 +102,8 @@ import XCTest
         let app = launch("entryRoute", now: "2026-10-17T15:00:00+03:00")
         XCTAssertTrue(app.buttons["diary-day-more"].waitForExistence(timeout: 25), app.debugDescription)
         app.open(URL(string: "madar://notes/day/2026-10-16")!)
-        XCTAssertEqual(app.staticTexts["diary-day-title"].waitForExistence(timeout: 10) ? app.staticTexts["diary-day-title"].label : "", "جمعة مباركة")
+        XCTAssertEqual(app.staticTexts["diary-day-title"].waitForExistence(timeout: 10) ? app.staticTexts["diary-day-title"].label : "", "١٦ أكتوبر ٢٠٢٦")
+        XCTAssertTrue(app.staticTexts["diary-day-kicker"].label.contains("جمعة مباركة"))
         let today = app.buttons["diary-day-today"]
         XCTAssertTrue(today.waitForExistence(timeout: 10), app.debugDescription)
         capture(app, "OWNER-notes-historical-friday-return-before-L")
@@ -179,7 +185,7 @@ import XCTest
         let app = launch("entryRoute")
         XCTAssertTrue(app.buttons["diary-day-more"].waitForExistence(timeout: 25), app.debugDescription)
         app.buttons["diary-day-more"].tap()
-        let openQuestions = app.buttons["diary-day-questions"]
+        let openQuestions = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@", "diary-day-questions", "أسئلة الكتابة")).firstMatch
         XCTAssertTrue(openQuestions.waitForExistence(timeout: 8), app.debugDescription)
         openQuestions.tap()
         XCTAssertTrue(app.descendants(matching: .any)["diary-questions-card"].waitForExistence(timeout: 10), app.debugDescription)

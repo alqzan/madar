@@ -2,10 +2,248 @@ import SwiftUI
 import MadarCore
 import MadarDesign
 
-// Owner, 29 Nov 2026: the diary front is one clear page in the spirit of «ماي دريم»: one large write button, a quick line,
-// the same day in earlier years, today's question and the month. Nothing else asks for input on the front.
+// Owner, 4 Dec 2026: the diary home looks back: the past days, a little of this month, one memory. Today's page waits in a window
+// docked above the tab bar. The pieces of that home live here; `DiaryHomeView` places them.
 
-/// The one large write control. Today's page opens with the cursor in its field; once something is written it says so.
+/// The docked «صفحة اليوم» window: today's date in both calendars and one line on what the page already holds.
+/// One tap pushes today's page with the cursor in its field.
+struct DiaryTodayDock: View {
+    let labels: MadarDateLabels
+    let state: String
+    let open: () -> Void
+    @Environment(\.roomTheme) private var theme
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 12) {
+                Image(systemName: "pencil")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(theme.onAccent)
+                    .frame(width: 42, height: 42)
+                    .background(theme.color("accent"), in: .circle)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("صفحة اليوم").font(MadarTypography.section()).foregroundStyle(theme.ink)
+                    Text(labels.combined).font(DiaryType.label).foregroundStyle(theme.secondaryInk).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(state).font(DiaryType.label).foregroundStyle(theme.color("ink3Text")).lineLimit(1).minimumScaleFactor(0.8)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 64)
+            .background(theme.surface, in: .rect(cornerRadius: 22))
+            .overlay { RoundedRectangle(cornerRadius: 22).stroke(theme.line) }
+            .shadow(color: theme.ink.opacity(0.07), radius: 14, y: 4)
+            .contentShape(.rect(cornerRadius: 22))
+        }
+        .buttonStyle(.madarPressableTile)
+        .accessibilityLabel("صفحة اليوم، " + labels.combined + "، " + state)
+        .accessibilityHint("تفتح صفحة اليوم للكتابة")
+        .accessibilityIdentifier("diary-today")
+        .madarTourAnchor(.diaryWrite)
+    }
+}
+
+/// One past day on the home: its date in both calendars, then the owner's words, the day's first photo, or a faint «لم تكتب».
+struct DiaryDayTile: View {
+    let item: DiaryLookbackDay
+    /// Compact, with the weekday: «الخميس ٣ ديسمبر» and «١٢ جمادى الآخرة».
+    let labels: MadarDateLabels
+    let width: CGFloat
+    let height: CGFloat
+    let open: () -> Void
+    @Environment(\.roomTheme) private var theme
+
+    var body: some View {
+        // The primary line is «weekday day month»: the weekday names are one word each, a month may be two («جمادى الأولى»).
+        let parts = labels.primary.split(separator: " ", maxSplits: 2).map(String.init)
+        let weekday = parts.first ?? "", number = parts.count > 1 ? parts[1] : "", month = parts.count > 2 ? parts[2] : ""
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(number).font(.custom("thmanyahserifdisplay-Bold", size: 26, relativeTo: .title)).foregroundStyle(theme.ink)
+                    Text(month).font(DiaryType.label).foregroundStyle(theme.secondaryInk).lineLimit(1).minimumScaleFactor(0.75)
+                }
+                Text(weekday).font(DiaryType.label).foregroundStyle(theme.secondaryInk).lineLimit(1)
+                Text(labels.secondary).font(MadarTypography.fine()).foregroundStyle(theme.color("ink3Text")).lineLimit(1).minimumScaleFactor(0.8)
+                content.padding(.top, 8)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .frame(width: width, height: height, alignment: .topLeading)
+            .background(item.written ? theme.surface : theme.background, in: .rect(cornerRadius: 18))
+            .overlay { RoundedRectangle(cornerRadius: 18).stroke(theme.line) }
+            .contentShape(.rect(cornerRadius: 18))
+        }
+        .buttonStyle(.madarPressableTile)
+        .accessibilityLabel(labels.combined + "، " + (item.written ? (item.thumbnail != nil ? "صورة من هذا اليوم" : item.excerpt ?? "") : "لم تكتب"))
+        .accessibilityIdentifier("diary-strip-day-" + item.day.description)
+    }
+
+    @ViewBuilder private var content: some View {
+        if let thumbnail = item.thumbnail {
+            Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay { DiaryDataThumbnail(data: thumbnail, maxPixel: 360) { $0.resizable().scaledToFill() } }
+                .clipShape(.rect(cornerRadius: 11))
+        } else if item.written, let excerpt = item.excerpt {
+            Text(excerpt).font(.custom("thmanyahseriftext-Regular", size: 14, relativeTo: .subheadline))
+                .foregroundStyle(theme.ink).lineSpacing(2).lineLimit(3).multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            Text("لم تكتب").font(DiaryType.label).foregroundStyle(theme.color("ink3Text"))
+        }
+    }
+}
+
+/// The strip's last tile: every day, in the archive (timeline, calendar, photos).
+struct DiaryAllDaysTile: View {
+    let width: CGFloat
+    let height: CGFloat
+    let open: () -> Void
+    @Environment(\.roomTheme) private var theme
+
+    var body: some View {
+        Button(action: open) {
+            VStack(spacing: 8) {
+                Image(systemName: "calendar").font(.system(size: 22)).foregroundStyle(theme.accent)
+                Text("كل الأيام").font(MadarTypography.section()).foregroundStyle(theme.accent)
+            }
+            .frame(width: width, height: height)
+            .overlay { RoundedRectangle(cornerRadius: 18).stroke(theme.line, style: StrokeStyle(lineWidth: 1, dash: [5, 4])) }
+            .contentShape(.rect(cornerRadius: 18))
+        }
+        .buttonStyle(.madarPressableTile)
+        .accessibilityIdentifier("diary-strip-all")
+    }
+}
+
+/// «هذا الشهر»: days written, the run up to today and the words, side by side with a hairline between them.
+struct DiaryMonthFiguresRow: View {
+    let figures: DiaryMonthFigures
+    let digits: MadarNumberFormatter
+    @Environment(\.roomTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private struct Figure: Identifiable { let id: String; let value: String; let label: String }
+    private var items: [Figure] {
+        let days = figures.daysWritten, run = figures.run, words = figures.words
+        // The noun agrees with the number above it: «يومان»، «٥ أيام»، «١٢ يومًا».
+        let daysLabel = days == 1 ? "يوم كتبت فيه" : days == 2 ? "يومان كتبت فيهما" : (3...10).contains(days % 100) ? "أيام كتبت فيها" : "يومًا كتبت فيه"
+        let runLabel = figures.runCapped ? "يومًا متتاليًا على الأقل"
+            : run == 1 ? "يوم واحد" : run == 2 ? "يومان متتاليان" : run == 0 || (3...10).contains(run % 100) ? "أيام متتالية" : "يومًا متتاليًا"
+        let wordsLabel = words == 2 ? "كلمتان" : (3...10).contains(words % 100) ? "كلمات" : "كلمة"
+        return [Figure(id: "diary-month-days", value: digits.string(days), label: daysLabel),
+                Figure(id: "diary-month-run", value: digits.string(run), label: runLabel),
+                Figure(id: "diary-month-words", value: digits.string(words), label: wordsLabel)]
+    }
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(items) { item in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        displayFigure(item.value, "thmanyahserifdisplay-Bold", size: 24, relativeTo: .title2).foregroundStyle(theme.ink)
+                        Text(item.label).font(DiaryType.label).foregroundStyle(theme.secondaryInk)
+                    }
+                    .accessibilityElement(children: .ignore).accessibilityLabel(item.value + " " + item.label).accessibilityIdentifier(item.id)
+                }
+            }
+        } else {
+            HStack(spacing: 0) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    if index > 0 { Rectangle().fill(theme.line).frame(width: 1, height: 38) }
+                    VStack(spacing: 3) {
+                        displayFigure(item.value, "thmanyahserifdisplay-Bold", size: 24, relativeTo: .title2).foregroundStyle(theme.ink)
+                            .contentTransition(.numericText())
+                        Text(item.label).font(DiaryType.label).foregroundStyle(theme.secondaryInk).lineLimit(1).minimumScaleFactor(0.75)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .accessibilityElement(children: .ignore).accessibilityLabel(item.value + " " + item.label).accessibilityIdentifier(item.id)
+                }
+            }
+        }
+    }
+}
+
+/// The month on the home: both calendars in every cell, a dot under a written day, today filled; a tap opens that day.
+/// It reads nothing itself: the home's look back already holds the month's written days.
+struct DiaryMonthCalendar: View {
+    let app: AppSession
+    let today: GregorianDay
+    let days: [GregorianDay]
+    let written: Set<GregorianDay>
+    let open: (GregorianDay) -> Void
+    @Environment(\.roomTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var service: AppDiaryService { .init(app: app) }
+
+    var body: some View {
+        let grid = service.diaryCalendar
+        Group {
+            if typeSize.isAccessibilitySize {
+                // AX sizes: the written days as a list instead of a seven-column grid.
+                let writtenDays = days.filter { $0 <= today && written.contains($0) }.reversed()
+                VStack(alignment: .leading, spacing: 0) {
+                    if writtenDays.isEmpty {
+                        Text("لا كتابة في هذا الشهر بعد.").font(DiaryType.label).foregroundStyle(theme.secondaryInk)
+                    } else {
+                        ForEach(Array(writtenDays), id: \.description) { day in
+                            Button { open(day) } label: {
+                                MadarDateLabel(app.dateLabels(day, first: grid.first, weekday: true)).frame(maxWidth: .infinity, alignment: .leading).frame(minHeight: 44)
+                            }.buttonStyle(.madarPlain).accessibilityIdentifier("diary-front-day-" + day.description)
+                        }
+                    }
+                }
+            } else {
+                VStack(spacing: 4) {
+                    HStack(spacing: 2) {
+                        ForEach(Array(Self.weekdayInitials(start: grid.weekStart).enumerated()), id: \.offset) { _, initial in
+                            Text(initial).font(MadarTypography.fine()).foregroundStyle(theme.color("ink3Text")).frame(maxWidth: .infinity)
+                        }
+                    }.accessibilityHidden(true)
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 2) {
+                        ForEach(0..<grid.leading(days), id: \.self) { _ in Color.clear.frame(height: 44) }
+                        ForEach(days, id: \.description) { day in
+                            Button { open(day) } label: { cell(day, grid: grid) }
+                                .buttonStyle(.madarPlain).disabled(day > today)
+                                .accessibilityLabel(service.bothDates(day, calendar: grid.first))
+                                .accessibilityValue(day == today ? "اليوم" : written.contains(day) ? "فيه كتابة" : "")
+                                .accessibilityIdentifier("diary-front-day-" + day.description)
+                        }
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .contain).accessibilityIdentifier("diary-front-month")
+    }
+
+    /// Calendar weekday 1 is Sunday; the row starts on `core.weekStart`.
+    static func weekdayInitials(start: Int) -> [String] {
+        let initials = ["ح", "ن", "ث", "ر", "خ", "ج", "س"]
+        return (0..<7).map { initials[(start - 1 + $0 + 7) % 7] }
+    }
+
+    private func cell(_ day: GregorianDay, grid: DiaryCalendarGrid) -> some View {
+        let isToday = day == today, isWritten = written.contains(day), future = day > today
+        let primary = service.digits.string(grid.parts(day).day ?? day.day)
+        let secondary = service.digits.string(grid.first == .gregorian
+            ? HijriCalendar.date(for: day.date(in: grid.zone).addingTimeInterval(43200), timeZone: grid.zone,
+                                 source: HijriSource(rawValue: app.string("core.hijriSource")) ?? .ummAlQura, sightingOffset: grid.offset).day
+            : day.day)
+        return VStack(spacing: 1) {
+            Text(primary).font(.custom("thmanyahsans-Regular", size: 15, relativeTo: .subheadline))
+                .foregroundStyle(isToday ? theme.onAccent : future ? theme.color("ink3Text") : theme.ink)
+            Text(secondary).font(MadarTypography.fine())
+                .foregroundStyle(isToday ? theme.onAccent : theme.color("ink3Text"))
+            Circle().fill(isWritten ? (isToday ? theme.onAccent : theme.color("accent")) : Color.clear).frame(width: 4, height: 4)
+        }
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .background { if isToday { RoundedRectangle(cornerRadius: 12).fill(theme.color("accent")) } }
+        .contentShape(.rect(cornerRadius: 12))
+    }
+}
+
+/// The front's write button (29 Nov 2026). Since 4 Dec 2026 the docked «صفحة اليوم» window opens today's page instead; this view is
+/// no longer placed on the home.
 struct DiaryWriteHero: View {
     let page: DiaryDisplayDay
     let service: AppDiaryService
@@ -42,7 +280,8 @@ struct DiaryWriteHero: View {
     }
 }
 
-/// «سطر سريع»: one line added to today's page without opening it. The line takes the time it was written, like any line.
+/// «سطر سريع» (29 Nov 2026): one line added to today's page without opening it. Since 4 Dec 2026 the home has no field; the docked
+/// window opens today's composer with the cursor ready, which is the same one line. The view stays for another place to use it.
 struct DiaryQuickLine: View {
     let app: AppSession
     @State private var text = ""
@@ -88,176 +327,6 @@ struct DiaryQuickLine: View {
             try await AppDiaryService(app: app).addQuickLine(value)
             text = ""; focused = false; sent += 1
         } catch { failure = madarUserMessage(error) }
-    }
-}
-
-/// The month on the front: both calendars in every cell, a dot on a written day, a tap opens that day.
-struct DiaryMonthCalendar: View {
-    let app: AppSession
-    let today: GregorianDay
-    let open: (GregorianDay) -> Void
-    @Environment(\.roomTheme) private var theme
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var shown: (year: Int, month: Int)?
-    @State private var written: Set<GregorianDay> = []
-
-    private var service: AppDiaryService { .init(app: app) }
-    private var grid: DiaryCalendarGrid { service.diaryCalendar }
-    private var current: (year: Int, month: Int) {
-        if let shown { return shown }
-        let parts = grid.parts(today)
-        return (parts.year ?? today.year, parts.month ?? today.month)
-    }
-
-    var body: some View {
-        let month = current
-        let days = grid.days(year: month.year, month: month.month)
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(grid.monthName(year: month.year, month: month.month) + " " + service.digits.string(month.year)).font(DiaryType.heading)
-                    Text(service.alternateMonthTitle(year: month.year, month: month.month, includeYear: true))
-                        .font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
-                }
-                .accessibilityElement(children: .combine).accessibilityIdentifier("diary-current-month")
-                Spacer(minLength: 4)
-                Button { step(-1) } label: { Image(systemName: "chevron.backward").frame(width: 44, height: 44) }
-                    .accessibilityLabel("الشهر السابق").accessibilityIdentifier("diary-month-previous")
-                Button { step(1) } label: { Image(systemName: "chevron.forward").frame(width: 44, height: 44) }
-                    .accessibilityLabel("الشهر التالي").accessibilityIdentifier("diary-month-next")
-                    .disabled(isCurrentMonth(month))
-            }
-            .buttonStyle(.madarPlain).foregroundStyle(theme.ink)
-            if typeSize.isAccessibilitySize {
-                // AX sizes: the written days as a list instead of a seven-column grid.
-                let writtenDays = days.filter { written.contains($0) }
-                if writtenDays.isEmpty {
-                    Text("لا كتابة في هذا الشهر.").font(DiaryType.label).foregroundStyle(theme.secondaryInk)
-                } else {
-                    ForEach(writtenDays, id: \.description) { day in
-                        Button { open(day) } label: {
-                            MadarDateLabel(app.dateLabels(day, first: grid.first, weekday: true)).frame(maxWidth: .infinity, alignment: .leading).frame(minHeight: 44)
-                        }.buttonStyle(.madarPlain)
-                    }
-                }
-            } else {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 4) {
-                    ForEach(0..<grid.leading(days), id: \.self) { _ in Color.clear.frame(height: 46) }
-                    ForEach(days, id: \.description) { day in
-                        Button { open(day) } label: { cell(day) }
-                            .buttonStyle(.madarPlain).disabled(day > today)
-                            .accessibilityLabel(service.bothDates(day, calendar: grid.first))
-                            .accessibilityValue(written.contains(day) ? "فيه كتابة" : "")
-                            .accessibilityIdentifier("diary-front-day-" + day.description)
-                    }
-                }
-            }
-        }
-        .padding(14)
-        .background(theme.surface, in: .rect(cornerRadius: 20)).overlay { RoundedRectangle(cornerRadius: 20).stroke(theme.line) }
-        .task(id: "\(month.year)-\(month.month)-\(app.prayerRevision)") { await load(days) }
-        .accessibilityElement(children: .contain).accessibilityIdentifier("diary-front-month")
-    }
-
-    private func cell(_ day: GregorianDay) -> some View {
-        let isWritten = written.contains(day)
-        let primary = service.digits.string(grid.parts(day).day ?? day.day)
-        let secondary = service.digits.string(grid.first == .gregorian
-            ? HijriCalendar.date(for: day.date(in: grid.zone).addingTimeInterval(43200), timeZone: grid.zone,
-                                 source: HijriSource(rawValue: app.string("core.hijriSource")) ?? .ummAlQura, sightingOffset: grid.offset).day
-            : day.day)
-        return VStack(spacing: 2) {
-            Text(primary).font(MadarTypography.body())
-            Text(secondary).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
-            Circle().fill(isWritten ? theme.accent : .clear).frame(width: 5, height: 5)
-        }
-        .foregroundStyle(day > today ? theme.secondaryInk.opacity(0.5) : theme.ink)
-        .frame(maxWidth: .infinity, minHeight: 46)
-        .background {
-            if day == today { RoundedRectangle(cornerRadius: 10).stroke(theme.accent, lineWidth: 1.4) }
-            else if isWritten { theme.ink.opacity(0.06).clipShape(.rect(cornerRadius: 10)) }
-        }
-        .contentShape(.rect(cornerRadius: 10))
-    }
-
-    private func isCurrentMonth(_ month: (year: Int, month: Int)) -> Bool {
-        let parts = grid.parts(today)
-        return month.year == parts.year && month.month == parts.month
-    }
-
-    private func step(_ delta: Int) {
-        var month = current
-        month.month += delta
-        if month.month < 1 { month.month = 12; month.year -= 1 }
-        if month.month > 12 { month.month = 1; month.year += 1 }
-        shown = month
-    }
-
-    private func load(_ days: [GregorianDay]) async {
-        guard let first = days.first, let last = days.last else { written = []; return }
-        guard let rows = try? await service.archiveDaysOffMain(in: first...last) else { return }
-        written = Set(rows.filter(\.hasSavedContent).map(\.day))
-    }
-}
-
-/// «في مثل هذا اليوم» card (owner, 29 Nov 2026): only the same date in earlier years. A photo fills it; without one, warm paper.
-struct DiaryAnniversaryCard: View {
-    let page: DiaryDisplayDay
-    let yearsAgo: String
-    let labels: MadarDateLabels
-    let excerpt: String?
-    let index: Int
-    let open: () -> Void
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    private static let papers: [[Color]] = [
-        [Color(red: 0.69, green: 0.38, blue: 0.23), Color(red: 0.35, green: 0.18, blue: 0.13)],
-        [Color(red: 0.66, green: 0.49, blue: 0.19), Color(red: 0.36, green: 0.26, blue: 0.11)],
-        [Color(red: 0.18, green: 0.48, blue: 0.39), Color(red: 0.10, green: 0.26, blue: 0.21)],
-        [Color(red: 0.29, green: 0.50, blue: 0.56), Color(red: 0.14, green: 0.25, blue: 0.30)],
-    ]
-
-    var body: some View {
-        let width: CGFloat = typeSize.isAccessibilitySize ? 290 : 196
-        Button(action: open) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(yearsAgo)
-                    .font(.custom("thmanyahsans-Bold", size: 12, relativeTo: .caption))
-                    .foregroundStyle(Color(red: 0.23, green: 0.16, blue: 0.07))
-                    .padding(.horizontal, 9).padding(.vertical, 3)
-                    .background(Color(red: 0.91, green: 0.78, blue: 0.48), in: .capsule)
-                Spacer(minLength: 6)
-                MadarDateLabel(labels, primaryFont: MadarTypography.fine(), secondaryFont: MadarTypography.fine())
-                    .foregroundStyle(.white.opacity(0.8))
-                if let excerpt {
-                    Text(excerpt).font(.custom("thmanyahseriftext-Regular", size: 15, relativeTo: .body))
-                        .foregroundStyle(.white).lineLimit(typeSize.isAccessibilitySize ? 4 : 2).multilineTextAlignment(.leading)
-                }
-                // A photo the import did not carry is named, never invented.
-                if page.photo == nil, page.missingPhotos > 0 {
-                    Label(page.missingPhotos == 1 ? "صورة هذا اليوم لم تُنقل" : page.missingPhotos == 2 ? "صورتا هذا اليوم لم تُنقلا" : "صور هذا اليوم لم تُنقل", systemImage: "photo.on.rectangle.angled")
-                        .font(MadarTypography.fine()).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
-                }
-            }
-            .padding(12)
-            .frame(width: width, height: typeSize.isAccessibilitySize ? nil : 150, alignment: .topLeading)
-            .background {
-                ZStack {
-                    LinearGradient(colors: Self.papers[index % Self.papers.count], startPoint: .topLeading, endPoint: .bottomTrailing)
-                    if let data = page.photo, !typeSize.isAccessibilitySize {
-                        DiaryDataThumbnail(data: data, maxPixel: 420) { image in
-                            image.resizable().scaledToFill().frame(width: width, height: 150).clipped()
-                        }.id(page.photoID?.uuidString ?? page.id)
-                    }
-                    LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.72)], startPoint: .top, endPoint: .bottom)
-                }
-                .accessibilityHidden(true)
-            }
-            .clipShape(.rect(cornerRadius: 20))
-            .contentShape(.rect(cornerRadius: 20))
-        }
-        .buttonStyle(.madarPlain)
-        .accessibilityIdentifier("diary-year-" + page.day.description)
     }
 }
 

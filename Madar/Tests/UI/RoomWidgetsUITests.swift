@@ -84,7 +84,7 @@ import XCTest
         continueAfterFailure=false
         let app=XCUIApplication();app.launchEnvironment=["MADAR_UI_STORE_ID":UUID().uuidString,"MADAR_UI_DIARY_FIXTURE":"home","MADAR_UI_NOW":"2026-10-15T20:00:00+03:00","MADAR_UI_SIZE":"L","MADAR_UI_THEME":"light"];app.launch()
         // The opt-in lives in the diary's own «خصّص المذكرات», section «خارج التطبيق»; the off-by-default gallery is covered by RoomWidgetSnapshotTests.
-        let customize=app.buttons["diary-customize"];XCTAssertTrue(customize.waitForExistence(timeout:25));customize.tap()
+        let customize=app.diaryDoor("diary-customize");XCTAssertTrue(customize.waitForExistence(timeout:25));customize.tap()
         let diarySearch=app.textFields["diary-customize-search"];XCTAssertTrue(diarySearch.waitForExistence(timeout:10));diarySearch.tap();diarySearch.typeText("الودجات")
         let toggle=app.switches["setting-notes.widgetContent"];XCTAssertTrue(toggle.waitForExistence(timeout:10))
         if toggle.switches.firstMatch.exists{toggle.switches.firstMatch.tap()}else{toggle.tap()}
@@ -139,11 +139,11 @@ import XCTest
     func testMihbaraDiaryLineTogglePersists() throws {
         continueAfterFailure=false
         let app=XCUIApplication();app.launchEnvironment=["MADAR_UI_STORE_ID":UUID().uuidString,"MADAR_UI_DIARY_FIXTURE":"home","MADAR_UI_NOW":"2026-10-15T20:00:00+03:00","MADAR_UI_SIZE":"L","MADAR_UI_THEME":"light"];app.launch()
-        let customize=app.buttons["diary-customize"];XCTAssertTrue(customize.waitForExistence(timeout:25));customize.tap()
+        let customize=app.diaryDoor("diary-customize");XCTAssertTrue(customize.waitForExistence(timeout:25));customize.tap()
         let search=app.textFields["diary-customize-search"];XCTAssertTrue(search.waitForExistence(timeout:10));search.tap();search.typeText("سطور الأقسام")
         let toggle=app.switches["diary-auto-mihbara"];XCTAssertTrue(toggle.waitForExistence(timeout:10));XCTAssertEqual(toggle.value as? String,"1")
         toggle.tap();XCTAssertEqual(toggle.value as? String,"0");shot(app,"M6-X01-diary-auto-line-L")
-        app.buttons["diary-customize-back"].tap();XCTAssertTrue(app.buttons["diary-customize"].waitForExistence(timeout:10));app.buttons["diary-customize"].tap()
+        app.buttons["diary-customize-back"].tap();XCTAssertTrue(app.diaryDoor("diary-customize").waitForExistence(timeout:10));app.diaryDoor("diary-customize").tap()
         let reopenedSearch=app.textFields["diary-customize-search"];XCTAssertTrue(reopenedSearch.waitForExistence(timeout:10));reopenedSearch.tap();reopenedSearch.typeText("سطور الأقسام")
         XCTAssertEqual(app.switches["diary-auto-mihbara"].value as? String,"0")
     }

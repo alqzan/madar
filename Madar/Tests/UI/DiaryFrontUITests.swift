@@ -1,7 +1,7 @@
 import XCTest
 
-/// Owner, 29 Nov 2026: the diary opens on its front: one large write button, a quick line, the same day in earlier years only,
-/// today's question and the month (both calendars). No memory-matching menu on the front.
+/// Owner, 4 Dec 2026: the diary opens on a home that looks back: the past days as a strip, three figures and the month, one memory
+/// (the same day in an earlier year only). Today's page waits in a window docked above the tab bar. No memory-matching menu.
 @MainActor final class DiaryFrontUITests: XCTestCase {
     private func launch(_ fixture: String, now: String = "2026-10-15T15:00:00+03:00", unreadablePhoto: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
@@ -20,21 +20,36 @@ import XCTest
         }
     }
 
-    func testFrontShowsWriteQuickLineAnniversaryAndMonth() throws {
+    func testHomeLooksBackWithDockedTodayStripFiguresMonthAndMemory() throws {
         continueAfterFailure = false
-        let app = launch("home")
-        let write = app.buttons["diary-write"]
-        XCTAssertTrue(write.waitForExistence(timeout: 25), app.debugDescription)
-        XCTAssertTrue(app.textFields["diary-quick-line"].exists, app.debugDescription)
-        // The same date a year earlier; a week or a month ago is not offered here.
-        XCTAssertTrue(app.buttons["diary-year-2025-10-15"].waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertFalse(app.buttons["diary-match-menu"].exists, "No matching menu on the front")
-        XCTAssertFalse(app.buttons["diary-day-more"].exists, "The front is not today's page")
-        capture(app, "OWNER-diary-front-L")
+        let app = launch("lookback")
+        let dock = app.buttons["diary-today"]
+        XCTAssertTrue(dock.waitForExistence(timeout: 25), app.debugDescription)
+        XCTAssertTrue(dock.label.contains("صفحة اليوم"), dock.label)
+        XCTAssertTrue(dock.label.contains("كتبت سطرين"), "The dock says what today already holds: \(dock.label)")
+        XCTAssertTrue(dock.isHittable && dock.frame.height >= 44, "One obvious target")
+        // The old front's pieces are gone from the home.
+        XCTAssertFalse(app.textFields["diary-quick-line"].exists, "The home has no field")
+        XCTAssertFalse(app.descendants(matching: .any)["diary-questions-card"].exists, "The questions live on the day page")
+        XCTAssertFalse(app.buttons["diary-match-menu"].exists, "No matching menu on the home")
+        XCTAssertFalse(app.buttons["diary-day-more"].exists, "The home is not today's page")
+        // The strip: yesterday first; a day with nothing written is still there; the last tile opens the archive.
+        let yesterday = app.buttons["diary-strip-day-2026-10-14"]
+        XCTAssertTrue(yesterday.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(yesterday.label.contains("دوام طويل"), yesterday.label)
+        let quiet = app.buttons["diary-strip-day-2026-10-11"]
+        XCTAssertTrue(quiet.exists && quiet.label.contains("لم تكتب"), quiet.label)
+        XCTAssertTrue(app.buttons["diary-strip-all"].exists || app.descendants(matching: .any)["diary-strip"].exists)
+        capture(app, "OWNER-diary-home-L")
+        // This month: days written and the run are derived (fixture: ten days, today and three before it in a row).
+        let days = app.descendants(matching: .any)["diary-month-days"], run = app.descendants(matching: .any)["diary-month-run"]
+        for _ in 0..<4 where !days.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(days.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(days.label.hasPrefix("١٠"), days.label)
+        XCTAssertTrue(run.label.hasPrefix("٤"), run.label)
         let month = app.descendants(matching: .any)["diary-front-month"]
-        for _ in 0..<4 where !month.isOnScreen(in: app) { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(month.exists, app.debugDescription)
-        capture(app, "OWNER-diary-front-month-L")
+        capture(app, "OWNER-diary-home-month-L")
         let day = app.buttons["diary-front-day-2026-10-03"]
         XCTAssertTrue(day.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(app.buttons["diary-front-day-2026-10-20"].exists && !app.buttons["diary-front-day-2026-10-20"].isEnabled, "A future day cannot be opened")
@@ -42,31 +57,62 @@ import XCTest
         XCTAssertTrue(app.buttons["diary-day-more"].waitForExistence(timeout: 10), app.debugDescription)
     }
 
-    func testAnniversaryCardOpensThatDay() throws {
+    func testPastDayTileAndMemoryPushThatDay() throws {
         continueAfterFailure = false
-        let app = launch("home")
+        let app = launch("lookback")
+        let tile = app.buttons["diary-strip-day-2026-10-14"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 25), app.debugDescription)
+        tile.tap()
+        XCTAssertTrue(app.staticTexts["دوام طويل. وصلت البيت قبل العشاء بدقائق."].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "A past day opens to read; the cursor waits for a tap")
+        app.closeDiaryDay()
         let card = app.buttons["diary-year-2025-10-15"]
-        XCTAssertTrue(card.waitForExistence(timeout: 25), app.debugDescription)
+        for _ in 0..<5 where !card.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(card.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(card.label.contains("قبل سنة"), card.label)
         card.tap()
         XCTAssertTrue(app.staticTexts["١٥ أكتوبر ٢٠٢٥"].waitForExistence(timeout: 10), app.debugDescription)
     }
 
-    func testQuickLineLandsOnTodayWithoutOpeningThePage() throws {
+    func testDockedWindowOpensTodayWithTheCursorAndIsRepeatable() throws {
         continueAfterFailure = false
         let app = launch("empty")
-        let field = app.textFields["diary-quick-line"]
-        XCTAssertTrue(field.waitForExistence(timeout: 25), app.debugDescription)
-        XCTAssertEqual(app.buttons["diary-write"].label.contains("اكتب مذكرة اليوم"), true, app.buttons["diary-write"].label)
-        field.tap(); field.typeText("سطر سريع من الواجهة\n")
-        let write = app.buttons["diary-write"]
-        let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "سطر سريع من الواجهة"), object: write)
-        XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 10), .completed, write.label)
-        XCTAssertTrue(write.label.contains("أكمل مذكرة اليوم"), write.label)
-        XCTAssertFalse(app.buttons["diary-day-more"].exists, "The line was added without leaving the front")
-        app.buttons["diary-today"].tap()
-        XCTAssertTrue(app.staticTexts["سطر سريع من الواجهة"].waitForExistence(timeout: 10), app.debugDescription)
+        let dock = app.buttons["diary-today"]
+        XCTAssertTrue(dock.waitForExistence(timeout: 25), app.debugDescription)
+        XCTAssertTrue(dock.label.contains("لم تكتب بعد"), dock.label)
+        dock.tap()
+        XCTAssertTrue(app.textFields["diary-inline-field"].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "The cursor is already in the composer")
+        app.textFields["diary-inline-field"].typeText("سطر من النافذة المثبتة")
+        app.buttons["diary-keyboard-done"].tap()
+        XCTAssertTrue(app.staticTexts["سطر من النافذة المثبتة"].waitForExistence(timeout: 10), app.debugDescription)
+        app.closeDiaryDay()
+        let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "كتبت سطرًا واحدًا"), object: app.buttons["diary-today"])
+        XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 10), .completed, app.buttons["diary-today"].label)
     }
+
+    func testOverflowMenuKeepsEveryOldDoor() throws {
+        continueAfterFailure = false
+        let app = launch("lookback")
+        let more = app.buttons["diary-home-more"]
+        XCTAssertTrue(more.waitForExistence(timeout: 25), app.debugDescription)
+        more.tap()
+        for id in ["diary-days", "diary-home-letters", "diary-customize"] {
+            XCTAssertTrue(app.buttons[id].waitForExistence(timeout: 5), id + " " + app.debugDescription)
+        }
+        app.buttons["diary-days"].tap()
+        XCTAssertTrue(app.buttons["diary-hub-view-menu"].waitForExistence(timeout: 15), app.debugDescription)
+    }
+
+    func testWriteRoutesPushTodayAndYesterday() throws {
+        continueAfterFailure = false
+        let app = launch("lookback")
+        XCTAssertTrue(app.buttons["diary-today"].waitForExistence(timeout: 25), app.debugDescription)
+        app.open(URL(string: "madar://notes/write")!)
+        XCTAssertTrue(app.textViews["diary-editor-text"].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.buttons["diary-day-close"].exists || app.navigationBars.buttons.firstMatch.exists, "Pushed with a way back")
+    }
+
     func testTodaysPhotosPageThroughOneGallery() throws {
         continueAfterFailure = false
         let app = launch("photos")

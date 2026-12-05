@@ -183,46 +183,30 @@ import XCTest
         sleep(2)
         try XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: out).appending(path: "pad-pdf.png"))
     }
-    /// 14 Nov owner (iPad): the diary opens on today's page, with the years and recent days in a column beside it; real assertions.
-    func testDiaryRootOnPadHasASidebarBesideTodaysPage() throws {
+    /// 4 Dec owner (iPad): the diary home has its own wide layout: the past days as one full-width row, the month and the memory side by side beneath it,
+    /// and the docked «صفحة اليوم» window at the foot of the page column.
+    func testDiaryHomeOnPadIsAWideLayoutNotAStretchedPhone() throws {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad)
         XCUIDevice.shared.orientation = .landscapeLeft
         let app = XCUIApplication()
-        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_DIARY_FIXTURE": "entryRoute", "MADAR_UI_DIARY_ROOT": "1",
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_DIARY_FIXTURE": "lookback",
                                  "MADAR_UI_NOW": "2026-10-15T15:00:00+03:00", "MADAR_UI_START_TAB": "notes"]
         app.launch()
-        XCTAssertTrue(app.descendants(matching: .any)["diary-pad-sidebar"].waitForExistence(timeout: 25), app.debugDescription)
-        XCTAssertFalse(app.descendants(matching: .any)["diary-year-strip"].exists, "The inline year strip must not flash into the measured iPad landscape root")
-        XCTAssertTrue(app.staticTexts["السطر الثاني في اليوم نفسه"].waitForExistence(timeout: 10), "Today's page stands beside the sidebar")
-        XCTAssertTrue(app.textFields["diary-inline-field"].exists)
-        let dayTitle = app.staticTexts["diary-day-title"]
-        let secondaryDate = app.staticTexts["diary-day-secondary-date"]
-        XCTAssertTrue(dayTitle.waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertTrue(secondaryDate.exists, app.debugDescription)
-        let window = app.windows.firstMatch
-        XCTAssertTrue(window.exists, app.debugDescription)
-        let side = app.descendants(matching: .any)["diary-pad-sidebar"].frame, field = app.textFields["diary-inline-field"].frame
-        XCTAssertLessThan(side.width, 420, "The sidebar stays a column, not the whole screen")
-        XCTAssertGreaterThan(field.width, 300, "The page keeps real width")
-        XCTAssertLessThan(side.midX, field.midX, "Right to left: the page holds the start edge, the sidebar stands at its left")
-        // A rotation must not rebuild the page or replay a request: today's line is still there and an unfocused field stays keyboard-free.
-        XCUIDevice.shared.orientation = .portrait
-        XCTAssertTrue(app.staticTexts["السطر الثاني في اليوم نفسه"].waitForExistence(timeout: 10))
-        XCTAssertTrue(waitForWindow(app, landscape: false), "Wait for the iPad to finish laying out in portrait")
-        XCTAssertFalse(app.keyboards.firstMatch.exists, "No focus replayed after the rotation")
-        XCUIDevice.shared.orientation = .landscapeLeft
-        XCTAssertTrue(waitForWindow(app, landscape: true), "Wait for the iPad to finish laying out in landscape")
-        XCTAssertTrue(app.descendants(matching: .any)["diary-pad-sidebar"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.keyboards.firstMatch.exists)
-        let bounds = window.frame
-        for (name, element) in [("day title", dayTitle), ("secondary date", secondaryDate), ("writing field", app.textFields["diary-inline-field"])] {
-            let frame = element.frame
-            XCTAssertTrue([frame.minX, frame.minY, frame.width, frame.height].allSatisfy { $0.isFinite }, "The \(name) must have finite geometry")
-            XCTAssertGreaterThanOrEqual(frame.minX, bounds.minX - 1, "The \(name) must remain inside the app window")
-            XCTAssertGreaterThanOrEqual(frame.minY, bounds.minY - 1, "The \(name) must remain inside the app window")
-            XCTAssertLessThanOrEqual(frame.maxX, bounds.maxX + 1, "The \(name) must remain inside the app window")
-            XCTAssertLessThanOrEqual(frame.maxY, bounds.maxY + 1, "The \(name) must remain inside the app window")
-        }
-        let shot = XCTAttachment(screenshot: window.screenshot()); shot.name = "pad-diary-root-window"; shot.lifetime = .keepAlways; add(shot)
+        let strip = app.descendants(matching: .any)["diary-strip"], month = app.descendants(matching: .any)["diary-front-month"]
+        XCTAssertTrue(strip.waitForExistence(timeout: 25), app.debugDescription)
+        XCTAssertTrue(month.waitForExistence(timeout: 10), app.debugDescription)
+        let dock = app.buttons["diary-today"]
+        XCTAssertTrue(dock.waitForExistence(timeout: 10), app.debugDescription)
+        let window = app.windows.firstMatch.frame
+        XCTAssertGreaterThan(strip.frame.width, 300, "The days have real width")
+        XCTAssertLessThan(month.frame.width, window.width * 0.5, "The month is a column, not the whole screen")
+        XCTAssertLessThan(strip.frame.minY, month.frame.minY, "The days run as one full-width row above the month")
+        XCTAssertGreaterThan(month.frame.midX, window.midX - 1, "Right to left: the month holds the start edge beneath the days, the memory stands at its left")
+        XCTAssertLessThan(dock.frame.width, window.width * 0.8, "The dock does not stretch across the iPad")
+        XCTAssertLessThanOrEqual(dock.frame.maxY, window.maxY + 1)
+        let tile = app.buttons["diary-strip-day-2026-10-14"]
+        XCTAssertTrue(tile.exists, app.debugDescription)
+        tile.tap()
+        XCTAssertTrue(app.staticTexts["diary-day-title"].waitForExistence(timeout: 10), app.debugDescription)
     }
 }

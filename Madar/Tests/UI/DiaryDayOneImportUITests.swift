@@ -11,7 +11,7 @@ import XCTest
         app.launch()
         let startupAlert = app.alerts["لم تكتمل العملية"]
         XCTAssertFalse(startupAlert.waitForExistence(timeout: 2), "Startup should not show a notification setup error.")
-        XCTAssertTrue(app.buttons["diary-customize"].waitForExistence(timeout: 25)); app.buttons["diary-customize"].tap()
+        XCTAssertTrue(app.diaryDoor("diary-customize").waitForExistence(timeout: 25)); app.diaryDoor("diary-customize").tap()
         let entry = app.buttons["diary-transfer-import"]; XCTAssertTrue(entry.waitForExistence(timeout: 10)); reveal(entry, app); capture(app, "M3-V09-settings-transfer-L"); entry.tap()
         let choose = app.buttons["dayone-choose"]; XCTAssertTrue(choose.waitForExistence(timeout: 10)); capture(app, "M3-V09-import-L")
         choose.tap()

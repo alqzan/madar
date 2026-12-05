@@ -151,16 +151,17 @@ import XCTest
         app.buttons["diary-editor-save"].tap()
         XCTAssertTrue(app.staticTexts[paragraph].waitForExistence(timeout: 10))
     }
-    func testWriterKeepsSavedContextAndAttachmentsVisible() throws {
+    /// Owner, 5 Dec 2026: the grown surface repeats nothing from the page (no «كتبت في هذه الصفحة» echo, no attachment summary) and has one «تمّ».
+    func testGrownSurfaceHasOneDoneAndNoEcho() throws {
         continueAfterFailure = false
         let app = launch("editor"); app.openDiaryEditorFromHome()
-        let context = app.descendants(matching: .any).matching(identifier: "diary-editor-saved-context").firstMatch
-        XCTAssertTrue(context.waitForExistence(timeout: 10), app.debugDescription)
-        let media = app.descendants(matching: .any).matching(identifier: "diary-editor-saved-media").firstMatch
-        XCTAssertTrue(media.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.textViews["diary-editor-text"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(app.descendants(matching: .any)["diary-editor-saved-context"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["diary-editor-saved-media"].exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "diary-editor-save").count, 1)
         XCTAssertEqual(app.buttons["diary-editor-save"].label, "تمّ")
         XCTAssertFalse(app.buttons["diary-editor-cancel"].exists, "No separate cancel for new words: autosave keeps the draft")
-        capture(app, "OWNER-writing-context-media-L")
+        capture(app, "OWNER-writing-calm-L")
         app.buttons["diary-editor-save"].tap()
         app.closeDiaryDay()
         XCTAssertTrue(app.diaryOpener.waitForExistence(timeout: 10), app.debugDescription)
@@ -202,6 +203,9 @@ import XCTest
     func testSavedMediaPlaybackTranscriptCorrectionAndFilePreview() throws {
         continueAfterFailure = false
         let app = launch("editor"); app.buttons["diary-today"].tap()
+        // Today's dock opens the page with the cursor in the field; the keyboard is put away so the whole flow can be scrolled.
+        let done = app.buttons["diary-keyboard-done"]
+        if done.waitForExistence(timeout: 5) { done.tap() }
         let play = app.buttons["diary-play-33333333-3333-4333-8333-333333330002"]
         for _ in 0..<5 where !play.isHittable { app.swipeUp() }; XCTAssertTrue(play.isHittable); play.tap()
         // The transcript is always on the page; its inline editor replaced the old sheet.

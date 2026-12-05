@@ -51,6 +51,8 @@ struct DiaryVoiceControls: View {
 struct DiaryVoiceFeedback: View {
     @Bindable var controller: DiaryVoiceController
     var showsTranscriptEditor = true
+    /// The day page's composer shows only the live meter and words while a take runs; its outcome is the page's one faint status line.
+    var compact = false
     @Environment(\.roomTheme) private var theme
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -72,21 +74,21 @@ struct DiaryVoiceFeedback: View {
                 .background(.thinMaterial, in: Capsule())
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("diary-voice-live-meter")
-            } else if let media = controller.lastMedia, let duration = media.duration {
+            } else if !compact, let media = controller.lastMedia, let duration = media.duration {
                 Text("مدة التسجيل: " + DiaryDurationFormat.elapsed(duration, digits: AppDiaryService(app: controller.app).digits))
                     .font(MadarTypography.fine()).accessibilityIdentifier("diary-voice-duration")
             }
-            if let title = controller.generatedTitle {
+            if !compact, let title = controller.generatedTitle {
                 Text("عنوان التسجيل: " + title).font(DiaryType.heading).accessibilityIdentifier("diary-voice-title")
             }
-            if !controller.recording, !controller.recordedAudioLevels.isEmpty {
+            if !compact, !controller.recording, !controller.recordedAudioLevels.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("مستوى الصوت عبر التسجيل").font(MadarTypography.fine())
                     DiaryAudioLevelChart(samples: controller.recordedAudioLevels)
                 }.accessibilityElement(children: .contain).accessibilityIdentifier("diary-voice-level-history")
             }
-            if !controller.insightStatus.isEmpty { Text(controller.insightStatus).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk) }
-            if !controller.message.isEmpty { Text(controller.message).font(MadarTypography.caption()).accessibilityIdentifier("diary-voice-status") }
+            if !compact, !controller.insightStatus.isEmpty { Text(controller.insightStatus).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk) }
+            if !compact || controller.microphoneDenied, !controller.message.isEmpty { Text(controller.message).font(MadarTypography.caption()).accessibilityIdentifier("diary-voice-status") }
             DiaryLiveWords(controller: controller)
             if !controller.partialText.isEmpty { Text(controller.partialText).font(DiaryType.writing).foregroundStyle(.secondary) }
             if controller.converting { Button { controller.cancelConversion() } label: { Text("ألغِ التحويل؛ أبقِ الصوت").font(MadarTypography.caption()).frame(minHeight: 44).contentShape(Rectangle()) }.accessibilityIdentifier("diary-voice-cancel") }

@@ -18,7 +18,9 @@ import XCTest
         let more = app.buttons["diary-day-more"]
         XCTAssertTrue(more.waitForExistence(timeout: 10), app.debugDescription)
         more.tap()
-        let item = app.buttons[id]
+        // Menu rows are found by their Arabic label as well: the simulator does not always carry a row's identifier.
+        let labels = ["diary-day-read": "اقرأ", "diary-day-review": "محاسبة اليوم", "diary-day-questions": "أسئلة الكتابة"]
+        let item = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@", id, labels[id] ?? id)).firstMatch
         XCTAssertTrue(item.waitForExistence(timeout: 5), app.debugDescription)
         item.tap()
     }
@@ -97,7 +99,7 @@ import XCTest
         continueAfterFailure = false
         let app = launch("periods")
         // «أيامك» sits on the diary home itself since 14 Nov.
-        let archive = app.buttons["diary-days"]
+        let archive = app.diaryDoor("diary-days")
         XCTAssertTrue(archive.waitForExistence(timeout: 25), app.debugDescription); archive.tap()
         let menu = app.buttons["diary-hub-view-menu"]; XCTAssertTrue(menu.waitForExistence(timeout: 15), app.debugDescription); menu.tap()
         let calendar = app.buttons["diary-hub-view-calendar"]; XCTAssertTrue(calendar.waitForExistence(timeout: 5), app.debugDescription); calendar.tap()
@@ -112,6 +114,8 @@ import XCTest
     func testHomeQuestionsComeFromTheArabicBank() throws {
         continueAfterFailure = false
         let app = launch("home")
+        // 4 Dec 2026: the questions are not on the home; they are one tap away on today's page («المزيد»).
+        openToday(app); openMenuItem(app, "diary-day-questions")
         let card = app.descendants(matching: .any)["diary-questions-card"]
         XCTAssertTrue(card.waitForExistence(timeout: 25), app.debugDescription)
         app.buttons["diary-questions-reflective"].tap()

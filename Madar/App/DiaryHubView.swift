@@ -28,6 +28,8 @@ struct DiaryHubView: View {
     @State private var loadAttempt = 0
     @State private var injectedArchiveReadFailure = false
     @State private var initialRouteApplied = false
+    /// The routed tab can reach the hub a moment after it opens (the cover first renders with none); a tab the person already chose is never taken back by it.
+    @State private var tabChosenByPerson = false
     @State private var handledLetterRoute: UUID?
     /// Per-day counts and the written-day set, built once when the archive loads: twelve month tiles used to rebuild them on every redraw.
     @State private var dayCounts: [GregorianDay: Int] = [:]
@@ -63,6 +65,7 @@ struct DiaryHubView: View {
                         ForEach(Self.mainTabs, id: \.0) { id, title in
                             let selected = id == "timeline" ? Self.dayViews.contains(tab) : tab == id
                             Button {
+                                tabChosenByPerson = true
                                 tab = id
                             } label: {
                                 Text(title).font(MadarTypography.caption()).frame(minHeight: 44).foregroundStyle(
@@ -78,7 +81,7 @@ struct DiaryHubView: View {
                     HStack {
                         Menu {
                             ForEach(Self.dayViewOptions, id: \.0) { id, title in
-                                Button { tab = id } label: {
+                                Button { tabChosenByPerson = true; tab = id } label: {
                                     if tab == id { Label(title, systemImage: "checkmark") } else { Text(title) }
                                 }.accessibilityIdentifier("diary-hub-view-" + id)
                             }
@@ -196,7 +199,10 @@ struct DiaryHubView: View {
                     }
                 }
                 .onChange(of: initialTab) { _, target in
-                    if let target, tabs.contains(where: { $0.0 == target }) { tab = target; initialRouteApplied = true }
+                    if let target, tabs.contains(where: { $0.0 == target }) {
+                        if initialRouteApplied || !tabChosenByPerson { tab = target }
+                        initialRouteApplied = true
+                    }
                 }
                 .task(id: "\(app.prayerRevision)-\(loadAttempt)-\(canReadDiary)") {
                     guard canReadDiary else { return }
@@ -223,7 +229,7 @@ struct DiaryHubView: View {
                         travelDays = (try? service.travelDays()) ?? []
                         failure = nil
                         if !initialRouteApplied, let initialTab, tabs.contains(where: { $0.0 == initialTab }) {
-                            tab = initialTab
+                            if !tabChosenByPerson { tab = initialTab }
                             initialRouteApplied = true
                         }
                     } catch is CancellationError {

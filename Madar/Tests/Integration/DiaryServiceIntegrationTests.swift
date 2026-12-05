@@ -186,4 +186,36 @@ import UIKit
         XCTAssertThrowsError(try service.hasWelcomed())
     }
 
+    // The home's «هذا الشهر» figures (4 Dec 2026). Expected values are worked out by hand from the day list below, not from the code.
+    func testHomeRunCountsWrittenDaysInARowAndAnOpenTodayDoesNotBreakIt() throws {
+        let today = try GregorianDay(year: 2026, month: 10, day: 15)
+        func days(_ offsets: [Int]) -> Set<GregorianDay> { Set(offsets.map { today.adding(days: -$0) }) }
+        let floor = today.adding(days: -30)
+        // Written today, yesterday and the two days before, then a gap: a run of four.
+        XCTAssertEqual(AppDiaryService.writtenRun(days([0, 1, 2, 3, 5, 6]), today: today, floor: floor).days, 4)
+        // Today still open: the run that ended yesterday stands (three days: 1, 2, 3).
+        XCTAssertEqual(AppDiaryService.writtenRun(days([1, 2, 3, 5]), today: today, floor: floor).days, 3)
+        // Nothing yesterday and nothing today: no run.
+        XCTAssertEqual(AppDiaryService.writtenRun(days([2, 3]), today: today, floor: floor).days, 0)
+        // Only today.
+        XCTAssertEqual(AppDiaryService.writtenRun(days([0]), today: today, floor: floor).days, 1)
+        // A run that reaches the oldest day read says so, so the caller reads further back.
+        let long = AppDiaryService.writtenRun(days(Array(0...30)), today: today, floor: floor)
+        XCTAssertEqual(long.days, 31); XCTAssertTrue(long.reachedFloor)
+        XCTAssertFalse(AppDiaryService.writtenRun(days([0, 1, 2]), today: today, floor: floor).reachedFloor)
+    }
+
+    func testHomeCountsDaysWrittenThisMonthUpToTodayAndWordsAreTheOwnersTokens() throws {
+        let today = try GregorianDay(year: 2026, month: 10, day: 15)
+        let month = (1...31).map { try! GregorianDay(year: 2026, month: 10, day: $0) }
+        // Days 1, 3, 15 and 20 hold writing; the 20th is still to come, so only three count.
+        let written = Set([1, 3, 15, 20].map { try! GregorianDay(year: 2026, month: 10, day: $0) })
+        XCTAssertEqual(AppDiaryService.writtenDays(in: month, through: today, written: written), 3)
+        // A word is a run between spaces holding a letter or a digit.
+        XCTAssertEqual(AppDiaryService.wordCount("سوّت أمي المرقوق"), 3)
+        XCTAssertEqual(AppDiaryService.wordCount("وصلت ١٦:٤٠ — ثم نمت"), 4)
+        XCTAssertEqual(AppDiaryService.wordCount("  \n —  "), 0)
+        XCTAssertEqual(AppDiaryService.wordCount(""), 0)
+    }
+
 }
