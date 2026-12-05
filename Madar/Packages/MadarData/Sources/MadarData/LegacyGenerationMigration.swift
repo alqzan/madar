@@ -156,7 +156,7 @@ import SwiftData
 
         let rows = try migrateCopiedV2Generation(staging, root: root, pointer: pointer)
         guard try MadarContainerFactory.storeVersion(at: staging) == MadarSchema.version else { throw BackupOperationError.invalidManagedStore }
-        try RecordValidator.validate(rows)
+        try RecordValidator.validateReportingAll(rows)
         let ready = GenerationReady(version: 1, generationID: journal.newID,
             recordsHash: try RecordFingerprint.hash(rows), createdAt: Date())
         try DurableFiles.encode(ready, to: staging.appendingPathComponent("GenerationReady.json"))

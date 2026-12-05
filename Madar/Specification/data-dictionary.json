@@ -715,8 +715,12 @@
             "siri",
             "control",
             "import",
-            "aging"
-          ]
+            "aging",
+            "shortcut",
+            "spotlight",
+            "system"
+          ],
+          "note": "\"system\" is the source of a prayer row emptied by the prayer-records removal (App/Madar scrubContent); \"shortcut\" and \"spotlight\" are the other command sources the log handler can stamp (fixed 5 Dec 2026)"
         },
         {
           "name": "tripID",
