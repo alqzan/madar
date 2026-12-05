@@ -27,6 +27,8 @@ struct MadarLaunchPlaceholder: View {
     let prayerNotifications = PrayerNotificationCoordinator()
     private(set) var session: AppSession?
     private(set) var startupError: String?
+    /// The raw error behind `startupError` (type, case and field names only; the copy button on the recovery screen adds it).
+    private(set) var startupDiagnostic: String?
     var pendingURL: URL?
     var pendingSpotlightBookID: UUID?
     @ObservationIgnored weak var backgroundBackups: AppBackupBackgroundTasks?
@@ -51,16 +53,16 @@ struct MadarLaunchPlaceholder: View {
         guard session == nil, let group = MadarPlatform.dataDirectory else { return }
         do {
             let aside = try StartupRecovery.setAsideStore(groupDirectory: group)
-            startupError = nil
+            startupError = nil; startupDiagnostic = nil
             await load()
             if session == nil {
-                let failure = startupError
+                let failure = startupError, diagnostic = startupDiagnostic
                 try StartupRecovery.putBack(aside, groupDirectory: group)
-                startupError = failure
+                startupError = failure; startupDiagnostic = diagnostic
             } else {
                 session?.errorMessage = "فُتح مخزن جديد. لاستعادة بياناتك افتح الإعدادات ← النسخ الاحتياطي واختر نسخة."
             }
-        } catch { startupError = madarUserMessage(error) }
+        } catch { startupError = madarUserMessage(error); startupDiagnostic = String(reflecting: error) }
     }
     private func openSession() async {
         do {
@@ -121,7 +123,7 @@ struct MadarLaunchPlaceholder: View {
             await opened.runLegacyHabitTrialIfRequested()
             await opened.runLegacyPersonalTrialIfRequested()
 #endif
-            session = opened; startupError = nil
+            session = opened; startupError = nil; startupDiagnostic = nil
             await backgroundBackups?.reschedule(using: backup)
             await opened.reconcileSpotlightIndex()
             do { try await opened.drainInbox() }
@@ -130,7 +132,7 @@ struct MadarLaunchPlaceholder: View {
             if let pendingURL { opened.open(pendingURL); self.pendingURL = nil }
             if let pendingSpotlightBookID { opened.openSpotlightBook(pendingSpotlightBookID); self.pendingSpotlightBookID = nil }
             await MadarIntentHandoff.shared.attach { [weak opened] request in await opened?.handleIntentRequest(request) ?? false }
-        } catch { startupError = madarUserMessage(error) }
+        } catch { startupError = madarUserMessage(error); startupDiagnostic = String(reflecting: error) }
     }
 
 }

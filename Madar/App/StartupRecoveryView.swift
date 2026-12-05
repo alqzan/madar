@@ -6,6 +6,7 @@ import MadarData
 /// and restore from Settings.
 struct StartupRecoveryView: View {
     let error: String
+    var diagnostic: String? = nil
     let groupDirectory: URL?
     let retry: () -> Void
     let startFresh: () async -> Void
@@ -62,7 +63,7 @@ struct StartupRecoveryView: View {
     private var details: String {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
-        return "Madar \(version) (\(build)) · \(MadarPlatform.systemDescription)\n\(error)"
+        return "Madar \(version) (\(build)) · \(MadarPlatform.systemDescription)\n\(error)" + (diagnostic.map { "\n\($0)" } ?? "")
     }
     private func title(_ item: StartupRecovery.Candidate) -> String {
         switch item.source {

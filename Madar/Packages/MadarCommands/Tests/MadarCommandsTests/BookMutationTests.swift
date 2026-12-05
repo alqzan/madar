@@ -286,6 +286,9 @@ import MadarData
         #expect(importedNote.isPrivate && importedNote.link == "general" && importedNote.targetID == imported.id)
         #expect(importedNote.text == "ملاحظة خاصة")
         #expect(importedLink.source == "goodreads" && importedLink.sourceID == "42" && importedLink.targetID == imported.id)
+        // What a Goodreads import writes must pass the data dictionary: the V19→V20 store migration validates every stored row, and a source
+        // the dictionary did not list stopped the app from opening on the owner's phone (5 Dec 2026).
+        try RecordValidator.validate(RecordBridge.all(context))
         let archived = try JSONDecoder().decode([String: String].self, from: #require(importedLink.unmappedJSON))
         #expect(archived["Year Published"] == "2020" && archived["My Review"] == nil && archived["Private Notes"] == nil)
 

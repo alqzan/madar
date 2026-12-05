@@ -506,13 +506,8 @@
           "type": "String",
           "optional": false,
           "default": "running",
-          "enum": [
-            "running",
-            "done",
-            "partial",
-            "failed",
-            "cancelled"
-          ]
+          "enum": ["running", "done", "partial", "failed", "cancelled", "applied"],
+          "note": "\"applied\" is the value the Goodreads import wrote before 5 Dec 2026; rows already stored keep it, new imports write \"done\""
         },
         {
           "name": "summaryJSON",
@@ -541,7 +536,7 @@
       "invariants": [],
       "merge": "row LWW; when two links merge, their targets are merged too (loser target → winner target)",
       "seed": null,
-      "note": "migration (myDream) key for every model; Day One/Goodreads use native source fields",
+      "note": "migration (myDream) key for every model; the Goodreads import links each book to its CSV row (source goodreads, owner build 90 fix); Day One uses native source fields",
       "amendedBy": null,
       "relationships": [
         {
@@ -563,7 +558,8 @@
           "optional": false,
           "default": "myDream",
           "enum": [
-            "myDream"
+            "myDream",
+            "goodreads"
           ]
         },
         {

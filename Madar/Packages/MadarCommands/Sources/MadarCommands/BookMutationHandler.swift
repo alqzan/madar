@@ -134,7 +134,7 @@ private struct GoodreadsImportSummary: Codable {
 
             let options = GoodreadsImportOptions(cutoffYear: cutoffYear, missingDateShelf: missingDateShelf, selectedMatches: selectedMatches)
             let batch = ImportBatch(); batch.id = id; batch.kind = "goodreads"; batch.fileName = fileName; batch.fileHash = sha256
-            batch.startedAt = now; batch.finishedAt = now; batch.status = "applied"
+            batch.startedAt = now; batch.finishedAt = now; batch.status = "done"
             batch.optionsJSON = try JSONEncoder().encode(options)
             var createdCount = 0, updatedCount = 0
             let batchChangeIndex = changes.count

@@ -113,7 +113,7 @@ private struct MadarSceneContent: View {
                     #endif
                 }
                 else if let startupError {
-                    StartupRecoveryView(error: startupError,
+                    StartupRecoveryView(error: startupError, diagnostic: runtime.startupDiagnostic,
                                         groupDirectory: MadarPlatform.dataDirectory,
                                         retry: { Task { await runtime.load() } },
                                         startFresh: { await runtime.startWithFreshStore() })
