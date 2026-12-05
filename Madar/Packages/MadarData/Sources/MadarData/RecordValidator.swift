@@ -41,7 +41,12 @@ public enum RecordValidator {
                 guard let value = record.fields[field.name] else { add(field.name); continue }
                 if value == .null { if !field.optional { add(field.name) }; continue }
                 if let range = field.range, let number = value.number, (range[0].map { number < $0 } ?? false) || (range[1].map { number > $0 } ?? false) { add(field.name, "\(number)"); continue }
-                if let values = field.values, !values.contains(value.string ?? "") { add(field.name, String((value.string ?? "?").prefix(40))); continue }
+                if let values = field.values {
+                    // An array field (weekdays) keeps its words in the elements: each one must be listed, an empty array is fine.
+                    if let items = value.array {
+                        if let bad = items.first(where: { !values.contains($0.string ?? "") }) { add(field.name, String((bad.string ?? "?").prefix(40))); continue }
+                    } else if !values.contains(value.string ?? "") { add(field.name, String((value.string ?? "?").prefix(40))); continue }
+                }
                 if field.type == "String" || field.type == "String?" { if value.string == nil { add(field.name); continue } }
                 if field.type == "[String]" || field.type == "[String]?" { if value.array?.allSatisfy({ $0.string != nil }) != true { add(field.name); continue } }
                 if field.type == "Int" || field.type == "Int?" { if !(value.number.map { $0.isFinite && $0.rounded() == $0 && $0 >= Double(Int.min) && $0 < Double(Int.max) } ?? false) { add(field.name); continue } }

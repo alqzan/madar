@@ -346,18 +346,19 @@ M7 still needs owner-device/system acceptance, measured real-device Release perf
 
 # Handovers
 
-## Handover — «تعذّر فتح مدار» (ثلاثة مخالفات في ترحيل V20، إصلاح عاجل) — 2026-12-05 — Claude
+## Handover — «تعذّر فتح مدار» (خمس مخالفات في ترحيل V20، إصلاح عاجل) — 2026-12-05 — Claude
 
 ### Works now
 
 - **السبب:** أول فتح لمخزن V20 يرحّل V19 ويتحقق من **كل** صف (حتى المحذوف) مقابل القاموس، ويتوقف عند أول مخالف. وجدنا ثلاثة قيم كتبها التطبيق نفسه ولا يسردها القاموس: `ImportLink.source="goodreads"` و`ImportBatch.status="applied"` (استيراد Goodreads، بناء ٩٢) ثم **`PrayerLog.source="system"`** (دالة حذف سجلات الصلاة `scrubContent` تختم به كل سجل صلاة محذوف، فكل سجلات صلاتك المحذوفة تحمله). ظهر الثالث في بناء ٩٢ بنص «`invalidValue("source")`» من زر النسخ. المخزن لم يتغيّر في أي محاولة لأن المؤشر لا ينتقل إلا بعد النجاح: بياناتك سليمة.
 - **الإصلاح (بناء ٩٣):** القاموس (نسختاه المتطابقتان) يقبل `goodreads`، و`applied` قديمة للدفعة، و`system` و`shortcut` و`spotlight` لمصدر سجل الصلاة (الأخيران يختمهما معالج السجل من `CommandSource`). استيراد Goodreads يكتب `done`.
+- **مخالفتان أخريان وجدهما تدقيق Opus (بقراءة الكود وأكدتُهما بتجربة):** خلل في المدقّق نفسه: كل مصفوفة `HabitPolicy.weekdays`/`restWeekdays` (حتى الفارغة) كانت تُرفض لأن قائمة الكلمات تُطبَّق على الحقل كله، فكل عادة أسبوعية تمنع الفتح والنسخ الاحتياطي؛ والقيمة `abstain` («عادة تركتها») لـ `HabitPolicy.measure` غير مسرودة. المدقّق صار يفحص عناصر المصفوفة، والقاموس يسرد `abstain`.
 - **تشخيص كامل:** ترحيل V20 يجمع **كل** المخالفات ويذكرها مجمّعة (`PrayerLog.source=system ×٣٢٠; …`: النموذج والحقل والكلمة المخالفة، بلا نصوص حرة) في الخطأ الذي ينسخه زر «انسخ تفاصيل الخطأ»، فلو بقيت مخالفة أخرى نعرفها كلها بجولة واحدة.
 - لا تحذف التطبيق ولا تعيد تثبيته.
 
 ### Verified
 
-- `PrayerSourceMigrationTests` (٤) و`GoodreadsRowsMigrationTests` (٢): مخازن V19 فيها صفوف Goodreads وقبور صلاة مصدرها system/shortcut/spotlight تُفتح عبر `ManagedDataStore`؛ **تفشل بدون إصلاح القاموس بالخطأ نفسه** (`3 rows: PrayerLog.source=system ×1; …`) وتمر معه؛ اختبار يشغّل الكاتب الحقيقي `removeAllPrayerRecords` ثم يتحقق من الناتج بالقاموس. MadarData ١٨٣/١٨٣، MadarCommands ٣٦٠/٣٦٠، بناء التطبيق، ودخان `verify-smoke.sh`.
+- `PrayerSourceMigrationTests` (٤) و`GoodreadsRowsMigrationTests` (٢): مخازن V19 فيها صفوف Goodreads وقبور صلاة مصدرها system/shortcut/spotlight تُفتح عبر `ManagedDataStore`؛ **تفشل بدون إصلاح القاموس بالخطأ نفسه** (`3 rows: PrayerLog.source=system ×1; …`) وتمر معه؛ اختبار يشغّل الكاتب الحقيقي `removeAllPrayerRecords` ثم يتحقق من الناتج بالقاموس. MadarData ١٨٦/١٨٦ (اختبارات `HabitPolicyValidationTests` الثلاثة تفشل دون الإصلاح بـ `HabitPolicy.weekdays=? ×2; measure=abstain ×1`)، MadarCommands ٣٦٠/٣٦٠، بناء التطبيق، ودخان `verify-smoke.sh`.
 - فحص ثابت يترجم أنواع `enum` النصية في الكود ويقارنها بقيم القاموس (لا كتابات حرفية فقط): لا مخالفة أخرى مخزّنة غير المذكورة.
 
 ### Differences left / Not verified

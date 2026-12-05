@@ -4739,12 +4739,7 @@
           "type": "String",
           "optional": false,
           "default": "once",
-          "enum": [
-            "once",
-            "count",
-            "duration",
-            "health"
-          ]
+          "enum": ["once", "count", "duration", "health", "abstain"]
         },
         {
           "name": "unit",
