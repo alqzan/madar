@@ -23,6 +23,8 @@ struct QuranHomeSessionFlow: View {
     @State private var error: String?
     @State private var showDayClose = false
     @State private var showKhatmaMoment = false
+    /// «معي مصحفي» (owner, 4 Dec 2026): the session keeps its steps, timer and grades but shows no mushaf text.
+    private var paper: Bool { QuranMushafMode.isPaper(service.app) }
     var body: some View {
         Group {
             if showDayClose {
@@ -30,9 +32,9 @@ struct QuranHomeSessionFlow: View {
             } else if let qiyam = state.qiyam {
                 QuranQiyamSessionView(state: state, qiyam: qiyam, busy: busy, action: perform, close: keepDraft)
             } else if state.drill != nil {
-                QuranDrillView(service: service, initial: state, close: closeSession)
+                QuranDrillView(service: service, initial: state, close: closeSession, paper: paper)
             } else if let coach = state.coach {
-                QuranHifzCoachView(state: state, coach: coach, busy: busy, action: perform, close: keepDraft)
+                QuranHifzCoachView(state: state, coach: coach, busy: busy, action: perform, close: keepDraft, paper: paper)
             } else { legacyBody }
         }
         .alert("لم تكتمل العملية", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("تمّ") { error = nil } } message: { Text(error ?? "") }
@@ -55,7 +57,8 @@ struct QuranHomeSessionFlow: View {
                     if verse.hidden {
                         Button("اكشف " + verse.title) { perform(.reveal(ayahID: verse.id, wordIndex: nil)) }
                             .font(MadarTypography.body()).frame(maxWidth: .infinity, minHeight: 50).background(theme.color("hifzTint"), in: .rect(cornerRadius: 14))
-                    } else if let name = state.page?.postScriptName { Text(verse.text).font(.custom(name, size: 23.3)).lineSpacing(14).frame(maxWidth: .infinity, alignment: .leading) }
+                    } else if paper { Text(verse.title).font(MadarTypography.body()).frame(maxWidth: .infinity, alignment: .leading) }
+                    else if let name = state.page?.postScriptName { Text(verse.text).font(.custom(name, size: 23.3)).lineSpacing(14).frame(maxWidth: .infinity, alignment: .leading) }
                     else { Text("تعذّر تحميل هذا الوجه").font(MadarTypography.body()) }
                 } }
             }

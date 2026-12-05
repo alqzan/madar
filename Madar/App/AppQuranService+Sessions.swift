@@ -170,8 +170,8 @@ extension AppQuranService {
             }
             // Coach learning reveals stay hints. Only blind recitation records a slip.
             let explicitMistake: Bool = if case .mistake = action { true } else { false }
-            // A word slip is recorded once per session; pressing the same word again does not add a second slip.
-            if let word, explicitMistake, draft.mistakes.contains(where: { $0.kind == .mistake && $0.key == QuranMistakeKey(ayahID: ayah, wordIndex: word) }) {
+            // A slip is recorded once per session: pressing the same word, or the same ayah in «معي مصحفي», again adds nothing.
+            if explicitMistake, draft.mistakes.contains(where: { $0.kind == .mistake && $0.key == QuranMistakeKey(ayahID: ayah, wordIndex: word) }) {
                 return .active(try await sessionState(value))
             }
             if draft.coachStage == .blindRecitation && (draft.kind == .hifz || explicitMistake) {
@@ -441,6 +441,7 @@ extension AppQuranService {
             state.grades = draft.grades.map { QuranUIPageGrade(page: $0.page, title: "الوجه " + numerals.string($0.page), grade: (QuranUIGrade(rawValue: $0.rating.storedRaw) ?? .good), explanation: "جيد مقترح؛ عدّل تقييمك") }
         }
         state.coach?.flaggedWords = Set(draft.mistakes.compactMap { mistake in mistake.key.wordIndex.map { QuranUICoach.wordKey(mistake.key.ayahID, $0) } })
+        state.coach?.slipAyahs = Set(draft.mistakes.filter { $0.kind == .mistake && $0.key.wordIndex == nil }.map(\.key.ayahID))
         return state
     }
 }

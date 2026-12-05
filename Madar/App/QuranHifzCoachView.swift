@@ -2,6 +2,7 @@ import SwiftUI
 import MadarDesign
 import MadarQuran
 import MadarCore
+import MadarCommands
 
 struct QuranHifzCoachView: View {
     let state: QuranUISessionState
@@ -9,19 +10,25 @@ struct QuranHifzCoachView: View {
     let busy: Bool
     let action: (QuranUISessionAction) -> Void
     let close: () -> Void
+    /// «معي مصحفي» (owner, 4 Dec 2026): the page is in the reader's hands. The coach shows where to read, the step, a timer
+    /// and the grades, and slips are logged by ayah number; no mushaf text is drawn.
+    var paper = false
     @Environment(\.roomTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var gradePill
     @State private var sheet: CoachSheet?
     @State private var fullPage = false
-    private enum CoachSheet: String, Identifiable { case methods, exit; var id: String { rawValue } }
+    private enum CoachSheet: String, Identifiable { case methods, exit, slips; var id: String { rawValue } }
+    private var digits: MadarNumberFormatter { MadarNumberFormatter(style: state.numeralLocale.contains("latn") ? .western : .hindi) }
     private func font(_ size: CGFloat, bold: Bool = false) -> Font {
         .custom(bold ? "thmanyahsans-Bold" : "thmanyahsans-Regular", size: size, relativeTo: .body)
     }
     var body: some View {
         VStack(spacing: 0) {
             if !fullPage { header }
-            if let page = state.page {
+            if paper {
+                paperPanel
+            } else if let page = state.page {
                 QuranCoachPage(page: page, coach: coach, stage: state.stage, reveal: { action(.reveal(ayahID: $0, wordIndex: nil)) },
                     markWord: { action(.mistake(ayahID: $0, wordIndex: $1)) }, medinaStyle: true)
                     .allowsHitTesting(!fullPage).accessibilityHidden(fullPage)
@@ -76,6 +83,8 @@ struct QuranHifzCoachView: View {
                         }.buttonStyle(.madarPlain).accessibilityLabel(state.primaryTitle)
                             .accessibilityIdentifier("quran-session-advance")
                     }.padding(.horizontal, 14).padding(.bottom, 12).disabled(busy)
+                } else if paper {
+                    paperControls.padding(.top, 12).padding(.horizontal, 12).padding(.bottom, 10)
                 } else {
                     controls.padding(.top, 12).padding(.horizontal, 12).padding(.bottom, 10)
                 }
@@ -87,6 +96,7 @@ struct QuranHifzCoachView: View {
         .statusBarHidden().persistentSystemOverlays(.hidden)
         .onAppear { if coach.pastDay { sheet = .exit } }
         .sheet(item: $sheet) { route in
+            if route == .slips { slipsSheet } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(route == .methods ? (coach.review ? "طريقة المراجعة" : "طريقة الحفظ") : "الجلسة")
@@ -137,6 +147,7 @@ struct QuranHifzCoachView: View {
             .presentationDetents([.height(route == .methods ? 410 : 460), .large])
             .presentationDragIndicator(.visible).environment(\.layoutDirection, .rightToLeft)
             .interactiveDismissDisabled(coach.pastDay)
+            }
         }
     }
     private func sheetButton(_ title: String, id: String, perform: @escaping () -> Void) -> some View {
@@ -161,11 +172,15 @@ struct QuranHifzCoachView: View {
                     }
                 }.frame(maxWidth: 156)
             }.frame(maxWidth: .infinity)
+            if paper {
+                Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
+            } else {
             Button { fullPage = true } label: {
                 Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 15))
                     .frame(width: 44, height: 44)
             }.buttonStyle(.madarPlain).accessibilityLabel("عرض الصفحة كاملة")
                 .accessibilityIdentifier("quran-session-full-page")
+            }
         }.padding(.horizontal, 12).padding(.bottom, 10)
             .accessibilityElement(children: .contain)
     }
@@ -196,5 +211,150 @@ struct QuranHifzCoachView: View {
             }.buttonStyle(.madarPlain).accessibilityLabel(coach.review ? "تعثّرت" : "تلقين الآية").accessibilityIdentifier("quran-session-hint")
                 .disabled(coach.bridge || state.stage == .grading || (coach.review && coach.flaggedAyahs.contains(coach.activeAyahID)))
         }.padding(8).background(theme.surface, in: Capsule()).disabled(busy)
+    }
+
+    // MARK: «معي مصحفي»
+    /// The session's ayahs on the page in hand (yesterday's ayahs while the bridge runs).
+    private var paperAyahs: [Int] {
+        if let page = state.page?.page, let catalog = try? QuranResources.catalog() {
+            let ids = catalog.ayahs(on: page).map(\.id).filter(coach.plannedAyahs.contains)
+            if !ids.isEmpty { return ids }
+        }
+        return coach.pageAyahs.isEmpty ? coach.plannedAyahs.sorted() : coach.pageAyahs
+    }
+    private var paperFacts: QuranPassageFacts? {
+        guard let first = paperAyahs.first, let last = paperAyahs.last, let range = try? QuranAyahRange(first: first, last: last) else { return nil }
+        return QuranPaperCopy.facts(range)
+    }
+    private var readOnlyPage: Bool { coach.caption.hasPrefix("قراءة فقط") }
+    /// Slips are recorded only while reciting covered (the service's rule): hifz «تسميع مستور» and review.
+    private var canLogSlip: Bool { !coach.bridge && !readOnlyPage && (state.stage == .covered || state.stage == .review) }
+    private var paperCaption: String {
+        let ayah = coach.activeAyahNumber
+        if coach.bridge { return "سمّع ورد أمس من حفظك، ثم ابدأ ورد اليوم" }
+        switch state.stage {
+        case .repetition: return "افتح مصحفك على الآية " + ayah + " وكرّرها وهي أمامك"
+        case .lineStarts: return "انظر في أوائل الأسطر من مصحفك، ثم سمّع الآية " + ayah
+        case .recall: return "أغلق مصحفك وسمّع الآية " + ayah + "، وانظر فيه عند الحاجة"
+        case .covered: return "أغلق مصحفك وسمّع الوجه كله، وسجّل كل تعثّر"
+        case .review: return readOnlyPage ? coach.caption : "أغلق مصحفك وسمّع هذا الوجه، وسجّل كل تعثّر"
+        case .grading: return state.method == "readGrade" ? "اقرأ الورد من مصحفك، ثم قيّم قراءتك" : "تقييم مقترح من تعثّرك؛ يمكنك تغييره"
+        default: return coach.caption
+        }
+    }
+    private var slippedNumbers: [Int] {
+        guard let catalog = try? QuranResources.catalog() else { return [] }
+        return paperAyahs.filter(coach.slipAyahs.contains).compactMap { catalog.ayah(id: $0)?.ayahNumber }
+    }
+    private var paperPanel: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                QuranPaperCard {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Label(coach.bridge ? "ورد أمس من مصحفك" : "من مصحفك", systemImage: "book.closed")
+                            .font(font(12, bold: true)).foregroundStyle(theme.secondaryInk)
+                        if let facts = paperFacts { QuranPaperPassageView(facts: facts, digits: digits, nameSize: 24) }
+                    }
+                }
+                .accessibilityElement(children: .contain).accessibilityIdentifier("quran-paper-session-card")
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(coach.stageTitle).font(font(12, bold: true)).foregroundStyle(theme.color(coach.review ? "reviewText" : "hifzText"))
+                    Text(paperCaption).font(quranSerif(22)).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("quran-session-stage")
+                }
+                .accessibilityElement(children: .combine)
+                if state.stage == .repetition, state.method == "coach", coach.target > 0, !coach.bridge {
+                    HStack(spacing: 7) {
+                        ForEach(0..<coach.target, id: \.self) { index in
+                            Circle().fill(index < coach.repetition ? theme.color("hifz") : theme.color("track")).frame(width: 12, height: 12)
+                        }
+                    }
+                    .animation(reduceMotion ? nil : .snappy, value: coach.repetition)
+                    .accessibilityElement().accessibilityLabel("كرّرتها " + digits.string(coach.repetition) + " من " + digits.string(coach.target))
+                    .accessibilityIdentifier("quran-paper-repetitions")
+                }
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    if let start = state.startedAt {
+                        TimelineView(.periodic(from: .now, by: 1)) { context in
+                            let seconds = max(0, Int(prayerUITestClock(context.date).timeIntervalSince(start)))
+                            Label(digits.localized(String(format: "%02d:%02d", seconds / 60, seconds % 60)), systemImage: "timer").monospacedDigit()
+                        }
+                        .font(font(15, bold: true)).foregroundStyle(theme.secondaryInk)
+                        .accessibilityLabel("مدة الجلسة").accessibilityIdentifier("quran-paper-timer")
+                    }
+                    Spacer(minLength: 0)
+                    if !slippedNumbers.isEmpty {
+                        Label("تعثّرت في " + (slippedNumbers.count == 1 ? "الآية " : "الآيات ") + slippedNumbers.map { digits.string($0) }.joined(separator: "، "), systemImage: "flag.fill")
+                            .font(font(13, bold: true)).foregroundStyle(theme.color("dueText"))
+                            .accessibilityIdentifier("quran-paper-slips")
+                    }
+                }
+            }
+            .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 20)
+            .frame(maxWidth: 680).frame(maxWidth: .infinity)
+        }
+        .scrollIndicators(.hidden)
+        .frame(maxHeight: .infinity)
+    }
+    private var paperControls: some View {
+        HStack(spacing: 8) {
+            if canLogSlip {
+                Button { sheet = .slips } label: {
+                    Label("تعثّرت", systemImage: "flag").font(font(13, bold: true))
+                        .padding(.horizontal, 16).frame(minHeight: 52)
+                        .background(theme.color("track").opacity(0.4), in: Capsule()).contentShape(Capsule())
+                }.buttonStyle(.madarPlain).accessibilityHint("سجّل الآية التي تعثّرت فيها").accessibilityIdentifier("quran-paper-slip")
+            }
+            Button {
+                // A covered review page is recited whole from memory; one tap opens its grade, suggested from the slips.
+                action(state.stage == .review ? .advance : state.primaryAction)
+            } label: {
+                Text(state.stage == .review ? "سمّعت الوجه" : state.primaryTitle).font(font(14, bold: true)).multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, minHeight: 52).foregroundStyle(theme.onAccent)
+                    .background(theme.accent, in: Capsule())
+            }.buttonStyle(.madarPlain).accessibilityIdentifier("quran-session-advance")
+        }.padding(8).background(theme.surface, in: Capsule()).disabled(busy)
+    }
+    private var slipsSheet: some View {
+        let catalog = try? QuranResources.catalog()
+        let records = paperAyahs.compactMap { catalog?.ayah(id: $0) }
+        var surahs: [Int] = []
+        for record in records where surahs.last != record.surahID { surahs.append(record.surahID) }
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("أين تعثّرت؟").font(.custom("Amiri-Bold", size: 25, relativeTo: .title2))
+                Text("اختر رقم الآية في الوجه الذي تسمّعه.").font(font(14)).foregroundStyle(theme.secondaryInk)
+                ForEach(surahs, id: \.self) { surah in
+                    let group = records.filter { $0.surahID == surah }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("سورة " + (group.first?.surahNameArabic ?? "")).font(font(14, bold: true))
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 60), spacing: 8)], spacing: 8) {
+                            ForEach(group, id: \.id) { record in
+                                let marked = coach.slipAyahs.contains(record.id)
+                                Button { action(.mistake(ayahID: record.id, wordIndex: nil)) } label: {
+                                    HStack(spacing: 4) {
+                                        if marked { Image(systemName: "flag.fill").font(.system(size: 11)) }
+                                        Text(digits.string(record.ayahNumber)).font(font(16, bold: true))
+                                    }
+                                    .frame(maxWidth: .infinity, minHeight: 48)
+                                    .foregroundStyle(marked ? theme.color("dueText") : theme.ink)
+                                    .background(marked ? theme.color("dueTint") : theme.surface, in: .rect(cornerRadius: 14))
+                                    .overlay { RoundedRectangle(cornerRadius: 14).stroke(marked ? theme.color("due") : theme.line, lineWidth: 1) }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.madarPlain).disabled(marked || busy)
+                                .accessibilityLabel("الآية " + digits.string(record.ayahNumber) + (marked ? "، سُجّل التعثّر" : ""))
+                                .accessibilityIdentifier("quran-paper-slip-\(record.id)")
+                            }
+                        }
+                    }
+                }
+                sheetButton("تمّ", id: "quran-paper-slip-done") { }
+            }.padding(24).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.5), trigger: coach.slipAyahs)
+        .foregroundStyle(theme.ink).presentationBackground(theme.background)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible).environment(\.layoutDirection, .rightToLeft)
     }
 }

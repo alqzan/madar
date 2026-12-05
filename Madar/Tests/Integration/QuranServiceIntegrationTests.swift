@@ -274,6 +274,28 @@ import MadarCommands
         XCTAssertEqual(rows.first?.mistakes, 1)
         let coverage = try await review.load(); XCTAssertEqual(coverage.coverageFraction, 2.0 / 604)
     }
+    /// «معي مصحفي» (owner, 4 Dec 2026): a slip is logged by ayah, with no word tapped on a page. Pressing the same ayah
+    /// again adds nothing, the ayah is marked, and «سمّعت الوجه» (advance without reveals) grades the page from that one slip,
+    /// as the reveal path above does.
+    func testPaperAyahSlipIsStoredOnceMarkedAndGradesThePage() async throws {
+        let (app, service, root) = try fixture(); defer { try? FileManager.default.removeItem(at: root) }
+        try await seedTwoPages(service)
+        let review = AppQuranService(session: app, clock: service.clock)
+        let state = try await review.start(kind: .review, stepID: nil, range: nil, rakaat: nil, spotID: nil)
+        XCTAssertEqual(state.page?.page, 2)
+        _ = try await review.session(draftID: state.id, action: .mistake(ayahID: 8, wordIndex: nil))
+        guard case .active(let marked) = try await review.session(draftID: state.id, action: .mistake(ayahID: 8, wordIndex: nil)) else { return XCTFail("A slip keeps the draft") }
+        XCTAssertEqual(try review.savedDraft(state.id).draft.mistakes.count, 1, "the same ayah counts once")
+        XCTAssertEqual(marked.coach?.slipAyahs, [8])
+        guard case .active(let graded) = try await review.session(draftID: state.id, action: .advance) else { return XCTFail("Recited page opens its grade") }
+        XCTAssertEqual(graded.stage, .grading); XCTAssertEqual(graded.page?.page, 2)
+        XCTAssertEqual(graded.grades.first?.grade, .good)
+        _ = try await review.session(draftID: state.id, action: .commitPartial)
+        let rows = try ModelContext(app.container).fetch(FetchDescriptor<HifzSession>()).filter { $0.kind == "review" }
+        XCTAssertEqual(rows.first?.mistakes, 1)
+        let events = try ModelContext(app.container).fetch(FetchDescriptor<MistakeEvent>()).filter { $0.deletedAt == nil && $0.kind == "mistake" }
+        XCTAssertEqual(events.map(\.ayahId), [8]); XCTAssertEqual(events.map(\.wordIndex), [nil])
+    }
     private func seedTwoPages(_ service: AppQuranService) async throws {
         try await service.perform(.savePlan(QuranUIPlanInput(startAyah: 1, unit: .page, amount: 2, rhythm: .balanced, restDay: "none", missPolicy: "ask")))
         let start = try await service.start(kind: .hifz, stepID: nil, range: nil, rakaat: nil, spotID: nil)

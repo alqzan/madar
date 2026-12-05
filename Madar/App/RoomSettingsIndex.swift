@@ -33,7 +33,7 @@ enum RoomSettingsIndex {
         .diary: ["notes.memorySize", "notes.match", "notes.noMemory", "notes.yearsBack", "notes.showPhoto", "notes.showPlace", "notes.showAutoSections",
                  "notes.sinceMetrics", "notes.includeDayOne", "notes.dictationFirst", "notes.serverDictationConsent", "notes.secondInk", "notes.ramadanStyle",
                  "notes.fridayStyle", "notes.autoLines", "notes.widgetContent"],
-        .quran: ["quran.hifzLevel", "quran.reviewLevel", "quran.restDay", "quran.reviewSchedule", "quran.wirdReminder"],
+        .quran: ["quran.hifzLevel", "quran.reviewLevel", "quran.restDay", "quran.reviewSchedule", "quran.wirdReminder", "quran.mushafMode"],
     ]
     static var allKeys: Set<String> { Set(keys.values.flatMap { $0 }) }
 

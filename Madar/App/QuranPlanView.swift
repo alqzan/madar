@@ -28,7 +28,7 @@ struct QuranPlanView: View {
     private func dayReadKey(at instant: Date) -> [Int] {
         [Int(instant.timeIntervalSince1970 / 60), app.quranRevision, app.quranRevision, isFrontRoom ? 1 : 0]
     }
-    private let resetKeys = ["quran.hifzLevel", "quran.reviewLevel", "quran.restDay", "quran.wirdReminder", "quran.reviewSchedule"]
+    private let resetKeys = ["quran.hifzLevel", "quran.reviewLevel", "quran.restDay", "quran.wirdReminder", "quran.reviewSchedule", QuranMushafMode.key]
     init(service: AppQuranService, close: @escaping () -> Void, initialSettingKey: String? = nil,
          onSetupPresentationChange: @escaping (Bool) -> Void = { _ in }) {
         self.service = service
@@ -73,6 +73,8 @@ struct QuranPlanView: View {
                             choiceRow("يوم الراحة", key: "quran.restDay", options: QuranUIRestDays.days + [("none","بلا")], dot: nil)
                             line; choiceRow("التذكير", key: "quran.wirdReminder", options: [("afterFajr","بعد الفجر"),("afterAsr","بعد العصر"),("afterIsha","بعد العشاء"),("off","بلا")], dot: nil)
                             line; choiceRow("جدول المراجعة", key: "quran.reviewSchedule", options: [("spaced","متباعدة"),("fixedJuzDaily","جزء يوميًا"),("fixedManzilWeekly","المنازل الأسبوعية")])
+                            // Owner 4 Dec 2026: also one tap on the book in the Quran header.
+                            line; choiceRow("المصحف", key: QuranMushafMode.key, options: [("app","مصحف التطبيق"),("paper","معي مصحفي")], dot: nil)
                         }
                     }
                     Button { showSetup = true } label: { Text(overview.input == nil ? "ابدأ خطة الحفظ" : "عدّل خطة الحفظ").font(quranFont(14, bold: true)).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle()) }.accessibilityIdentifier("quran-plan-edit")

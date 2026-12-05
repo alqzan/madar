@@ -212,6 +212,8 @@ struct QuranUICoach: Sendable {
     var review = false
     var flaggedAyahs: Set<Int> = []
     var flaggedWords: Set<String> = []
+    /// Ayahs with a whole-ayah slip in this session, hifz or review; «معي مصحفي» marks them in its ayah list.
+    var slipAyahs: Set<Int> = []
     /// Review only, from the page's own record: a mastered page that is not far gets one whole-page check; a far page (RQ4) is taken ayah by ayah.
     var quickCheck = false
     var farPage = false

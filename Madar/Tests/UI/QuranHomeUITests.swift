@@ -203,6 +203,62 @@ import XCTest
         XCTAssertTrue(app.staticTexts["quran-plan-forecast"].waitForExistence(timeout: 10))
     }
 
+    /// «معي مصحفي» (owner, 4 Dec 2026): one tap on the book in the header. In paper mode «المصحف» and the session say where
+    /// to read (surah, ayahs, page, juz) and draw no mushaf; tapping the book again brings the app's mushaf back.
+    func testPaperMushafModeShowsWhereToReadAndTogglesBack() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light",
+            "MADAR_UI_NOW": "2026-10-15T15:00:00+03:00", "MADAR_UI_QURAN_FIXTURE": "home"]
+        app.launch()
+        let toggle = app.buttons["quran-mushaf-mode"]
+        XCTAssertTrue(app.buttons["quran-begin"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(toggle.label, "المصحف مفتوح في التطبيق")
+        toggle.tap()
+        XCTAssertTrue(waitLabel(toggle, "معي مصحف ورقي"), app.debugDescription)
+        attach(app, "quran-paper-mode-header-L")
+
+        let mushafTool = app.buttons["quran-tool-mushaf"]
+        for _ in 0..<4 where !mushafTool.isHittable { app.swipeUp(velocity: .slow) }
+        mushafTool.tap()
+        let card = app.descendants(matching: .any)["quran-paper-card"]
+        XCTAssertTrue(card.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "quran-paper-pages").firstMatch.label.hasPrefix("الوجه"), app.debugDescription)
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "quran-paper-juz").firstMatch.label.contains("الجزء"), app.debugDescription)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH %@", "quran-paper-surah-")).firstMatch.exists, app.debugDescription)
+        XCTAssertFalse(app.descendants(matching: .any)["quran-mushaf-page"].exists, "paper mode draws no mushaf page")
+        attach(app, "quran-paper-mode-card-L")
+        app.buttons["quran-paper-close"].tap()
+        XCTAssertFalse(card.waitForExistence(timeout: 2))
+
+        // The session keeps its steps and grades, with the passage named instead of the page drawn.
+        for _ in 0..<4 where !app.buttons["quran-begin"].isHittable { app.swipeDown(velocity: .slow) }
+        app.buttons["quran-begin"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["quran-paper-session-card"].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.buttons["quran-session-advance"].exists, app.debugDescription)
+        XCTAssertFalse(app.buttons["quran-session-full-page"].exists, app.debugDescription)
+        app.buttons["quran-session-close"].tap()
+        let keep = app.buttons["quran-session-keep"]
+        XCTAssertTrue(keep.waitForExistence(timeout: 5), app.debugDescription)
+        keep.tap()
+
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10), app.debugDescription)
+        for _ in 0..<4 where !toggle.isHittable { app.swipeDown(velocity: .slow) }
+        toggle.tap()
+        XCTAssertTrue(waitLabel(toggle, "المصحف مفتوح في التطبيق"), app.debugDescription)
+        for _ in 0..<4 where !mushafTool.isHittable { app.swipeUp(velocity: .slow) }
+        mushafTool.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["quran-mushaf-page"].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertFalse(card.exists)
+        app.terminate()
+    }
+
+    private func waitLabel(_ element: XCUIElement, _ label: String) -> Bool {
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: element)
+        return XCTWaiter.wait(for: [expectation], timeout: 8) == .completed
+    }
+
     private func waitSelected(_ button: XCUIElement) {
         let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "محدد"), object: button)
         XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 8), .completed)

@@ -1778,6 +1778,28 @@
    "preset": true
   },
   {
+   "key": "quran.mushafMode",
+   "owner": "quran",
+   "section": "الجلسة",
+   "title": "المصحف",
+   "type": "choice",
+   "default": "app",
+   "scope": "sync",
+   "options": [
+    {
+     "value": "app",
+     "label": "مصحف التطبيق"
+    },
+    {
+     "value": "paper",
+     "label": "معي مصحفي"
+    }
+   ],
+   "note": "«معي مصحفي»: يدلّك التطبيق على الموضع (السورة والآيات والوجه والجزء) ولا يعرض نص المصحف؛ رابط وجه صريح يفتح مصحف التطبيق",
+   "storage": "Setting (synced)",
+   "preset": true
+  },
+  {
    "key": "quran.defaultTafsirBook",
    "owner": "quran",
    "section": "مرجع الورد",

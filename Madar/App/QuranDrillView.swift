@@ -6,10 +6,12 @@ import MadarDesign
 struct QuranDrillView: View {
     let service: AppQuranService
     let close: () -> Void
+    /// «معي مصحفي»: the spot is named (surah, ayah, page, word number), recited from memory and checked in the reader's own mushaf.
+    let paper: Bool
     /// Owned here: each spot is a new draft, and writing it back to the home's cover item would re-present the cover.
     @State private var state: QuranUISessionState
-    init(service: AppQuranService, initial: QuranUISessionState, close: @escaping () -> Void) {
-        self.service = service; self.close = close; _state = State(initialValue: initial)
+    init(service: AppQuranService, initial: QuranUISessionState, close: @escaping () -> Void, paper: Bool = false) {
+        self.service = service; self.close = close; self.paper = paper; _state = State(initialValue: initial)
     }
     @Environment(\.roomTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -120,6 +122,16 @@ struct QuranDrillView: View {
                 Spacer(minLength: 8)
                 Text(card.timesLabel).font(font(12)).foregroundStyle(theme.color("dueText"))
             }
+            if paper {
+                Rectangle().fill(theme.color("line")).frame(height: 1).padding(.top, 14)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(card.hiddenIndex.map { "الكلمة رقم " + service.numerals.string($0 + 1) + " من الآية" } ?? "الآية كاملة")
+                        .font(font(20, bold: true)).accessibilityIdentifier("quran-drill-paper-spot")
+                    Text(card.revealed ? "هل أصبت كما في مصحفك؟" : "قلها من حفظك، ثم انظر في مصحفك.")
+                        .font(font(14)).foregroundStyle(theme.secondaryInk).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.top, 20).padding(.bottom, 6)
+            } else {
             if let prompt = card.prompt {
                 Text("قبلها · للتلقين").font(font(13)).foregroundStyle(theme.secondaryInk).padding(.top, 18)
                 Text(prompt).font(.custom(card.fontName, size: 19, relativeTo: .body)).foregroundStyle(theme.secondaryInk)
@@ -145,6 +157,7 @@ struct QuranDrillView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(card.revealed ? card.words.joined(separator: " ") : (card.hiddenIndex == nil ? "الآية مستورة" : "الكلمة مستورة"))
             .accessibilityIdentifier("quran-drill-ayah")
+            }
             HStack(spacing: 8) {
                 Text("نجاحان متتاليان يُغلقانه").font(font(13)).foregroundStyle(theme.secondaryInk)
                 ForEach(0..<card.mastery, id: \.self) { index in
@@ -177,7 +190,7 @@ struct QuranDrillView: View {
         Group {
             if let card {
                 if !card.revealed {
-                    primary("قلتها · اكشف", id: "quran-drill-reveal") {
+                    primary(paper ? "قلتها، نظرت في مصحفي" : "قلتها · اكشف", id: "quran-drill-reveal") {
                         if let ayah = state.mistakeAyahID { run { try await act(.reveal(ayahID: ayah, wordIndex: nil)) } }
                     }
                 } else {

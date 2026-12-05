@@ -495,3 +495,127 @@ struct QuranWirdReferenceView: View {
         .custom(bold ? "thmanyahsans-Bold" : "thmanyahsans-Regular", size: size, relativeTo: .body)
     }
 }
+
+// MARK: - «معي مصحفي» (owner, 4 Dec 2026)
+
+/// The reader holds a paper mushaf: Madar says where to read and keeps the session, but shows no mushaf text.
+/// An explicit page link (`madar://quran/page/N`) and the index still open the app's mushaf: the reader asked to look.
+enum QuranMushafMode {
+    static let key = "quran.mushafMode"
+    @MainActor static func isPaper(_ app: AppSession) -> Bool { app.string(key) == "paper" }
+}
+
+struct QuranPaperReferenceRequest: Identifiable {
+    let id = UUID()
+    let range: QuranAyahRange
+    let title: String
+}
+
+enum QuranPaperCopy {
+    /// «الوجه ٥»، «الوجهان ٥ و٦»، «الأوجه ٥ إلى ٩»: a one- or two-page step is not «الأوجه».
+    static func pages(_ from: Int, _ to: Int, _ n: MadarNumberFormatter) -> String {
+        if from == to { return "الوجه " + n.string(from) }
+        if to == from + 1 { return "الوجهان " + n.string(from) + " و" + n.string(to) }
+        return "الأوجه " + n.string(from) + " إلى " + n.string(to)
+    }
+    static func juz(_ values: [Int], _ n: MadarNumberFormatter) -> String {
+        guard let first = values.first, let last = values.last else { return "" }
+        if first == last { return "الجزء " + n.string(first) }
+        if values.count == 2 { return "الجزآن " + n.string(first) + " و" + n.string(last) }
+        return "الأجزاء " + n.string(first) + " إلى " + n.string(last)
+    }
+    static func ayahs(_ segment: QuranPassageFacts.SurahSegment, _ n: MadarNumberFormatter) -> String {
+        segment.firstAyah == segment.lastAyah ? "الآية " + n.string(segment.firstAyah)
+            : "من الآية " + n.string(segment.firstAyah) + " إلى الآية " + n.string(segment.lastAyah)
+    }
+    /// Partial first and last lines make the count approximate, so it always reads «نحو».
+    static func lines(_ count: Int, _ n: MadarNumberFormatter) -> String {
+        "نحو " + arabicCount(count, ["سطر واحد", "سطرين", "أسطر", "سطرًا"], n)
+    }
+    static func facts(_ range: QuranAyahRange) -> QuranPassageFacts? {
+        (try? QuranResources.catalog())?.passageFacts(range)
+    }
+}
+
+/// Where the passage is in a printed mushaf: surah, ayahs, page, juz and about how many lines. No Quran text.
+struct QuranPaperPassageView: View {
+    let facts: QuranPassageFacts
+    let digits: MadarNumberFormatter
+    var nameSize: CGFloat = 26
+    @Environment(\.roomTheme) private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(facts.segments, id: \.surahID) { segment in
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("سورة " + segment.surahName).font(quranSerif(nameSize))
+                        .accessibilityIdentifier("quran-paper-surah-\(segment.surahID)")
+                    Text(QuranPaperCopy.ayahs(segment, digits)).font(quranFont(15, bold: true))
+                        .foregroundStyle(theme.color("hifzText"))
+                        .accessibilityIdentifier("quran-paper-ayahs-\(segment.surahID)")
+                }
+                .accessibilityElement(children: .combine)
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { chips }
+                VStack(alignment: .leading, spacing: 8) { chips }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var chips: some View {
+        if let first = facts.pages.first, let last = facts.pages.last {
+            chip(QuranPaperCopy.pages(first, last, digits), icon: "book.closed", id: "quran-paper-pages")
+        }
+        chip(QuranPaperCopy.juz(facts.juz, digits), icon: "square.stack", id: "quran-paper-juz")
+        if let lines = facts.lineCount, lines > 0 {
+            chip(QuranPaperCopy.lines(lines, digits), icon: "text.justify", id: "quran-paper-lines")
+        }
+    }
+
+    private func chip(_ text: String, icon: String, id: String) -> some View {
+        Label(text, systemImage: icon).font(quranFont(13, bold: true)).lineLimit(1)
+            .padding(.horizontal, 12).frame(minHeight: 34)
+            .foregroundStyle(theme.color("hifzText"))
+            .background(theme.color("hifzTint"), in: Capsule())
+            .accessibilityIdentifier(id)
+    }
+}
+
+/// «المصحف» in paper mode: one calm card that says where today's reading is.
+struct QuranPaperReferenceSheet: View {
+    let request: QuranPaperReferenceRequest
+    let digits: MadarNumberFormatter
+    let close: () -> Void
+    @Environment(\.roomTheme) private var theme
+
+    var body: some View {
+        let facts = QuranPaperCopy.facts(request.range)
+        VStack(alignment: .leading, spacing: 20) {
+            Label(request.title + " من مصحفك", systemImage: "book.closed")
+                .font(quranFont(13, bold: true)).foregroundStyle(theme.secondaryInk)
+                .accessibilityIdentifier("quran-paper-title")
+            if let facts {
+                QuranPaperPassageView(facts: facts, digits: digits)
+            } else {
+                Text("تعذّر تحديد موضع هذا الورد.").font(quranFont(14))
+            }
+            Spacer(minLength: 0)
+            Button(action: close) {
+                Text("تمّ").font(quranFont(15, bold: true)).foregroundStyle(theme.onAccent)
+                    .frame(maxWidth: .infinity, minHeight: 50).background(theme.accent, in: Capsule()).contentShape(Capsule())
+            }
+            .buttonStyle(.madarPlain).accessibilityIdentifier("quran-paper-close")
+        }
+        .padding(24).padding(.top, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .foregroundStyle(theme.ink)
+        .background(theme.surface)
+        // Sized to the card, so no empty half-sheet: about 80 points for each surah the passage crosses.
+        .presentationDetents([.height(300 + CGFloat(max(1, facts?.segments.count ?? 1)) * 80), .large]).presentationDragIndicator(.visible)
+        .environment(\.layoutDirection, .rightToLeft)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("quran-paper-card")
+    }
+}

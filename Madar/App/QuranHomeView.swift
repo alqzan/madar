@@ -31,6 +31,8 @@ struct QuranHomeView: View {
     /// The page travels with the presentation: an `isPresented` cover read `readerPage` stale, so links opened page 1.
     @State private var mushaf: QuranMushafRequest?
     @State private var reference: QuranWirdReferenceRequest?
+    /// «معي مصحفي»: where to read in the reader's own mushaf, instead of the app's mushaf.
+    @State private var paperCard: QuranPaperReferenceRequest?
     @State private var showOutside = false
     @State private var showWeek = false
     @State private var logInitialTab: QuranLogTab = .week
@@ -89,6 +91,7 @@ struct QuranHomeView: View {
         var id: String { switch self { case .step(let step): "step-" + step.id; case .hadith: "hadith" } }
     }
     private var theme: RoomTheme { RoomTheme(room: "quran", dark: colorScheme == .dark) }
+    private var paper: Bool { QuranMushafMode.isPaper(service.app) }
     private var next: QuranUIStep? { state?.steps.first { !$0.completed && $0.available } }
     private var readyIncomingRoute: Route? {
         guard scenePhase == .active, isFrontRoom, state != nil else { return nil }
@@ -268,6 +271,10 @@ struct QuranHomeView: View {
             QuranMushafView(service: service, initialPage: request.page, initialAyah: request.ayah, close: { mushaf = nil })
                 .environment(\.roomTheme, theme).environment(\.layoutDirection, .rightToLeft)
         }
+        .sheet(item: $paperCard) { request in
+            QuranPaperReferenceSheet(request: request, digits: service.numerals, close: { paperCard = nil })
+                .environment(\.roomTheme, theme)
+        }
         .fullScreenCover(item: $reference) { request in
             QuranWirdReferenceView(request: request, digits: service.numerals, app: service.app, close: { reference = nil })
                 .environment(\.roomTheme, theme)
@@ -300,13 +307,7 @@ struct QuranHomeView: View {
             Button("تمّ") { acknowledgeError() }
         } message: { Text(error ?? "") }
     }
-    /// «الوجه ٥»، «الوجهان ٥ و٦»، «الأوجه ٥ إلى ٩»: a one- or two-page step is not «الأوجه».
-    private func pagesRange(_ from: Int, _ to: Int) -> String {
-        let n = service.numerals
-        if from == to { return "الوجه " + n.string(from) }
-        if to == from + 1 { return "الوجهان " + n.string(from) + " و" + n.string(to) }
-        return "الأوجه " + n.string(from) + " إلى " + n.string(to)
-    }
+    private func pagesRange(_ from: Int, _ to: Int) -> String { QuranPaperCopy.pages(from, to, service.numerals) }
     private func serif(_ size: CGFloat) -> Font { .custom("Amiri-Bold", size: size, relativeTo: size > 26 ? .largeTitle : .title2) }
     private func bodyFont(_ size: CGFloat, bold: Bool = false) -> Font { .custom(bold ? "thmanyahsans-Bold" : "thmanyahsans-Regular", size: size, relativeTo: .body) }
     private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -333,10 +334,11 @@ struct QuranHomeView: View {
                 }.buttonStyle(.madarPlain).accessibilityIdentifier("quran-streak")
             }
             // FB-39: the plan (amount, reminder, rest day, missed-day choice) is always one tap away, not only behind a streak pill.
+            mushafModeToggle
             if state.plan != nil {
                 Button { showPlan = true } label: { Label("خطّتك", systemImage: "slider.horizontal.3").font(bodyFont(12, bold: true)).frame(minHeight: 44) }
                     .buttonStyle(.madarPlain).accessibilityIdentifier("quran-open-plan").madarTourAnchor(.quranPlan)
-            } else {
+            } else if !paper || paperRequest(state) != nil {
                 Button { openMushaf(state) } label: {
                     Label("المصحف", systemImage: "book")
                         .font(bodyFont(14, bold: true))
@@ -347,6 +349,30 @@ struct QuranHomeView: View {
                 }.buttonStyle(.madarPlain).accessibilityIdentifier("quran-tool-mushaf").madarTourAnchor(.mushaf)
             }
         }.padding(.horizontal, 8)
+    }
+    /// Owner 4 Dec 2026: one tap switches between the app's mushaf (open book) and «معي مصحفي» (closed book).
+    /// The setting writes like any other (undoable, reset in «خطّتك»); tapping again switches back.
+    private var mushafModeToggle: some View {
+        Button {
+            service.app.set(.string(paper ? "app" : "paper"), key: QuranMushafMode.key)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: paper ? "book.closed" : "book")
+                    .font(.system(size: 16, weight: .medium))
+                    .contentTransition(.symbolEffect(.replace))
+                if paper { Text("معي مصحفي").font(bodyFont(12, bold: true)) }
+            }
+            .foregroundStyle(paper ? theme.color("hifzText") : theme.secondaryInk)
+            .padding(.horizontal, paper ? 12 : 0).frame(minWidth: 44, minHeight: 36)
+            .background(paper ? theme.color("hifzTint") : .clear, in: Capsule())
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.madarPlain)
+        .sensoryFeedback(.selection, trigger: paper)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: paper)
+        .accessibilityLabel(paper ? "معي مصحف ورقي" : "المصحف مفتوح في التطبيق")
+        .accessibilityHint(paper ? "المس لتفتح مصحف التطبيق" : "المس إذا كان معك مصحف ورقي")
+        .accessibilityIdentifier("quran-mushaf-mode")
     }
     private func coverage(_ state: QuranRoomState) -> some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -504,14 +530,18 @@ struct QuranHomeView: View {
             }
             if step.kind == .hifz, let ayahRange = step.ayahRange {
                 // FB-33: the wird's tafsir opens on the page itself, its first ayah lit and explained.
-                Button { mushaf = .init(page: (try? QuranResources.catalog().ayah(id: ayahRange.first)?.page) ?? step.range?.fromPage ?? 1, ayah: ayahRange.first) } label: {
-                    Label("تفسير الورد", systemImage: "book.closed")
+                // «معي مصحفي»: the same button says where the wird is in the reader's own mushaf.
+                Button {
+                    if paper { paperCard = .init(range: ayahRange, title: step.title) }
+                    else { mushaf = .init(page: (try? QuranResources.catalog().ayah(id: ayahRange.first)?.page) ?? step.range?.fromPage ?? 1, ayah: ayahRange.first) }
+                } label: {
+                    Label(paper ? "موضع الورد" : "تفسير الورد", systemImage: "book.closed")
                         .font(bodyFont(11, bold: true)).padding(.horizontal, 10).frame(minHeight: 44)
                         .foregroundStyle(theme.color("hifzText"))
                         .background(theme.color("hifzTint"), in: Capsule())
                 }
                 .buttonStyle(.madarPlain)
-                .accessibilityLabel("مراجع الورد، " + step.detail)
+                .accessibilityLabel((paper ? "موضع الورد، " : "مراجع الورد، ") + step.detail)
                 .accessibilityIdentifier("quran-step-reference-" + step.id)
             }
             }.padding(.horizontal, step.id == next?.id ? 10 : 0).padding(.vertical, step.id == next?.id ? 6 : 0)
@@ -551,8 +581,8 @@ struct QuranHomeView: View {
         card {
             VStack(spacing: 12) {
                 HStack(alignment: .top, spacing: 4) {
-                    if state.plan != nil {
-                        tool("المصحف", icon: "book", id: "mushaf") { openMushaf(state) }.madarTourAnchor(.mushaf)
+                    if state.plan != nil, !paper || paperRequest(state) != nil {
+                        tool("المصحف", icon: paper ? "book.closed" : "book", id: "mushaf") { openMushaf(state) }.madarTourAnchor(.mushaf)
                     }
                     tool("الفهرس", icon: "line.3.horizontal.decrease", id: "index") { showIndex = true }
                     tool("مراجعة حرة", icon: "arrow.left.arrow.right", id: "free") { showFree = true }
@@ -566,7 +596,14 @@ struct QuranHomeView: View {
         }
     }
     private func openMushaf(_ state: QuranRoomState) {
+        if paper, let request = paperRequest(state) { paperCard = request; return }
         mushaf = .init(page: state.steps.first(where: { $0.kind == .hifz })?.range?.fromPage ?? 1)
+    }
+    /// «معي مصحفي»: today's wird, as its own ayahs. A review step is not used: its page range is the lowest and highest of
+    /// spaced pages, not one passage, so a card from it would name pages and lines that are not today's reading.
+    private func paperRequest(_ state: QuranRoomState) -> QuranPaperReferenceRequest? {
+        guard let step = state.steps.first(where: { $0.kind == .hifz && $0.ayahRange != nil }), let range = step.ayahRange else { return nil }
+        return .init(range: range, title: step.title)
     }
     private func tool(_ title: String, icon: String, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) { VStack(spacing: 8) { Image(systemName: icon).font(.system(size: 18)).frame(height: 24); Text(title).font(bodyFont(11, bold: true)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }.frame(maxWidth: .infinity, minHeight: 74, alignment: .top).contentShape(Rectangle()) }.buttonStyle(.madarPlain).accessibilityIdentifier("quran-tool-" + id)
@@ -610,12 +647,13 @@ struct QuranHomeView: View {
         active != nil || showDayClose || showSetup || showFree || showQiyam || showPlanSetup
     }
     private var hasReplaceableQuranPresentation: Bool {
-        detail != nil || mushaf != nil || reference != nil || showOutside || showWeek || showPlan || showIndex || showStrength
+        detail != nil || mushaf != nil || reference != nil || paperCard != nil || showOutside || showWeek || showPlan || showIndex || showStrength
     }
     private func dismissReplaceableQuranPresentations() {
         detail = nil
         mushaf = nil
         reference = nil
+        paperCard = nil
         showOutside = false
         showWeek = false
         showPlan = false
@@ -685,8 +723,9 @@ struct QuranHomeView: View {
         if state == nil || isTodayShortcut { try await refresh() }
         if route.path.isEmpty {
             // The room link returns to the home; sessions, setup and free reading keep their own save paths.
-            detail = nil; mushaf = nil; reference = nil; showOutside = false; showIndex = false; showWeek = false; showPlan = false; showStrength = false
+            detail = nil; mushaf = nil; reference = nil; paperCard = nil; showOutside = false; showIndex = false; showWeek = false; showPlan = false; showStrength = false
         }
+        // An explicit page link opens the app's mushaf even in «معي مصحفي»: the reader asked to look at that page.
         else if route.path.first == "page", let number = Int(route.path.last ?? "") { mushaf = .init(page: number) }
         else if route.path.first == "fihris" { indexInitialUnit = .surah; indexInitialItemID = nil; indexRouteRequestID = UUID(); showIndex = true }
         else if route.path.first == "juz", let number = route.path.last {
