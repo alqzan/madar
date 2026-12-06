@@ -59,6 +59,7 @@
 		10BA9ACCEDE467D0114EF478 /* AppQuranService+Drill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52735133758CAE2D8945A464 /* AppQuranService+Drill.swift */; };
 		10E989C733CF0BD664884E19 /* AppQuranService+Qiyam.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65E4E79D7D71F6C863BFFA03 /* AppQuranService+Qiyam.swift */; };
 		1177B8DC5ED3E330D0DD6BA8 /* MadarWatchSnapshotPublisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = EEDFADC516743BAC45F607A6 /* MadarWatchSnapshotPublisher.swift */; };
+		119A16CBDF61C8BB399BCA08 /* AppMediaCloud.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BECCADE717E0B4A2412C688 /* AppMediaCloud.swift */; };
 		12346E55292384CAF610C4F2 /* DiaryPhotoViewer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55AEBE884B936AF7F8602754 /* DiaryPhotoViewer.swift */; };
 		125426D575C133B8C07741C3 /* thmanyahsans-Bold.otf in Resources */ = {isa = PBXBuildFile; fileRef = 5E6D8632065B521B685FADB6 /* thmanyahsans-Bold.otf */; };
 		12F77A5D723E19178224B8C4 /* AppQuranService+Year.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4EABD6DD57A637E613F8174 /* AppQuranService+Year.swift */; };
@@ -566,6 +567,7 @@
 		B24FC3D6FBA1FAF0C30E64A9 /* thmanyahserifdisplay-Bold.otf in Resources */ = {isa = PBXBuildFile; fileRef = C6661268F5C60E85AA211014 /* thmanyahserifdisplay-Bold.otf */; };
 		B29627296F5A00D1C01B4A82 /* RejectedActionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 407A65B38BD060FC59E32B77 /* RejectedActionsView.swift */; };
 		B2DDF9D6A69F25D88C3516A7 /* DiaryHomeFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78DF9E0AE0EB02B43233FDF3 /* DiaryHomeFixture.swift */; };
+		B317413858750C6A4BAEBDD7 /* AppMediaCloud.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BECCADE717E0B4A2412C688 /* AppMediaCloud.swift */; };
 		B35F88B15B5F2EAA6E1955F1 /* CityEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92023291C0FE69B0EBEF5B79 /* CityEditor.swift */; };
 		B38A66755602FE6071755064 /* MihbaraMarginNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = D93A03D5DB18C1DF8E50DB8F /* MihbaraMarginNotes.swift */; };
 		B3AF3C9022728286FD29F935 /* LegacyMoveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4577E38D00C17B617BE270F3 /* LegacyMoveView.swift */; };
@@ -1072,6 +1074,7 @@
 		5A316A2FA4DB98304D90414F /* AppDiaryEditorService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDiaryEditorService.swift; sourceTree = "<group>"; };
 		5A8523997C8D124B0ED15941 /* Money.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Money.xcstrings; sourceTree = "<group>"; };
 		5BB241AD7E579D99264DA8ED /* LaunchAppearanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchAppearanceTests.swift; sourceTree = "<group>"; };
+		5BECCADE717E0B4A2412C688 /* AppMediaCloud.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppMediaCloud.swift; sourceTree = "<group>"; };
 		5C4ADAC119D4D84DB32549E3 /* DiaryDayHeader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiaryDayHeader.swift; sourceTree = "<group>"; };
 		5C97580CAFA86F547D3E0410 /* MihbaraReaderSettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MihbaraReaderSettingsSheet.swift; sourceTree = "<group>"; };
 		5D1D0B8393143F3C03CF8C19 /* PrayerCopyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrayerCopyTests.swift; sourceTree = "<group>"; };
@@ -1541,6 +1544,7 @@
 				F1A9EBA3BD7F2EC941FC6031 /* AppDiaryWidgetRows.swift */,
 				A04672B7B893D0B6547D3773 /* AppDiaryYearbookService.swift */,
 				83F8A62330FE2AE3E8C0DD2B /* AppLegacyMoveService.swift */,
+				5BECCADE717E0B4A2412C688 /* AppMediaCloud.swift */,
 				613F23E7A67DB5AF1B342B4A /* AppMihbaraService.swift */,
 				C0720BEE085D59A80D5BCD99 /* AppMoneyService.swift */,
 				EB4513C367E794802E9D0E25 /* AppMoneyWidgetSnapshot.swift */,
@@ -2693,6 +2697,7 @@
 				EB5914136BCB88FE3CE06BDE /* AppDiaryWidgetRows.swift in Sources */,
 				502D5A63D62F4B22F51906D1 /* AppDiaryYearbookService.swift in Sources */,
 				9959484E6FECD5FD66309B04 /* AppLegacyMoveService.swift in Sources */,
+				119A16CBDF61C8BB399BCA08 /* AppMediaCloud.swift in Sources */,
 				B648489884553739EBA044F2 /* AppMihbaraService.swift in Sources */,
 				2B560682E088839EA6C1641B /* AppMoneyService.swift in Sources */,
 				EBD5FB9803FDE06B94B73848 /* AppMoneyWidgetSnapshot.swift in Sources */,
@@ -2958,6 +2963,7 @@
 				E8B8EAEBA08E3B54837CFFD8 /* AppDiaryWidgetRows.swift in Sources */,
 				833AFB36B8326DC8803302DA /* AppDiaryYearbookService.swift in Sources */,
 				1FB861502AB7D21158DE3938 /* AppLegacyMoveService.swift in Sources */,
+				B317413858750C6A4BAEBDD7 /* AppMediaCloud.swift in Sources */,
 				109F9B32E208A8EDA1E87D1C /* AppMihbaraService.swift in Sources */,
 				E0989BDCE688F14971015AC0 /* AppMoneyService.swift in Sources */,
 				85EA8B5D1E01608A9D06B4B4 /* AppMoneyWidgetSnapshot.swift in Sources */,
@@ -3348,7 +3354,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 93;
+				CURRENT_PROJECT_VERSION = 94;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = V8YZL4R65K;
 				ENABLE_NS_ASSERTIONS = NO;
@@ -3456,7 +3462,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 93;
+				CURRENT_PROJECT_VERSION = 94;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = V8YZL4R65K;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;

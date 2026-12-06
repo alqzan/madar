@@ -10,8 +10,19 @@ extension Media {
 
     /// The stored file for a file-backed row, or nil (inline row, missing file, or no store configured).
     public func fileURL(in store: MediaFileStore? = MediaFileStore.shared) -> URL? {
-        guard isFileBacked, let store, store.exists(sha256: sha256, size: sizeBytes) else { return nil }
+        guard isFileBacked, let store else { return nil }
+        guard store.exists(sha256: sha256, size: sizeBytes) else {
+            // Not on this device: when the shared iCloud Drive copy has it, start fetching it and tell observers when it lands.
+            store.requestFromCloud(sha256: sha256, size: sizeBytes)
+            return nil
+        }
         return store.url(sha256: sha256)
+    }
+
+    /// A file-backed medium that is not on this device yet but is in the shared iCloud Drive copy: show «يُنزَّل من iCloud», not «مفقود».
+    public func isWaitingForCloud(in store: MediaFileStore? = MediaFileStore.shared) -> Bool {
+        guard isFileBacked, let store, !store.exists(sha256: sha256, size: sizeBytes) else { return false }
+        return store.isInCloud(sha256: sha256, size: sizeBytes)
     }
 
     /// Whether the bytes are reachable now. Does not load them.

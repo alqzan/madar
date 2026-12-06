@@ -241,7 +241,7 @@ private struct QuranKhatmaMomentSheet: View {
         let renderer = ImageRenderer(content: QuranKhatmaCard(facts: loaded, theme: theme).environment(\.layoutDirection, .rightToLeft).environment(\.roomTheme, theme))
         renderer.scale = displayScale
         renderer.isOpaque = true
-        if let image = renderer.uiImage { shareImage = Image(uiImage: image) }
+        if let image = renderer.cgImage { shareImage = Image(decorative: image, scale: displayScale) }
         revealed = true
     }
 

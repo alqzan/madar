@@ -103,7 +103,7 @@ extension BackupArtifact {
         let master = SymmetricKey(data: credential.keyData); let keyID = BackupObjectNaming.keyID(master: master)
         let manager = FileManager.default
         // Which rows carry bytes, and where they are.
-        var indexRows = records; var withBytes = Set<UUID>(); var missing = 0
+        var indexRows = records; var withBytes = Set<UUID>(); var cloudOnly = Set<UUID>(); var missing = 0
         var needed: [String: (size: Int, inline: Data?, sample: UUID)] = [:]
         var objectOf: [UUID: (sha: String, size: Int)] = [:]
         for i in indexRows.indices where indexRows[i].model == "Media" {
@@ -114,6 +114,9 @@ extension BackupArtifact {
             if isFile, row.isLive, row.fields["state"] == .string("ok") {
                 guard MediaFileStore.isValidHash(sha), size >= 0 else { throw DataError.invalidBackup }
                 if !mediaStore.exists(sha256: sha, size: size) {
+                    // In the shared iCloud Drive copy but not downloaded here: the medium is not lost. The row is written as it is, without
+                    // an object, and a device that restores it fetches the file from the shared folder when it is opened.
+                    if mediaStore.isInCloud(sha256: sha, size: size) { cloudOnly.insert(row.id); continue }
                     // The file is gone from this phone. A pool object an earlier set wrote still carries it; otherwise the row is written as a lost
                     // medium (as an over-budget book is): one missing file never stops a backup, least of all the safety copy before a restore.
                     let name = BackupObjectNaming.name(master: master, sha256Hex: sha, size: size)
@@ -166,7 +169,7 @@ extension BackupArtifact {
         }
         try cancellation.check()
         let objects = objectOf.map { id, value in BackupPoolObject(mediaID: id, name: names[value.sha]!, sha256: value.sha, size: value.size) }.sorted { $0.mediaID.uuidString < $1.mediaID.uuidString }
-        var files = try BackupCodec.contentFiles(records: indexRows, now: now, externalMedia: withBytes)
+        var files = try BackupCodec.contentFiles(records: indexRows, now: now, externalMedia: withBytes.union(cloudOnly))
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         files["package.json"] = try encoder.encode(BackupPackageIndexV3(formatVersion: 3, keyID: keyID, objects: objects))
         let index = try BackupCodec.seal(archive: BackupCodec.encodeArchive(files), credential: credential, noncePrefix: prefix, now: now, formatVersion: 3, cancellation: cancellation)
@@ -204,7 +207,10 @@ extension BackupArtifact {
         var carried = 0
         for row in validated.records where row.model == "Media" {
             if row.isLive, row.fields["state"] == .string("ok"), row.fields["storage"]?.string == Media.fileStorage {
-                guard let object = byID[row.id], object.sha256 == row.fields["sha256"]?.string, Double(object.size) == row.fields["sizeBytes"]?.number else { throw DataError.invalidBackup }
+                // A row with no object is one whose file lives only in the shared iCloud Drive copy (the writer kept it as it was); a device
+                // that restores it fetches the file when it is opened. A row that has an object must match it.
+                guard let object = byID[row.id] else { continue }
+                guard object.sha256 == row.fields["sha256"]?.string, Double(object.size) == row.fields["sizeBytes"]?.number else { throw DataError.invalidBackup }
                 carried += 1
             }
         }

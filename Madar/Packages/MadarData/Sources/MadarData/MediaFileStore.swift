@@ -13,7 +13,21 @@ public final class MediaFileStore: @unchecked Sendable {
     /// Hashes a writer found already stored and is about to name from a row. The next sweep treats them as live (and forgets their old
     /// «unnamed» date), so a file whose grace was nearly over is not deleted between the writer's check and its row's save.
     private var claimed = Set<String>()
+    private var requested = Set<String>()
+    private var cloudTier: MediaCloudTier?
+    /// One upload at a time, behind the writers: a big import adopts thousands of files and must not open thousands of copies at once.
+    private let uploadQueue = DispatchQueue(label: "madar.media.cloud-upload", qos: .utility)
+    /// Returns when every upload started so far has finished (tests, and the end of an import).
+    public func waitForCloudUploads() { uploadQueue.sync {} }
     public init(root: URL) { self.root = root }
+
+    /// The shared iCloud Drive copy (see `MediaCloudTier`), or nil while sync is off. Every file adopted afterwards is also uploaded there.
+    public var cloud: MediaCloudTier? {
+        get { lock.lock(); defer { lock.unlock() }; return cloudTier }
+        set { lock.lock(); cloudTier = newValue; lock.unlock() }
+    }
+    func markRequested(_ sha256: String) -> Bool { lock.lock(); defer { lock.unlock() }; return requested.insert(sha256).inserted }
+    func clearRequested(_ sha256: String) { lock.lock(); requested.remove(sha256); lock.unlock() }
 
     // MARK: Process-wide store for the readers inside the app
 
@@ -79,6 +93,9 @@ public final class MediaFileStore: @unchecked Sendable {
         guard rename(incoming.path, destination.path) == 0 else { try? FileManager.default.removeItem(at: incoming); throw DataError.invalidValue("media store") }
         Self.protect(destination)
         let fd = open(destination.deletingLastPathComponent().path, O_RDONLY); if fd >= 0 { _ = fsync(fd); close(fd) }
+        if let tier = cloudTier {
+            uploadQueue.async { try? tier.upload(sha256: sha256, size: size, from: destination) }
+        }
     }
 
     /// Stores in-memory bytes (a camera photo, a recording) and returns their identity.

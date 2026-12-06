@@ -64,6 +64,8 @@ import Darwin
             try cancellation.check()
             let sha = rows[i].fields["sha256"]?.string ?? "", size = Int(rows[i].fields["sizeBytes"]?.number ?? -1)
             // A file that is gone from this phone leaves its row as a lost medium; it never stops the export.
+            // A file that is only in the shared iCloud Drive copy is fetched first (a bounded wait; the export is already limited to 400 MiB).
+            _ = store.materializeFromCloud(sha256: sha, size: size, timeout: 120)
             guard store.exists(sha256: sha, size: size), let bytes = try? store.read(sha256: sha) else {
                 rows[i].fields["data"] = .null; rows[i].fields["storage"] = .string(""); rows[i].fields["state"] = .string("missing"); continue
             }

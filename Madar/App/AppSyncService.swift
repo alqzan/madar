@@ -19,6 +19,16 @@ private struct UnprovisionedAccountProvider: CloudAccountProviding {
     private weak var session: AppSession?
     private let store: ManagedDataStore
     let coordinator: SyncCoordinator
+    private var arrivalObserver: NSObjectProtocol?
+    private var arrivalRefresh: Task<Void, Never>?
+    private func scheduleArrivalRefresh() {
+        arrivalRefresh?.cancel()
+        arrivalRefresh = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled, let session = self?.session else { return }
+            do { try session.reload(); try session.publishSnapshot() } catch { }
+        }
+    }
     init(session: AppSession, store: ManagedDataStore, backup: AppBackupService) {
         self.session = session; self.store = store
         let containerID = store.provisionedContainer
@@ -72,6 +82,10 @@ private struct UnprovisionedAccountProvider: CloudAccountProviding {
                 catch { session.errorMessage = "وصل تحديث iCloud، لكن تعذّر تحديث واجهة مدار. \(madarUserMessage(error))" }
             })
         coordinator.startObserving()
+        // A photo or video another device added finished downloading: show it (a short wait gathers a burst of arrivals into one refresh).
+        arrivalObserver = NotificationCenter.default.addObserver(forName: MediaFileStore.didReceiveFile, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.scheduleArrivalRefresh() }
+        }
         if containerID != nil {
             Task { await coordinator.refreshAccount() }
         }
@@ -95,7 +109,10 @@ private struct UnprovisionedAccountProvider: CloudAccountProviding {
             observedMessage: coordinator.health.phase == .failed ? coordinator.health.message : nil,
             accountChange: coordinator.pendingAccountHash == nil ? nil : change)
     }
-    func setEnabled(_ enabled: Bool) async throws { try await coordinator.setSyncEnabled(enabled) }
+    func setEnabled(_ enabled: Bool) async throws {
+        try await coordinator.setSyncEnabled(enabled)
+        if store.binding.cloudEnabled { AppMediaCloud.attach(to: store.mediaFiles) } else { AppMediaCloud.detach(from: store.mediaFiles) }
+    }
     func resolveAccountChange(id: UUID, choice: SyncUIAccountChoice) async throws {
         guard choice == .keepDeviceData else { throw SyncFailure.notProvisioned }
         try await coordinator.resolveAccountChange(.keepDevice)
