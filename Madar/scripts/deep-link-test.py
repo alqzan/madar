@@ -7,13 +7,17 @@ import time
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
-device = os.environ.get('SIMULATOR', '390840AD-4FF0-476F-8E1D-E0C521A58E45')
+device = os.environ.get('SIMULATOR', '75357395-546A-4BF5-AB25-5C9BCF59609B')
 devices = json.loads(subprocess.check_output(['xcrun', 'simctl', 'list', 'devices', '-j'], text=True))
-matches = [candidate for runtime, entries in devices['devices'].items() if runtime.endswith('iOS-27-0')
-           for candidate in entries if candidate.get('udid') == device
-           and candidate.get('name') == 'Madar 15 Pro Max' and candidate.get('isAvailable', False)]
+runtime = 'com.apple.CoreSimulator.SimRuntime.iOS-27-2'
+matches = [
+    candidate for candidate in devices['devices'].get(runtime, [])
+    if candidate.get('udid') == device
+    and candidate.get('name') == 'Marsa iPhone 17'
+    and candidate.get('isAvailable', False)
+]
 if len(matches) != 1:
-    raise RuntimeError('Expected the approved iPhone 15 Pro Max simulator "Madar 15 Pro Max" on iOS 27.0; check its availability and UDID.')
+    raise RuntimeError('Expected the approved iPhone 17 simulator "Marsa iPhone 17" on iOS 27.2; check its availability and UDID.')
 result = root / f'Artifacts/M0-deep-link-{int(time.time())}.xcresult'
 log = root / 'Artifacts/deep-link-test.log'
 command = ['xcodebuild', '-project', 'Madar.xcodeproj', '-scheme', 'Madar', '-destination', f'platform=iOS Simulator,id={device}', '-derivedDataPath', 'DerivedData', '-resultBundlePath', str(result), '-only-testing:MadarUITests/FoundationUITests/testColdSettingsLinkOpenedByOS', 'CODE_SIGN_IDENTITY=-', 'CODE_SIGNING_ALLOWED=YES', 'test']

@@ -25,7 +25,7 @@ You are building **Madar**, a native iPhone app (SwiftUI, Arabic RTL). The appro
 - Use an existing card when relevant. For a direct request without a matching card, use one descriptive `[OWNER]` commit and record the result in the current work section and handover; no invented card IDs.
 - Keep `MARKETING_VERSION` unless requested; increment `CURRENT_PROJECT_VERSION` once per upload, and commit the bump with the request's handover.
 - Treat signing, provisioning and Apple processing as technical requirements. Verify them live; do not carry an old blocker forward without checking. Record archive, upload, processing and owner-device acceptance separately; processing is not awaited (see above).
-- iOS deployment target and the sole test runtime are 27.0. Use an installed Xcode that supports them; no exact Xcode patch version is pinned by this protocol. A newer installed Xcode alone is not a blocker.
+- The iOS deployment target is 27.0. The sole simulator test runtime is iOS 27.2. Use an installed Xcode that supports them; no exact Xcode patch version is pinned by this protocol. A newer installed Xcode alone is not a blocker.
 
 ## What to read: per task, never everything
 
@@ -50,7 +50,7 @@ Do not load the whole handoff into context. Each task card in `docs/PROGRESS.md`
 **Design**
 - **Same as the design or better, never worse.** Use the screenshots as the baseline for room identity, spacing, type and tone. The current owner mandate permits clearer, simpler flows beyond old approvals; record intentional changes in `docs/DECISIONS.md`.
 - **Go deeper and improve — owner, 15 October 2026.** The approved design is the floor, not the ceiling. In every card, and when revisiting screens already built, look for what would make Madar clearly better for the user: clearer copy, less repetition, better empty states, smoother flows, richer use of the data a room already owns, native iOS 27 polish. Small improvements that keep the rules, the data model and the v1 scope: build them, log one row in `docs/DECISIONS.md` (what, why, before/after screenshot names) and say so in the handover. Bigger ideas (a new feature, a rule or data-model change, anything outside v1): add a row to the board section «Ideas — for the owner» with the idea and why, and do not build it until the owner says yes. The owner wants Madar to feel very smart and "wow": crafted touches like the reflection under the prayer arches matter a lot to them (light, reflection, depth, gentle motion that respects Reduce Motion, each room's own ornament), and so does intelligence — the app anticipates the next useful thing from the data it already has (time of day, next prayer, what is due, what is near) instead of showing static numbers. **Creativity is the default (owner, 15 October 2026):** be bold and inventive in design and experience; build creative improvements without waiting for approval, as long as they keep the rules, the data model and the licences and can be reverted. The owner reviews afterwards and says what they do not like; that feedback is logged and followed. Only changes to rules, the data model, licences or v1 scope wait in «Ideas — for the owner». Show the real thing, never an abstract label: an amount the user can picture («نصف صفحة»، «٥ أسطر») instead of a multiplier («×١½»).
-- **Deployment target is iOS 27.0.** Build and validate on iOS 27; use iOS 27 APIs directly without maintaining iOS 26 compatibility paths.
+- **Deployment target is iOS 27.0.** Validate on the approved iOS 27.2 simulators; use iOS 27 APIs directly without maintaining iOS 26 compatibility paths.
 - **Arabic, right to left, everywhere.** Arabic-Indic digits by default.
 - **Dates:** the primary date follows `core.firstCalendar` (Gregorian first by default, owner 22 Oct; Quran follows it too, owner 8 Nov). The exception is the diary calendar, which is Gregorian first (`notes.calendarFirst`). **Both dates always (owner, 15 October 2026):** every date the user sees shows both calendars, the primary one as the main text and the other smaller beneath or beside it (for example the Quran plan's expected completion date). A Hijri-only or Gregorian-only date is a defect.
 
@@ -101,7 +101,7 @@ Do not load the whole handoff into context. Each task card in `docs/PROGRESS.md`
 ## Build machine
 
 - The owner's Mac is Apple silicon. Building, the simulator and on-device runs all happen there.
-- Use exactly two simulators, both on iOS 27.0: iPhone 15 Pro Max named `Madar 15 Pro Max` (UDID `390840AD-4FF0-476F-8E1D-E0C521A58E45`) and, for iPad work only, `Madar iPad Pro 13` (UDID `85FA4D17-2DBF-46D6-837E-9221597B89DD`, owner 9 Nov 2026). Never create or use another simulator device or iOS simulator runtime.
+- Use exactly two simulators shared with Marsa, both on iOS 27.2: iPhone 17 named `Marsa iPhone 17` (UDID `75357395-546A-4BF5-AB25-5C9BCF59609B`) and, for iPad work only, `Marsa iPad Pro 11` (UDID `E2227D87-39BF-4E51-ABB5-409971A5F28C`). Run simulator tests serially across the two projects. Do not create other iOS simulator devices or use another iOS runtime for Madar tests.
 - A session without macOS (Codex cloud, a Claude Code cloud session) writes code and pure-Swift tests only. It never claims a build or run it could not perform.
 
 ## Work selection and session protocol

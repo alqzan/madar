@@ -7,9 +7,9 @@
 # SMOKE_TIMEOUT sets the maximum number of seconds to wait for a ready screen (default 45).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-SIM="${SIMULATOR:-390840AD-4FF0-476F-8E1D-E0C521A58E45}"
+SIM="${SIMULATOR:-75357395-546A-4BF5-AB25-5C9BCF59609B}"
 case "$SIM" in
-  390840AD-4FF0-476F-8E1D-E0C521A58E45|85FA4D17-2DBF-46D6-837E-9221597B89DD) ;;
+  75357395-546A-4BF5-AB25-5C9BCF59609B|E2227D87-39BF-4E51-ABB5-409971A5F28C) ;;
   *) echo "verify-smoke: only the two approved simulators are allowed" >&2; exit 2 ;;
 esac
 BUNDLE=com.alqzan.madar2

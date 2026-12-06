@@ -1,9 +1,9 @@
 .DEFAULT_GOAL := generate
-IPHONE_SIMULATOR := 390840AD-4FF0-476F-8E1D-E0C521A58E45
-IPAD_SIMULATOR := 85FA4D17-2DBF-46D6-837E-9221597B89DD
+IPHONE_SIMULATOR := 75357395-546A-4BF5-AB25-5C9BCF59609B
+IPAD_SIMULATOR := E2227D87-39BF-4E51-ABB5-409971A5F28C
 SIMULATOR := $(IPHONE_SIMULATOR)
 ifeq ($(filter $(SIMULATOR),$(IPHONE_SIMULATOR) $(IPAD_SIMULATOR)),)
-$(error Only the two approved Madar iOS 27.0 simulators may be used)
+$(error Only the two approved Madar iOS 27.2 simulators may be used)
 endif
 .PHONY: fonts generate build preview check test test-ios test-ipad test-links cloud-device cloud-mac
 fonts:
