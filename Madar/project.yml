@@ -160,6 +160,7 @@ targets:
         MADAR_CLOUDKIT_CONTAINER: ''
         MADAR_MAC_ENTITLEMENTS: MacApp/MadarMac.entitlements
         CODE_SIGN_ENTITLEMENTS: $(MADAR_MAC_ENTITLEMENTS)
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
       path: MacApp/Info.plist
       properties:
