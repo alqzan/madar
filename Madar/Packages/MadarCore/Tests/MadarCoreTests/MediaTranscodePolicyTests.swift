@@ -5,7 +5,10 @@ import Testing
 /// HEVC 1080p at 8 Mbit/s for 30 fps with the 2x cap at 60 fps, 1.2x keep ratio, 50 MB audio threshold,
 /// 1 GB failure keep). Nothing here calls the code under test to produce an expectation.
 @Suite struct MediaTranscodePolicyTests {
-    private let settings = MediaTranscodeSettings()
+    /// The first approved video rule (HEVC 1080p, 8 Mbit/s): the hand-computed cases below were written for it, so it is built here explicitly.
+    private let settings = MediaTranscodeSettings(videoTarget: .hevc1080, videoTargetBitsPerSecond: 8_000_000, keepVideoMaxLongSide: 1920, keepVideoMaxShortSide: 1080)
+    /// Owner 7 Dec 2026: videos shrink to 720p (H.264, 3 Mbit/s at 30 fps); everything else as before.
+    private let saving = MediaTranscodeSettings()
     private let gib = 1_073_741_824
 
     private func photo(_ w: Int?, _ h: Int?, bytes: Int, ext: String = "jpg", mime: String? = "image/jpeg") -> MediaItemFacts {
@@ -85,6 +88,25 @@ import Testing
     }
 
     // MARK: Videos
+
+    @Test func theDefaultVideoRuleIs720pAt3Mbps() {
+        #expect(saving.videoTarget == .h264_720); #expect(saving.videoTarget.exportPresetName == "AVAssetExportPreset1280x720")
+        #expect(saving.videoTargetBitsPerSecond == 3_000_000); #expect(saving.keepVideoMaxLongSide == 1280); #expect(saving.keepVideoMaxShortSide == 720)
+    }
+
+    @Test func aFullHDVideoIsShrunkTo720pAndTheEstimateFollowsTheNewRate() {
+        // 1080p H.264 at 16 Mbit/s, 60 s = 120,000,000 bytes. Target 3 Mbit/s at 30 fps: 3/16 of the bytes = 22,500,000.
+        let facts = video(1920, 1080, bytes: 120_000_000, rate: 16_000_000, codec: .h264, fps: 30)
+        #expect(MediaTranscodePolicy.decide(facts, settings: saving) == .transcodeVideo(target: .h264_720))
+        #expect(MediaTranscodePolicy.estimatedOutputBytes(facts, decision: .transcodeVideo(target: .h264_720), settings: saving) == 22_500_000)
+    }
+
+    @Test func aHEVC1080pVideoAt7MbpsIsNoLongerKeptButA720pHEVCAt2Mbps5IsKept() {
+        let big = video(1920, 1080, bytes: 52_500_000, rate: 7_000_000, codec: .hevc, fps: 30)
+        #expect(MediaTranscodePolicy.decide(big, settings: saving) == .transcodeVideo(target: .h264_720))
+        let small = video(1280, 720, bytes: 18_750_000, rate: 2_500_000, codec: .hevc, fps: 30)
+        #expect(MediaTranscodePolicy.decide(small, settings: saving) == .keepOriginal(reason: .alreadyEfficient))
+    }
 
     @Test func fourKHEVC60fpsIsTranscodedToHEVC1080() {
         // Source 50 Mbit/s; target at 60 fps = 8 Mbit/s x 60/30 = 16 Mbit/s. Output 16/50 = 0.32 of 375,000,000 = 120,000,000.

@@ -142,15 +142,15 @@ import MadarData
         let (context, _, plan) = try open(); defer { try? FileManager.default.removeItem(at: base) }
         let estimate = try #require(try DayOneImportHandler.preview(plan, context: context, store: files).estimate)
         // By hand from the approved table:
-        // big photo 2048×1536×0.5 = 1,572,864; small photo kept 100,000; video 2,000,000×8M/16M = 1,000,000; audio kept 10,000.
+        // big photo 2048×1536×0.5 = 1,572,864; small photo kept 100,000; video 2,000,000×3M/16M = 375,000 (720p rule, owner 7 Dec 2026); audio kept 10,000.
         #expect(estimate.sourceBytes == 3_000_000 + 100_000 + 2_000_000 + 10_000)
-        #expect(estimate.estimatedOutputBytes == 2_682_864)
+        #expect(estimate.estimatedOutputBytes == 2_057_864)
         #expect(estimate.photoCount == 2 && estimate.videoCount == 1 && estimate.audioCount == 1 && estimate.documentCount == 0)
         #expect(estimate.keptOriginalCount == 2)
         // 0.1 s per photo ×2 + 1 s of video at 6× realtime + 0.01 s for the audio.
         #expect(abs(estimate.estimatedSeconds - (0.2 + 1.0 / 6 + 0.01)) < 1e-9)
         // Output + largest original + largest output + the 2 GiB reserve (5% of the output is smaller).
-        #expect(estimate.requiredFreeBytes == 2_682_864 + 3_000_000 + 1_572_864 + 2_147_483_648)
+        #expect(estimate.requiredFreeBytes == 2_057_864 + 3_000_000 + 1_572_864 + 2_147_483_648)
     }
 
     @Test func photosBecomeFileBackedRowsAndBatchesSaveAsTheyGo() async throws {

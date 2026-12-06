@@ -18,12 +18,15 @@ public enum VideoTarget: String, Codable, Sendable, Equatable, CaseIterable {
     case hevc1080
     /// Fallback for devices or exports where HEVC is not available.
     case h264_1080
+    /// Owner 7 Dec 2026: saving space matters more than sharpness, so videos are shrunk to 720p (H.264 mp4: the system has no HEVC 720p preset).
+    case h264_720
 
     /// AVAssetExportSession preset name for this target.
     public var exportPresetName: String {
         switch self {
         case .hevc1080: "AVAssetExportPresetHEVC1920x1080"
         case .h264_1080: "AVAssetExportPreset1920x1080"
+        case .h264_720: "AVAssetExportPreset1280x720"
         }
     }
 }
@@ -48,7 +51,7 @@ public struct MediaTranscodeSettings: Codable, Sendable, Equatable {
     /// A transcode must save at least 20% of the input, or the original is kept.
     public var minimumSavingFraction: Double
     public var videoTarget: VideoTarget
-    /// Target video rate at the 30 fps reference: 8 Mbit/s, about 60 MB per minute.
+    /// Target video rate at the 30 fps reference: 3 Mbit/s (720p), about 22 MB per minute.
     public var videoTargetBitsPerSecond: Double
     /// Frame rate above this does not raise the target rate further (2x at 60 fps).
     public var videoFrameRateCap: Double
@@ -71,11 +74,11 @@ public struct MediaTranscodeSettings: Codable, Sendable, Equatable {
         keepPhotoMaxBytes: Int = 600_000,
         pngKeepMaxBytes: Int = 1_000_000,
         minimumSavingFraction: Double = 0.20,
-        videoTarget: VideoTarget = .hevc1080,
-        videoTargetBitsPerSecond: Double = 8_000_000,
+        videoTarget: VideoTarget = .h264_720,
+        videoTargetBitsPerSecond: Double = 3_000_000,
         videoFrameRateCap: Double = 60,
-        keepVideoMaxLongSide: Int = 1920,
-        keepVideoMaxShortSide: Int = 1080,
+        keepVideoMaxLongSide: Int = 1280,
+        keepVideoMaxShortSide: Int = 720,
         keepVideoMaxRateRatio: Double = 1.2,
         audioAACThresholdBytes: Int = 50_000_000,
         failureKeepMaxBytes: Int = 1_000_000_000

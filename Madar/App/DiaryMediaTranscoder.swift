@@ -9,7 +9,7 @@ import MadarCommands
 /// P4 executors for the Day One import: measure one extracted file, then carry out the policy's decision (MediaTranscodePolicy).
 /// - Photos go through ImageIO's thumbnail path (orientation baked in, never decoded at full size) and are written straight to a
 ///   file, as `DiaryPhotoLibrary.scaledCopy` does for camera photos (B1-13).
-/// - Videos go through AVAssetExportSession, one at a time (the importer calls this serially), HEVC 1080p first and H.264 1080p if
+/// - Videos go through AVAssetExportSession, one at a time (the importer calls this serially), the target preset (720p H.264 by default since 7 Dec 2026), and for the old HEVC 1080p target H.264 1080p if
 ///   that preset fails. A cancelled task cancels the export, so a pause can restart the clip later.
 struct DiaryMediaTranscoder: DayOneMediaTranscoder {
     struct Failure: Error {}
