@@ -349,6 +349,12 @@ M7 still needs owner-device/system acceptance, measured real-device Release perf
 
 # Handovers
 
+## Handover — iCloud sync: schema deployed to Production — 2026-12-10 — Claude
+
+**Works now.** The iCloud quota is freed (38 GB). The Development schema is created (`MADAR_SCHEMA_OK`). A debug two-store trial (`MADAR_CLOUDKIT_SYNC_TRIAL=1`, `MadarCloudSyncTrial`) wrote a sample record in one store; a fresh empty store pulled it from CloudKit in 33 s and the deletion in 16 s, with real import/export events. **Owner confirmed (10 Dec) and the schema was deployed to Production** (CloudKit Console, 61 record types, only Create/Modify, no deletes; Production lists all 61). Builds 95 (iPhone + Mac, uploaded 7 Dec) already carry CloudKit/iCloud entitlements; no new upload was needed.
+**Not verified.** Real sync between the iPhone and the Mac on Production (push delivery, media tier, large media). The iPhone must switch «مزامنة iCloud» on first (takes a safety backup), then the Mac; only then the 92 GB Day One import.
+**Next.** Owner enables sync on the iPhone, then the Mac; check records appear in CloudKit Console → Production → Records, and read the in-app sync status.
+
 ## Handover — توحيد بيئة اختبار مدار ومرسى — 2026-12-06 — Codex
 
 **Works now.** إعدادات البناء المحلي وسكربتا التشغيل والرابط العميق يشيران إلى آيفون وآيباد مرسى على iOS 27.2. اختبارات المشروعين تُشغّل بالتتابع عند استخدام المحاكيات المشتركة. الحد الأدنى للتثبيت ما زال iOS 27.0.
