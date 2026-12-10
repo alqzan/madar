@@ -22,6 +22,14 @@ struct MadarMacApp: App {
             catch { print("MADAR_SCHEMA_FAILED", error) }
             exit(0)
         }
+        if ProcessInfo.processInfo.environment["MADAR_CLOUDKIT_SYNC_TRIAL"] == "1" {
+            let id = Bundle.main.object(forInfoDictionaryKey: "MadarCloudKitContainer") as? String ?? ""
+            Task {
+                do { print("MADAR_TRIAL_OK", try await MadarCloudSyncTrial.run(containerIdentifier: id).joined(separator: "\n")) }
+                catch { print("MADAR_TRIAL_FAILED", error) }
+                exit(0)
+            }
+        }
 #endif
         MacFonts.registerBundled()
     }

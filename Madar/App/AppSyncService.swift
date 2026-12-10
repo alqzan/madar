@@ -117,5 +117,10 @@ private struct UnprovisionedAccountProvider: CloudAccountProviding {
         guard choice == .keepDeviceData else { throw SyncFailure.notProvisioned }
         try await coordinator.resolveAccountChange(.keepDevice)
     }
-    func processLocalHistory() throws { _ = try coordinator.processHistory() }
+    func processLocalHistory() throws {
+        do { _ = try coordinator.processHistory() }
+        // A sync transition (the account check at launch, switching sync on or off) owns the store for a moment. The drain is cursor-based, so the
+        // next ordinary call picks the same changes up; showing «لم تكتمل العملية» for it, as build 94 did on the Mac's first launch, helps nobody.
+        catch SyncFailure.transitionInProgress {}
+    }
 }
