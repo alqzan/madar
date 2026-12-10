@@ -25,7 +25,10 @@ struct MadarMacApp: App {
         if ProcessInfo.processInfo.environment["MADAR_CLOUDKIT_SYNC_TRIAL"] == "1" {
             let id = Bundle.main.object(forInfoDictionaryKey: "MadarCloudKitContainer") as? String ?? ""
             Task {
-                do { print("MADAR_TRIAL_OK", try await MadarCloudSyncTrial.run(containerIdentifier: id).joined(separator: "\n")) }
+                do {
+                    if ProcessInfo.processInfo.environment["MADAR_CLOUDKIT_SYNC_TRIAL_LIVE"] == "1" { print("MADAR_LIVE", try await MadarCloudSyncTrial.runLive(containerIdentifier: id).joined(separator: "\n")) }
+                    else { print("MADAR_TRIAL_OK", try await MadarCloudSyncTrial.run(containerIdentifier: id).joined(separator: "\n")) }
+                }
                 catch { print("MADAR_TRIAL_FAILED", error) }
                 exit(0)
             }

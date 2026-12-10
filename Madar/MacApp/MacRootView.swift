@@ -54,6 +54,7 @@ struct MacRootView: View {
         .preferredColorScheme(forcedColorScheme)
         .tint(theme.accent)
         .overlay { AnchoredUndo(session: session) }
+        .toolbar { ToolbarItem(placement: .primaryAction) { if let cloud = (session.syncService as? AppSyncService)?.cloud { SyncCloudBadge(model: cloud).environment(\.roomTheme, theme).animation(.smooth, value: cloud.state) } } }
         .alert("لم تكتمل العملية", isPresented: Binding(get: { session.errorMessage != nil }, set: { if !$0 { session.errorMessage = nil } })) {
             Button("حسنًا") { session.errorMessage = nil }
         } message: { Text(session.errorMessage ?? "") }

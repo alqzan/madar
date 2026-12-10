@@ -32,7 +32,7 @@ public enum MadarCloudSchemaInitializer {
 /// container the way two devices would. A uniquely named sample record is written in store A, must arrive in store B through CloudKit,
 /// and its deletion must arrive too. No real Madar store is opened; the report lists the real CloudKit export/import events.
 public enum MadarCloudSyncTrial {
-    private final class Lines: @unchecked Sendable {
+    fileprivate final class Lines: @unchecked Sendable {
         private let lock = NSLock(); private var items: [String] = []
         func add(_ line: String) { lock.lock(); items.append(line); lock.unlock() }
         var all: [String] { lock.lock(); defer { lock.unlock() }; return items }
@@ -107,6 +107,63 @@ public enum MadarCloudSyncTrial {
         let removal = try await wait("deletion to reach a fresh device") { try await freshDeviceSees() == 0 }
         for c in [a] { for store in c.persistentStoreCoordinator.persistentStores { try c.persistentStoreCoordinator.remove(store) } }
         return ["entity=\(entityName)", "arrival_seconds=\(Int(arrival))", "deletion_seconds=\(Int(removal))"] + log.all
+    }
+}
+
+extension MadarCloudSyncTrial {
+    /// Two live stores (like an iPhone and a Mac both running): a record saved in A is polled for in B every 0.25 s, with the time of
+    /// every CloudKit event, so the latency of the real push-driven path is measured rather than guessed.
+    public static func runLive(containerIdentifier: String, timeout: TimeInterval = 120) async throws -> [String] {
+        guard let model = NSManagedObjectModel.makeManagedObjectModel(for: MadarSchema.syncedTypes) else { throw DataError.invalidValue("model") }
+        let root = FileManager.default.temporaryDirectory.appending(path: "MadarCloudLive-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        func make(_ name: String) throws -> NSPersistentCloudKitContainer {
+            let description = NSPersistentStoreDescription(url: root.appending(path: "\(name).store"))
+            description.cloudKitContainerOptions = NSPersistentCloudKitContainerOptions(containerIdentifier: containerIdentifier)
+            description.shouldAddStoreAsynchronously = false
+            let container = NSPersistentCloudKitContainer(name: "Live\(name)", managedObjectModel: model)
+            container.persistentStoreDescriptions = [description]
+            var failure: Error?
+            container.loadPersistentStores { _, error in failure = error }
+            if let failure { throw failure }
+            return container
+        }
+        let a = try make("A"), b = try make("B")
+        let ida = a.persistentStoreCoordinator.persistentStores.first?.identifier
+        let origin = Lines()
+        let saved = Date()
+        let observer = NotificationCenter.default.addObserver(forName: NSPersistentCloudKitContainer.eventChangedNotification, object: nil, queue: nil) { note in
+            guard let event = note.userInfo?[NSPersistentCloudKitContainer.eventNotificationUserInfoKey] as? NSPersistentCloudKitContainer.Event,
+                  let end = event.endDate else { return }
+            let kind = ["setup", "import", "export"][min(2, event.type.rawValue)]
+            origin.add(String(format: "t=%.1fs %@ %@ %@", end.timeIntervalSince(saved), event.storeIdentifier == ida ? "A" : "B", kind, event.succeeded ? "ok" : "FAILED"))
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        try await Task.sleep(for: .seconds(10)) // let both stores finish their first setup/import, as a running app would have
+        guard let entity = model.entities.first(where: { $0.attributesByName["name"]?.attributeType == .stringAttributeType }), let entityName = entity.name else { throw DataError.invalidValue("entity") }
+        let marker = "MADAR-LIVE-\(UUID().uuidString)"
+        let start = Date()
+        let ctx = a.newBackgroundContext()
+        try ctx.performAndWait { let o = NSEntityDescription.insertNewObject(forEntityName: entityName, into: ctx); o.setValue(marker, forKey: "name"); try ctx.save() }
+        origin.add("marker saved in A at t=\(String(format: "%.1f", Date().timeIntervalSince(saved)))s")
+        let bctx = b.newBackgroundContext()
+        var seen: Double?
+        while Date().timeIntervalSince(start) < timeout, seen == nil {
+            let request = NSFetchRequest<NSManagedObject>(entityName: entityName)
+            request.predicate = NSPredicate(format: "name == %@", marker)
+            if try bctx.performAndWait({ try bctx.count(for: request) }) > 0 { seen = Date().timeIntervalSince(start) }
+            else { try await Task.sleep(for: .milliseconds(250)) }
+        }
+        try ctx.performAndWait {
+            let request = NSFetchRequest<NSManagedObject>(entityName: entityName)
+            request.predicate = NSPredicate(format: "name == %@", marker)
+            for o in try ctx.fetch(request) { ctx.delete(o) }
+            try ctx.save()
+        }
+        try await Task.sleep(for: .seconds(8))
+        for c in [a, b] { for store in c.persistentStoreCoordinator.persistentStores { try c.persistentStoreCoordinator.remove(store) } }
+        return ["B saw the record after " + (seen.map { String(format: "%.1f s", $0) } ?? "NEVER (\(Int(timeout)) s)")] + origin.all
     }
 }
 #endif

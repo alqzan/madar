@@ -276,6 +276,9 @@ struct BahwLobbyView: View {
             .animation(reduceMotion ? nil : .smooth, value: nightLine)
             .task(id: nightKey) { await refreshNightLine() }
 
+            // Owner 10 Dec 2026: the cloud picture for iCloud sync; it exists only while sync is on.
+            if let cloud = (session.syncService as? AppSyncService)?.cloud { SyncCloudBadge(model: cloud, glass: true).animation(.smooth, value: cloud.state) }
+
             // Owner 22 Nov 2026 («ابحث في مدار», approved): one search across the rooms. Pulling the lobby down stays the refresh.
             Button { searchOpen = true } label: {
                 Image(systemName: "magnifyingglass")

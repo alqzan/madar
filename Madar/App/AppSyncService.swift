@@ -1,3 +1,5 @@
+import CloudKit
+import CoreData
 import Foundation
 import MadarData
 import MadarSync
@@ -19,6 +21,10 @@ private struct UnprovisionedAccountProvider: CloudAccountProviding {
     private weak var session: AppSession?
     private let store: ManagedDataStore
     let coordinator: SyncCoordinator
+    /// The cloud picture at the top of the app reads this.
+    let cloud = SyncCloudModel()
+    private var cloudObserver: NSObjectProtocol?
+    private var accountObserver: NSObjectProtocol?
     private var arrivalObserver: NSObjectProtocol?
     private var arrivalRefresh: Task<Void, Never>?
     private func scheduleArrivalRefresh() {
@@ -87,8 +93,23 @@ private struct UnprovisionedAccountProvider: CloudAccountProviding {
             MainActor.assumeIsolated { self?.scheduleArrivalRefresh() }
         }
         if containerID != nil {
-            Task { await coordinator.refreshAccount() }
+            Task { await coordinator.refreshAccount(); await refreshCloudBadge() }
+            cloudObserver = NotificationCenter.default.addObserver(forName: NSPersistentCloudKitContainer.eventChangedNotification, object: nil, queue: .main) { [weak self] note in
+                guard let event = note.userInfo?[NSPersistentCloudKitContainer.eventNotificationUserInfoKey] as? NSPersistentCloudKitContainer.Event,
+                      event.type != .setup else { return }
+                let id = event.identifier, finished = event.endDate != nil, succeeded = event.succeeded, date = event.endDate
+                let domain = (event.error as NSError?)?.domain ?? "", code = (event.error as NSError?)?.code ?? 0
+                MainActor.assumeIsolated { self?.cloud.record(id: id, finished: finished, succeeded: succeeded, date: date, errorDomain: domain, errorCode: code) }
+            }
+            accountObserver = NotificationCenter.default.addObserver(forName: .CKAccountChanged, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in await self?.refreshCloudBadge() }
+            }
         }
+    }
+    /// Re-reads whether sync is on and the iCloud account is usable; events keep the rest of the picture current.
+    func refreshCloudBadge() async {
+        let status = try? await status()
+        cloud.update(enabled: store.binding.cloudEnabled, availability: status?.availability, lastSyncedAt: status?.lastSyncedAt)
     }
     func status() async throws -> SyncUIStatus {
         await coordinator.refreshAccount()
@@ -112,6 +133,7 @@ private struct UnprovisionedAccountProvider: CloudAccountProviding {
     func setEnabled(_ enabled: Bool) async throws {
         try await coordinator.setSyncEnabled(enabled)
         if store.binding.cloudEnabled { AppMediaCloud.attach(to: store.mediaFiles) } else { AppMediaCloud.detach(from: store.mediaFiles) }
+        await refreshCloudBadge()
     }
     func resolveAccountChange(id: UUID, choice: SyncUIAccountChoice) async throws {
         guard choice == .keepDeviceData else { throw SyncFailure.notProvisioned }
