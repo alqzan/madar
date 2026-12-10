@@ -231,7 +231,7 @@ struct MadarSearchView: View {
                         Text("يتوفر البحث بعد انتهاء صيانة البيانات.")
                             .font(MadarTypography.body()).foregroundStyle(theme.secondaryInk).padding(.top, 8)
                     } else if !request.canRead {
-                        Text("يتوفر البحث بعد فتح قفل الجهاز.")
+                        Text("يتوفر البحث بعد اكتمال تجهيز البيانات.")
                             .font(MadarTypography.body()).foregroundStyle(theme.secondaryInk).padding(.top, 8)
                     } else if hits.isEmpty && !searching && unreadableRooms.isEmpty && commands.isEmpty {
                         Text("لا شيء في مدار يحتوي «\(query)».").font(MadarTypography.body()).foregroundStyle(theme.secondaryInk).padding(.top, 8)

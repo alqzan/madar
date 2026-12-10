@@ -158,16 +158,12 @@ import XCTest
         XCTAssertTrue(label.waitForNonExistence(timeout: 5))
     }
 
-    func testDeletingAConfirmedMovementAsksFirst() throws {
+    func testDeletingAConfirmedMovementIsImmediate() throws {
         continueAfterFailure = false
         let app = openExpenseLog(); tapRow(app, "متجر الحي")
         let delete = app.buttons["money-edit-delete"]; XCTAssertTrue(delete.waitForExistence(timeout: 8), app.debugDescription)
         for _ in 0..<5 where !delete.isHittable { app.swipeUp(velocity: .slow) }
         delete.tap()
-        let confirm = app.sheets.buttons.matching(identifier: "money-edit-confirm-delete").firstMatch
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5), app.debugDescription)
-        shot(app, "owner-money-delete-confirm-L")
-        confirm.tap()
         XCTAssertTrue(delete.waitForNonExistence(timeout: 10))
         XCTAssertTrue(app.buttons["money-log-row-متجر الحي"].waitForNonExistence(timeout: 10), app.debugDescription)
     }

@@ -18,9 +18,11 @@ import UIKit
             if row.exists && row.frame.minY < 50 { app.swipeDown(velocity: .slow) } else { app.swipeUp(velocity: .slow) }
         }
     }
+    /// Owner, 10 Dec 2026: a row's name logs the habit; its streak and beads open the story.
+    private func storyButton(_ app:XCUIApplication,_ row:XCUIElement)->XCUIElement{app.buttons["habit-story-open-"+row.identifier.replacingOccurrences(of:"habit-row-",with:"")]}
     /// Owner, 17 Nov 2026: habits is a tab of its own, no longer a lobby sub-room.
     /// A row now chooses the habit and opens its story; «التفاصيل» on the story opens the sheet.
-    private func openDetail(_ app:XCUIApplication,_ row:XCUIElement){let d=app.buttons["habit-story-details"].firstMatch;if !d.exists{row.tapCentre()};XCTAssertTrue(d.waitForExistence(timeout:5),app.debugDescription);d.tap()}
+    private func openDetail(_ app:XCUIApplication,_ row:XCUIElement){let d=app.buttons["habit-story-details"].firstMatch;if !d.exists{storyButton(app,row).tapCentre()};XCTAssertTrue(d.waitForExistence(timeout:5),app.debugDescription);d.tap()}
     private func open(_ app:XCUIApplication){let tab=app.buttons["tab-habits"].firstMatch;XCTAssertTrue(tab.waitForExistence(timeout:20));tab.tap();XCTAssertTrue(app.staticTexts["habits-title"].waitForExistence(timeout:10))}
     private func shot(_ app:XCUIApplication,_ name:String){guard ProcessInfo.processInfo.environment["MADAR_SHOT_DIR"] != nil else {return};let s=app.screenshot(),a=XCTAttachment(screenshot:s);a.name=name;a.lifetime = .keepAlways;add(a); if let dir=ProcessInfo.processInfo.environment["MADAR_SHOT_DIR"] { try? s.pngRepresentation.write(to:URL(fileURLWithPath:dir).appendingPathComponent(name+".png")) }}
     func testFailedFirstReadShowsRetryAndKeepsExistingHabits() {
@@ -378,7 +380,7 @@ import UIKit
         XCTAssertTrue(accessory.waitForExistence(timeout:10))
         XCTAssertLessThanOrEqual(restoredRow.frame.maxY,accessory.frame.minY,"The first habit row should finish above the glass tab bar.")
         // XCTest can report no hit point for a visible SwiftUI button. Verify the tap opens the story.
-        restoredRow.tap()
+        storyButton(app,restoredRow).tap()
         let details = app.buttons["habit-story-details"].firstMatch
         XCTAssertTrue(details.waitForExistence(timeout: 5), app.debugDescription)
         details.tap()
@@ -430,7 +432,7 @@ import UIKit
         let app = app("showcase"); open(app)
         let water=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@ AND label BEGINSWITH %@","habit-row-","الماء،")).firstMatch
         XCTAssertTrue(water.waitForExistence(timeout:5)); shot(app, "OR-02-habits-today-L")
-        water.tap()
+        storyButton(app,water).tap()
         let story=app.descendants(matching:.any)["habit-story"]
         XCTAssertTrue(story.waitForExistence(timeout:5),app.debugDescription)
         XCTAssertTrue(app.staticTexts["قصة العادة"].exists)
@@ -439,8 +441,8 @@ import UIKit
         app.buttons["habit-story-clear"].firstMatch.tap()
         XCTAssertTrue(story.waitForNonExistence(timeout:5))
         // Tapping the chosen row again also clears it.
-        water.tap(); XCTAssertTrue(story.waitForExistence(timeout:5))
-        water.tap(); XCTAssertTrue(story.waitForNonExistence(timeout:5))
+        storyButton(app,water).tap(); XCTAssertTrue(story.waitForExistence(timeout:5))
+        storyButton(app,water).tap(); XCTAssertTrue(story.waitForNonExistence(timeout:5))
     }
     func testOrbitPercentageUpdatesAfterCompletionAndRelaunch() throws {
         continueAfterFailure = false

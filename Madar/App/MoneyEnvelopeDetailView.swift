@@ -183,7 +183,7 @@ struct MoneyRepaymentView: View {
                     Text("على كم راتب؟").font(MadarTypography.body()).fixedSize().padding(.trailing, 6)
                     ForEach(1...6, id: \.self) { count in
                         Button { salaries = count } label: {
-                            Text(service.digits.string(count)).font(MadarTypography.cardTitle()).frame(width: 40, height: 40)
+                            Text(service.digits.string(count)).font(MadarTypography.cardTitle()).frame(width: 44, height: 44)
                                 .foregroundStyle(salaries == count ? theme.background : theme.ink).background(salaries == count ? theme.ink : .clear, in: .circle)
                                 .glassEffect(.regular.interactive(), in: .circle).frame(maxWidth: .infinity)
                         }.buttonStyle(.madarPlain).accessibilityIdentifier("money-repay-count-\(count)").accessibilityAddTraits(salaries == count ? .isSelected : [])
@@ -347,6 +347,7 @@ private struct MoneyEnvelopeMoveView: View {
     @State private var input = ""
     @State private var working = false
     @State private var errorMessage: String?
+    @FocusState private var amountFocused: Bool
     private var service: AppMoneyService { .init(app: app) }
     private var sides: [Side] {
         reading.home.envelopes.filter { $0.id != reading.envelope.id }.map { Side(id: $0.id.uuidString, name: $0.name, balanceMinor: $0.balanceMinor) }
@@ -384,7 +385,7 @@ private struct MoneyEnvelopeMoveView: View {
                         }
                     }
                 }.scrollIndicators(.hidden)
-                TextField("المبلغ", text: $input).keyboardType(.decimalPad).font(MadarTypography.cardTitle()).padding(14)
+                TextField("المبلغ", text: $input).keyboardType(.decimalPad).focused($amountFocused).font(MadarTypography.cardTitle()).padding(14)
                     .overlay { RoundedRectangle(cornerRadius: 12).stroke(theme.line, lineWidth: 1) }.accessibilityIdentifier("money-move-amount")
                 HStack {
                     Text(figure: "المتاح " + service.amount(available)).font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk)
@@ -394,9 +395,14 @@ private struct MoneyEnvelopeMoveView: View {
                 if let preview { Text(preview).font(MadarTypography.body()).accessibilityIdentifier("money-move-preview") }
                 else if let minor = amountMinor, minor > available { Text("المبلغ أكبر من المتاح.").font(MadarTypography.caption()).foregroundStyle(theme.color("dueText")) }
                 if let errorMessage { Text(errorMessage).font(MadarTypography.caption()).foregroundStyle(theme.color("dueText")) }
-                Button(working ? "جارٍ النقل…" : "انقل", action: save).buttonStyle(MadarPrimaryButton()).disabled(working || preview == nil).accessibilityIdentifier("money-move-save")
             }.padding(20)
-        }.background(theme.background.ignoresSafeArea()).foregroundStyle(theme.ink).presentationDetents([.medium, .large]).presentationDragIndicator(.visible).madarSheetLock(saving: working)
+        }.scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                Button(working ? "جارٍ النقل…" : "انقل", action: save).buttonStyle(MadarPrimaryButton()).disabled(working || preview == nil).accessibilityIdentifier("money-move-save")
+                    .padding(.horizontal, 20).padding(.vertical, 8).background(theme.background)
+            }
+            .onAppear { if sides.count == 1, other.isEmpty { other = sides[0].id }; amountFocused = true }
+            .background(theme.background.ignoresSafeArea()).foregroundStyle(theme.ink).presentationDetents([.medium, .large]).presentationDragIndicator(.visible).madarSheetLock(saving: working)
     }
     private func plain(_ minor: Int) -> String {
         guard exponent > 0 else { return String(minor) }

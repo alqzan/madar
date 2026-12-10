@@ -82,7 +82,7 @@ struct MoneyGoalView: View {
                         HStack {
                             ForEach(["هدية", "دراسة", "سفرة", "أثاث", "سيارة"], id: \.self) { title in
                                 Button { name = title } label: { Text(title).font(MadarTypography.caption()).padding(.horizontal, 18)
-                                    .frame(minHeight: 42).background(name == title ? theme.ink : .clear, in: Capsule())
+                                    .frame(minHeight: 44).background(name == title ? theme.ink : .clear, in: Capsule())
                                     .foregroundStyle(name == title ? theme.background : theme.ink).contentShape(Rectangle()) }.overlay {
                                         Capsule().stroke(theme.color("reserveText").opacity(0.25))
                                     }

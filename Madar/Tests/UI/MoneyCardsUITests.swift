@@ -86,7 +86,8 @@ import XCTest
         continueAfterFailure = false
         let app = XCUIApplication(); open(app, fixture: "cards", westernNumerals: true)
         let minimum = app.buttons["الحد الأدنى"]
-        for _ in 0..<10 where !minimum.isHittable { app.swipeUp(velocity: .slow) }
+        // The 44-point rows (10 Dec 2026) make the page taller: scroll a little more before the choice is reached.
+        for _ in 0..<16 where !minimum.isHittable { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(minimum.isHittable, app.debugDescription); minimum.tap()
         let estimate = app.buttons["money-card-interest-estimate"]
         XCTAssertTrue(estimate.waitForExistence(timeout: 10), app.debugDescription)

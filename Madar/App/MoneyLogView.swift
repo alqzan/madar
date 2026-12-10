@@ -197,8 +197,7 @@ struct MoneyLogView: View {
                 Text(service.digits.string(app.string("core.firstCalendar") == "gregorian" ? pair.gregorian.day : pair.hijri.day)).font(MadarTypography.caption())
                 Text(service.digits.string(app.string("core.firstCalendar") == "gregorian" ? pair.hijri.day : pair.gregorian.day)).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
                 if height > 60 {
-                    let formatter = DateFormatter()
-                    Text(weekday(d.day, formatter: formatter)).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
+                    Text(weekday(d.day)).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
                 }
             }.frame(maxWidth: .infinity)
         }.buttonStyle(.madarPlain).accessibilityLabel(app.dateLabels(d.day).combined + "، " + (future ? "يوم قادم" : "صرفت " + amount(d.spentMinor) + " من " + (d.dailyMinor.map(amount) ?? "يومية غير معروفة")) + (d.pending > 0 ? "، يحتاج قرارًا" : ""))
@@ -207,9 +206,8 @@ struct MoneyLogView: View {
     private func dayList(_ days: [MoneyLogDay]) -> some View {
         VStack(spacing: 10) { ForEach(days) { d in Button { selected = d.day } label: { HStack { MadarDateLabel(app.dateLabels(d.day)); Spacer(); Text(figure: amount(d.spentMinor) + " من " + (d.dailyMinor.map(amount) ?? "غير معروف")) }.font(MadarTypography.body()).frame(minHeight: 44).contentShape(.rect) }.buttonStyle(.madarPlain) } }
     }
-    private func weekday(_ day: GregorianDay, formatter: DateFormatter) -> String {
-        formatter.locale = Locale(identifier: "ar_SA"); formatter.timeZone = app.activePlace.timeZone; formatter.dateFormat = "EEE"
-        return formatter.string(from: day.date(in: app.activePlace.timeZone).addingTimeInterval(43200))
+    private func weekday(_ day: GregorianDay) -> String {
+        MoneyWeekdayFormatter.string(day, timeZone: app.activePlace.timeZone, format: "EEE")
     }
     private func detail(_ d: MoneyLogDay, reading r: MoneyLogReading) -> some View {
         let rows = r.movements.filter { $0.day == d.day && matchesFilter($0) }
@@ -424,7 +422,6 @@ private struct MoneyMovementEditSheet: View {
     @State private var loaded = false
     @State private var saving = false
     @State private var failure: String?
-    @State private var confirmDelete = false
     @State private var confirmDiscard = false
     @State private var rootBlockerID = UUID()
     @State private var charges: MoneyChargeLines?
@@ -487,7 +484,7 @@ private struct MoneyMovementEditSheet: View {
                     Text(reason).font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk)
                         .accessibilityIdentifier("money-edit-delete-locked")
                 } else {
-                    Button(role: .destructive) { confirmDelete = true } label: {
+                    Button(role: .destructive, action: delete) {
                         Text("احذف الحركة").font(MadarTypography.body()).frame(maxWidth: .infinity, minHeight: 48)
                     }
                     .disabled(saving).accessibilityIdentifier("money-edit-delete")
@@ -507,10 +504,6 @@ private struct MoneyMovementEditSheet: View {
                 Button("أكمل التعديل", role: .cancel) {}
             } message: {
                 Text("تعديلاتك على هذه الحركة لم تُحفظ بعد.")
-            }
-            .confirmationDialog("تُحذف هذه الحركة وتعود أرقامك كأنها لم تُسجَّل. يمكنك التراجع بعدها.", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("احذف الحركة", role: .destructive, action: delete).accessibilityIdentifier("money-edit-confirm-delete")
-                Button("ليس الآن", role: .cancel) {}
             }
             .task {
                 guard !loaded else { return }
@@ -568,5 +561,21 @@ private struct MoneyMovementEditSheet: View {
             do { try await app.executeMoneyCommand("money.deleteTransaction", payload: ["id": .string(movement.id.uuidString)]); dismiss() }
             catch { saving = false; failure = "لم تُحذف الحركة الآن. حاول مرة أخرى بعد قليل." }
         }
+    }
+}
+
+
+/// One cached weekday formatter per time zone and pattern, so a month grid does not build a DateFormatter per cell.
+@MainActor
+enum MoneyWeekdayFormatter {
+    private static var cache: [String: DateFormatter] = [:]
+    static func string(_ day: GregorianDay, timeZone: TimeZone, format: String) -> String {
+        let key = timeZone.identifier + "|" + format
+        let formatter: DateFormatter
+        if let cached = cache[key] { formatter = cached } else {
+            let made = DateFormatter(); made.locale = Locale(identifier: "ar_SA"); made.timeZone = timeZone; made.dateFormat = format
+            cache[key] = made; formatter = made
+        }
+        return formatter.string(from: day.date(in: timeZone).addingTimeInterval(43200))
     }
 }

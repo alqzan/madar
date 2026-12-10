@@ -65,7 +65,7 @@ struct MoneyEnvelopesView: View {
                         }.font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
                     }
                     if reading.home.envelopes.isEmpty {
-                        Text("لم تُضف مظاريف أهداف بعد").font(MadarTypography.body()).foregroundStyle(theme.secondaryInk).padding(.vertical, 18)
+                        Text("لا مظاريف بعد. أضف مظروفًا لشيء تخطّط له.").font(MadarTypography.body()).foregroundStyle(theme.secondaryInk).padding(.vertical, 18)
                     }
                     // AU-95: a failed reserve change used to vanish, since `failure` showed only when nothing was read.
                     if let failure { Text(failure).font(MadarTypography.caption()).foregroundStyle(theme.color("dueText")).accessibilityIdentifier("money-envelopes-failure") }

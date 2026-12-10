@@ -84,6 +84,10 @@ struct HabitsRoomView: View {
     @State private var pastDay: HabitReading?
     /// AU-95: repeated quick taps submit one command while a habit completion is still saving.
     @State private var completionInFlight: Set<UUID> = []
+    /// Owner, 10 Dec 2026 («صعب إني أسجل… حوسة»): a habit logged during this visit keeps its place instead of sinking away under
+    /// the finger; the list settles on the next visit.
+    @State private var loggedThisVisit: Set<UUID> = []
+    @State private var loggedPulse = 0
     @Environment(\.dismiss) private var dismiss
     @Environment(\.isFrontRoom) private var isFrontRoom
     @Environment(\.scenePhase) private var scenePhase
@@ -137,6 +141,8 @@ struct HabitsRoomView: View {
             }.madarTopClipped()
         }
         .background(theme.background.ignoresSafeArea()).foregroundStyle(theme.ink).tint(theme.accent)
+        .sensoryFeedback(.success, trigger: loggedPulse)
+        .onChange(of: isFrontRoom) { _, front in if !front { loggedThisVisit = [] } }
         .toolbarVisibility(.hidden,for:.navigationBar).environment(\.roomTheme,theme)
         .task(id: isFrontRoom && scenePhase == .active ? session.habitsRevision : nil) {
             if isFrontRoom && scenePhase == .active { reload() }
@@ -383,7 +389,7 @@ struct HabitsRoomView: View {
             .sorted { (settled($0.element) ? 1 : 0, $0.offset) < (settled($1.element) ? 1 : 0, $1.offset) }.map(\.element)
     }
     /// Done habits sink to the bottom of their list; a frozen one rests there too.
-    private func settled(_ r: HabitReading) -> Bool { r.paused || r.summary.current?.met == true }
+    private func settled(_ r: HabitReading) -> Bool { !loggedThisVisit.contains(r.id) && (r.paused || r.summary.current?.met == true) }
     @ViewBuilder private var dailySection: some View {
         let rows = dailyRows, due = rows.filter(dueToday), done = due.filter { $0.summary.current?.met == true }.count
         if !rows.isEmpty {
@@ -453,7 +459,7 @@ struct HabitsRoomView: View {
         let risky = row.summary.atRisk && !met && !row.paused
         return HStack(spacing:12) {
             leading(row,share:share,met:met,colour:colour)
-            Button { choose(row) } label: {
+            Button { if let delta = quickDelta(row) { complete(row, delta: delta) } else { choose(row) } } label: {
                 HStack(spacing:10) {
                     VStack(alignment:.leading,spacing:3) {
                         HStack(spacing:8) {
@@ -471,14 +477,17 @@ struct HabitsRoomView: View {
                         }
                     }
                     Spacer(minLength:0)
-                    VStack(alignment:.trailing,spacing:5) {
-                        if row.summary.streak > 0 || row.summary.atRisk { HabitFlame(count:row.summary.streak,frequency:p?.rule.frequency ?? .daily,digits:digits,met:met,atRisk:risky,tint:colour) }
-                        HabitRowDots(periods:row.summary.periods,colour:colour)
-                    }
                 }.frame(minHeight:46).contentShape(.rect)
-            }.buttonStyle(.madarPlain).accessibilityIdentifier("habit-row-"+row.id.uuidString).accessibilityLabel(row.name+"، "+rowLine(row)).accessibilityAddTraits(on ? .isSelected : [])
+            }.buttonStyle(.madarPlain).accessibilityIdentifier("habit-row-"+row.id.uuidString).accessibilityLabel(row.name+"، "+rowLine(row)).accessibilityHint(quickDelta(row) == nil ? "" : quickLogLabel(row.name, row.summary.current?.rule.measure ?? .once)).accessibilityAddTraits(on ? .isSelected : [])
             // A day forgotten is one long-press away (item 26), without opening the habit.
             .contextMenu { if row.source == nil, !row.archived, let p = row.summary.current, p.rule.measure != .health, p.rule.measure != .abstain, (row.summary.periods.first?.start).map({ $0 < today }) == true { Button("فعلتها في يوم سابق",systemImage:"calendar.badge.clock") { pastDay = row } } }
+            // The streak and the seven beads open the habit's story (owner, 10 Dec 2026: the name logs, the record tells).
+            Button { choose(row) } label: {
+                VStack(alignment:.trailing,spacing:5) {
+                    if row.summary.streak > 0 || row.summary.atRisk { HabitFlame(count:row.summary.streak,frequency:p?.rule.frequency ?? .daily,digits:digits,met:met,atRisk:risky,tint:colour) }
+                    HabitRowDots(periods:row.summary.periods,colour:colour)
+                }.frame(minWidth:44,minHeight:46).contentShape(.rect)
+            }.buttonStyle(.madarPlain).accessibilityLabel("قصة " + row.name).accessibilityIdentifier("habit-story-open-"+row.id.uuidString)
             trailing(row)
         }
         .padding(.horizontal,14).padding(.vertical,12).background(on ? theme.accentFill.opacity(0.16) : .clear)
@@ -492,6 +501,14 @@ struct HabitsRoomView: View {
         if line.isEmpty { line = row.summary.current?.met == true ? "تمّت" : row.summary.current?.rule.band == .daily ? "لم تتمّها بعد" : "تنتظر في فترتها" }
         if row.isNow { line += line.isEmpty ? "وقتها الآن" : "، وقتها الآن" }
         return line
+    }
+    /// What one tap on the row logs (owner, 10 Dec 2026: one tap, no detour): a once-habit not yet done finishes, a count adds one,
+    /// a duration adds a quarter hour. Nothing for a done once-habit, a room-read, frozen, Health or quit habit: those open their story.
+    private func quickDelta(_ row: HabitReading) -> Int? {
+        guard row.source == nil, !row.paused, let p = row.summary.current, p.target > 0, p.rule.measure != .abstain, p.rule.measure != .health else { return nil }
+        if p.rule.measure == .once { return p.met ? nil : 1 }
+        if p.met { return nil }
+        return p.rule.measure == .duration ? 15 : 1
     }
     /// A once-habit's ring is its own checkbox: one circle per row, tapped to finish. Count habits keep the ring as progress and a «+».
     @ViewBuilder private func leading(_ row:HabitReading,share:Double,met:Bool,colour:Color)->some View {
@@ -560,6 +577,8 @@ struct HabitsRoomView: View {
     private func complete(_ row: HabitReading, delta: Int) {
         guard !completionInFlight.contains(row.id), let period = row.summary.current else { return }
         completionInFlight.insert(row.id)
+        loggedThisVisit.insert(row.id)
+        loggedPulse &+= 1
         perform("habit.complete", period.completionPayload(for: row.id, delta: delta)) {
             completionInFlight.remove(row.id)
         }

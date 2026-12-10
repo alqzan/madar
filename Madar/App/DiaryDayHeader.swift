@@ -19,6 +19,7 @@ struct DiaryDayHeader: View {
     /// Friday's week box: a quiet word on the kicker line.
     var weekAvailable = false
     var onWeek: (() -> Void)? = nil
+    @State private var stepping = false
     private var service: AppDiaryService { AppDiaryService(app: app) }
     private var first: FirstCalendar { app.diaryFirstCalendar }
     private var fridayStyle: DiaryFridayStyle { DiaryFridayStyle(app) }
@@ -67,7 +68,11 @@ struct DiaryDayHeader: View {
                     }
                 }
             }
-            title
+            HStack(spacing: 0) {
+                title
+                Spacer(minLength: 4)
+                dayStepper
+            }
             Text(secondaryDate).font(DiaryType.label).foregroundStyle(theme.color("ink3Text"))
                 .accessibilityIdentifier("diary-day-secondary-date")
             if let ramadan { ramadanLine(ramadan) }
@@ -75,6 +80,40 @@ struct DiaryDayHeader: View {
         }
         .padding(.horizontal, 18).padding(.top, 4).padding(.bottom, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Two chevrons beside the date: the neighbouring written day before and after (a pushed page has no other way to move). In RTL
+    /// «اليوم السابق» is on the right; the next day stops at today.
+    private var dayStepper: some View {
+        HStack(spacing: 0) {
+            stepButton(forward: false)
+            stepButton(forward: true)
+        }
+    }
+    private func stepButton(forward: Bool) -> some View {
+        Button { step(forward: forward) } label: {
+            Image(systemName: forward ? "chevron.forward" : "chevron.backward")
+                .font(.system(size: 15, weight: .semibold)).frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.madarPlain).foregroundStyle(theme.accent)
+        .disabled(stepping || (forward && shownDay >= today))
+        .opacity(forward && shownDay >= today ? 0.3 : 1)
+        .accessibilityLabel(forward ? "اليوم التالي" : "اليوم السابق")
+        .accessibilityIdentifier(forward ? "diary-day-next" : "diary-day-previous")
+    }
+    /// The nearest written day (a line or a photo) before or after the one shown; after the last one it lands on today.
+    private func step(forward: Bool) {
+        stepping = true
+        let from = shownDay, now = today
+        Task {
+            defer { stepping = false }
+            guard let facts = try? await service.memoryFactsOffMain() else { return }
+            let written = facts.filter { $0.hasWriting || $0.hasPhoto }.map(\.day)
+            let target: GregorianDay? = forward
+                ? (written.filter { $0 > from && $0 <= now }.min() ?? (from < now ? now : nil))
+                : written.filter { $0 < from }.max()
+            if let target { selected = target }
+        }
     }
 
     /// The weekday and the date read as one title; only the date carries `diary-day-title`, as before.

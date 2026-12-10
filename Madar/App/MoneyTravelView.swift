@@ -119,7 +119,7 @@ struct MoneyTravelView: View {
                         Text(failure).font(MadarTypography.body()).accessibilityIdentifier("money-travel-read-error")
                         Button("أعد المحاولة", action: load).frame(minHeight: 44).accessibilityIdentifier("money-travel-retry")
                     }.padding(24)
-                } else { Text("لا رحلة جارية. تبدأ حين تؤكد سفرك في غرفة الصلاة.").font(MadarTypography.body()).padding(24) }
+                } else { Text("لا رحلة جارية الآن. تبدأ الرحلة حين تؤكد سفرك من البهو، وتجمع هنا مصروفاتها.").font(MadarTypography.body()).padding(24) }
             }.padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 72).frame(maxWidth: 620).frame(maxWidth: .infinity)
         }.clipped().background(theme.background.ignoresSafeArea()).foregroundStyle(theme.ink).buttonStyle(.madarPlain).environment(\.roomTheme, theme)
             .toolbar(.hidden, for: .navigationBar, .tabBar).task(id: "\(app.moneyRevision)-\(retryAttempt)") { load(); entered = true }
@@ -147,7 +147,7 @@ struct MoneyTravelView: View {
                 // OR-09: a multi-country journey names its stops; one budget covers them all.
                 if r.legCities.count > 1 { Text(r.legCities.joined(separator: " ← ")).font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk).lineLimit(2).accessibilityIdentifier("money-travel-legs") }
                 HStack(spacing: 3) { ForEach(0..<7, id: \.self) { i in Capsule().fill(i < min(7, MadarCalendarDays.distance(from: r.start, to: r.today)+1) ? theme.color("accent") : theme.line).frame(height: 5) } }.accessibilityHidden(true)
-                HStack { Text("اليوم " + service.digits.string(MadarCalendarDays.distance(from: r.start, to: r.today)+1)); Spacer(minLength: 4); MadarDateLabel(app.dateLabels(r.today, compact: true), primaryFont: .system(size: 11), secondaryFont: .system(size: 11)) }.font(.system(size: 11)).foregroundStyle(theme.secondaryInk)
+                HStack { Text("اليوم " + service.digits.string(MadarCalendarDays.distance(from: r.start, to: r.today)+1)); Spacer(minLength: 4); MadarDateLabel(app.dateLabels(r.today, compact: true), primaryFont: MadarTypography.fine(), secondaryFont: MadarTypography.fine()) }.font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
                 Text(r.dailyMinor == nil ? "في مظروف الرحلة" : "باقٍ من خطة اليوم").font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk).padding(.top, 8)
                 Text(figure: amount(r.dailyMinor.map { $0 - r.todaySpentMinor } ?? r.balanceMinor)).font(.custom("thmanyahserifdisplay-Black", size: 40, relativeTo: .largeTitle)).foregroundStyle(theme.color("accentText")).contentTransition(.numericText()).minimumScaleFactor(0.6).lineLimit(1).accessibilityIdentifier("money-travel-remaining")
                 HStack(alignment: .firstTextBaseline) { Text(service.currencyName(shownCurrency)).font(MadarTypography.fine()); Spacer(); if r.dailyMinor != nil { Text(figure: "وفي الرحلة " + amount(r.balanceMinor)).font(MadarTypography.fine()) } }.foregroundStyle(theme.secondaryInk)

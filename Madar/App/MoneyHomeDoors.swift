@@ -69,7 +69,7 @@ struct MoneyHomeDoors: View {
                     Text(title).font(MadarTypography.body()).lineLimit(1).minimumScaleFactor(0.8)
                     if let fact {
                         Text(fact).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
-                            .lineLimit(1).minimumScaleFactor(0.85)
+                            .lineLimit(2).minimumScaleFactor(0.85)
                     }
                 }
                 Spacer(minLength: 0)

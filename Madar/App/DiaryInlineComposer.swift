@@ -51,6 +51,13 @@ private struct InlineVoiceEvents: ViewModifier {
 /// 10 Nov owner: writing in the diary is direct. One quiet field at the foot of today's page — type and send, pick a photo, change a line or write
 /// after one right here. 12 Nov: the same field grows in place into the full writing surface (tools, voice, formatting) and folds back with the
 /// same words and the same draft; there is no second page to push.
+/// A one-shot request from the dock: the composer starts recording or opens the photo picker at once, without raising the keyboard.
+struct DiaryComposerLaunch: Equatable {
+    enum Kind: Equatable { case voice, photo }
+    let kind: Kind
+    let id = UUID()
+}
+
 struct DiaryInlineComposer: View {
     @Bindable var app: AppSession
     @Binding var insertAt: Date?
@@ -63,6 +70,8 @@ struct DiaryInlineComposer: View {
     var page: DiaryDisplayDay? = nil
     /// An older page takes a note in its margin: no photos, voice or day choice, and its own draft.
     var margin: GregorianDay? = nil
+    /// The dock's voice or photo glyph (see `DiaryComposerLaunch`).
+    var launch: DiaryComposerLaunch? = nil
     /// Told when the cursor enters or leaves the folded field, so the page can step its cards aside while the keyboard is up.
     var onFocusChange: (Bool) -> Void = { _ in }
     let saved: () -> Void
@@ -192,7 +201,7 @@ struct DiaryInlineComposer: View {
             if let similar, edit == nil, margin == nil, !trimmedText.isEmpty { similarLine(similar) }
             if expanded {
                 richField
-                if edit == nil, margin == nil, let day = try? service.currentDay() {
+                if edit == nil, margin == nil, let day = currentDay {
                     DiaryDayPhotos(app: app, day: day) { asset in await linkLibraryPhoto(asset) }
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("diary-composer-photo-strip")
@@ -273,6 +282,13 @@ struct DiaryInlineComposer: View {
                 editText = value.text; failure = nil
                 // A line with formatting is edited on the full surface, where it shows formatted instead of as raw marks.
                 if DiaryRichText.hasFormatting(value.text) { toggle(true) } else { focused = true }
+            }
+        }
+        .onChange(of: launch) { _, request in
+            guard let request, margin == nil, edit == nil else { return }
+            switch request.kind {
+            case .voice: Task { await startRecording() }
+            case .photo: photoPickerOpen = true
             }
         }
         .onChange(of: focusTick) { _, _ in if !expanded { focused = true } else { focusRich() } }
@@ -367,6 +383,7 @@ struct DiaryInlineComposer: View {
     }
 
     @State private var currentDay: GregorianDay?
+    private var placeholder: String { margin != nil ? "اكتب في هامش هذه الصفحة…" : "اكتب ما تيسّر…" }
     /// A draft begun on an earlier day (the day turned at Fajr while it was open, or an old «أمس» draft) keeps that day's page; the writer is told.
     private var staleDayNote: String? {
         guard edit == nil, margin == nil, let writing = draftWritingDay, let today = currentDay, writing < today else { return nil }
@@ -399,7 +416,7 @@ struct DiaryInlineComposer: View {
                 .font(DiaryRichText.regular).lineSpacing(10).focused($focused).disabled(saving)
                 .accessibilityIdentifier("diary-editor-text")
             if field.wrappedValue.isEmpty {
-                Text(edit != nil ? "عدّل السطر…" : "اكتب ما تيسّر…").font(DiaryType.writing).foregroundStyle(theme.color("ink3Text"))
+                Text(edit != nil ? "عدّل السطر…" : placeholder).font(DiaryType.writing).foregroundStyle(theme.color("ink3Text"))
                     .padding(.horizontal, 8).padding(.top, 8).allowsHitTesting(false)
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -438,7 +455,7 @@ struct DiaryInlineComposer: View {
                     Text(DiaryRichText.attributed(fromMarkdown: field.wrappedValue)).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle()).onTapGesture { toggle(true) }.accessibilityIdentifier("diary-inline-field-formatted")
                 } else {
-                    TextField(edit != nil ? "عدّل السطر…" : "اكتب ما تيسّر…", text: field, axis: .vertical)
+                    TextField(edit != nil ? "عدّل السطر…" : placeholder, text: field, axis: .vertical)
                         .font(DiaryType.writing).lineLimit(1...5).focused($focused).accessibilityIdentifier("diary-inline-field")
                 }
             }

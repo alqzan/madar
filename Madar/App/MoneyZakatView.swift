@@ -192,10 +192,10 @@ struct MoneyZakatView: View {
             if let hawl {
                 if hawlStyle != .orbit || dynamicType.isAccessibilitySize { Text(hawl.daysLeft == 0 ? "موعد حسابك اليوم" : "موعد حسابك بعد " + service.days(hawl.daysLeft)).font(MadarTypography.cardTitle()).accessibilityIdentifier("money-zakat-hawl") }
                 HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 3) { Text("بداية حسابك"); MadarDateLabel(app.dateLabels(hawl.chosen), primaryFont: .system(size: 11), secondaryFont: .system(size: 11)) }
+                    VStack(alignment: .leading, spacing: 3) { Text("بداية حسابك"); MadarDateLabel(app.dateLabels(hawl.chosen), primaryFont: MadarTypography.fine(), secondaryFont: MadarTypography.fine()) }
                     Spacer()
-                    VStack(alignment: .leading, spacing: 3) { Text("الموعد القادم"); MadarDateLabel(app.dateLabels(hawl.anniversary), primaryFont: .system(size: 11), secondaryFont: .system(size: 11)) }
-                }.font(.system(size: 11)).foregroundStyle(theme.secondaryInk)
+                    VStack(alignment: .leading, spacing: 3) { Text("الموعد القادم"); MadarDateLabel(app.dateLabels(hawl.anniversary), primaryFont: MadarTypography.fine(), secondaryFont: MadarTypography.fine()) }
+                }.font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
             } else { Button { editor = true } label: { Text("اختر تاريخًا تحاسب فيه نفسك كل سنة").font(MadarTypography.body()).frame(minHeight: 44).contentShape(Rectangle()) }.accessibilityIdentifier("money-zakat-choose-hawl") }
         }
     }

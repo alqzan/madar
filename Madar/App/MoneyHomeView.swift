@@ -101,7 +101,7 @@ struct MoneyHomeView: View {
         // Decision 3: a foreign account with no rate is not guessed into the total; say so.
         guard let first = r.unratedAccountNames.first else { return base }
         let more = r.unratedAccountNames.count - 1
-        return base + "، «" + first + "»" + (more > 0 ? " و" + service.counted(more, ("حساب آخر", "حسابان آخران", "حسابات أخرى", "حسابًا آخر")) : "") + " خارج المجموع لأنه بلا سعر صرف"
+        return base + "، و«" + first + "»" + (more > 0 ? " و" + service.counted(more, ("حساب آخر", "حسابان آخران", "حسابات أخرى", "حسابًا آخر")) : "") + " بلا سعر صرف"
     }
     private var reconcileFact: String? {
         guard let n = reading?.pendingCount, n > 0 else { return nil }
@@ -109,7 +109,7 @@ struct MoneyHomeView: View {
     }
     private var goalFact: String? {
         guard let n = reading?.envelopes.count, n > 0 else { return nil }
-        return service.counted(n, ("هدف واحد", "هدفان", "أهداف", "هدفًا"))
+        return service.counted(n, ("مظروف واحد", "مظروفان", "مظاريف", "مظروفًا"))
     }
     private var cardsFact: String? {
         cardCount > 0 ? service.counted(cardCount, ("بطاقة واحدة", "بطاقتان", "بطاقات", "بطاقة")) : nil
@@ -117,7 +117,7 @@ struct MoneyHomeView: View {
     /// Go deeper, 25 Oct 2026: the zakat drawer anticipates the hawl instead of sitting silent.
     private var zakatFact: String? {
         guard let key = hawlKey, let hawl = MoneyHawl.read(key, app: app) else { return nil }
-        return hawl.daysLeft == 0 ? "حولك اليوم" : "حولك بعد " + service.days(hawl.daysLeft)
+        return hawl.daysLeft == 0 ? "موعد حسابك اليوم" : "موعد حسابك بعد " + service.days(hawl.daysLeft)
     }
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var roomWidth: CGFloat = 0
@@ -430,7 +430,7 @@ struct MoneyHomeView: View {
                     }.padding(14).frame(maxWidth: .infinity, minHeight: 64).background(theme.surface, in: .rect(cornerRadius: 12))
                 }.buttonStyle(.madarPlain).accessibilityIdentifier("money-envelope-empty-create")
             } else {
-                ForEach(reading.envelopes) { envelope in MoneyEnvelopeLine(envelope: envelope, app: app, visible: amountsVisible) }
+                ForEach(reading.envelopes) { envelope in MoneyEnvelopeLine(envelope: envelope, app: app, visible: amountsVisible) { routedEnvelopeID = envelope.id; routedEnvelopeRequestID = UUID(); envelopesOpen = true } }
             }
         }
     }

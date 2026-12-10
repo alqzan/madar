@@ -89,7 +89,7 @@ struct SettingsHome: View {
                 if MadarPlatform.hasNotifications {
                     link("الإشعارات", "تذكيرات الغرف وأوقات الصمت", "bell.badge") { sectionsPage("الإشعارات", ["الإشعارات"]) }
                 }
-                link("صحة مدار", "النسخة الاحتياطية والطلبات المعلّقة والإشعارات", "heart.text.square") { MadarHealthView(session: session) }
+                link("صحة مدار", "حالة النسخ والطلبات الواردة وحجم بياناتك", "heart.text.square") { MadarHealthView(session: session) }
                 link("الخصوصية والبحث", "ظهور عناوين الكتب في بحث الجهاز", "lock") { privacyPage }
                 if let backup = session.backupService {
                     link("النسخ والاستعادة", "احفظ بياناتك أو استعدها", "externaldrive") {

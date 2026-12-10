@@ -383,13 +383,8 @@ struct MihbaraReaderView: View {
             MihbaraDictionaryView(term: term.word).ignoresSafeArea()
         }
         .sheet(item: $translationRequest) { request in
-            if #available(iOS 18.0, *) {
-                MihbaraTranslationSheet(request: request, paper: paper, palette: palette)
-                    .environment(\.layoutDirection, .rightToLeft)
-            } else {
-                Text("الترجمة غير متاحة في هذا الإصدار.")
-                    .font(MadarTypography.body()).padding(28).background(paper.ignoresSafeArea())
-            }
+            MihbaraTranslationSheet(request: request, paper: paper, palette: palette)
+                .environment(\.layoutDirection, .rightToLeft)
         }
         .sheet(item: $quoteCard) { card in
             MihbaraQuoteCardSheet(app: app, card: card)

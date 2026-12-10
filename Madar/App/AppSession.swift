@@ -1165,7 +1165,7 @@ final class AppSession {
     var diaryStagingDirectory: URL { commandAdapter.diaryStagingDirectory }
     var bookStagingDirectory: URL { commandAdapter.bookStagingDirectory }
     func executeDiaryCommand(_ name: String, payload: [String: MadarCore.JSONValue], id: UUID = UUID(), updatesPresentation: Bool = true) async throws {
-        guard !name.hasPrefix("diary.") || (protectedDataAuthorized) else { throw DataError.invalidValue("المذكرات مقفلة") }
+        guard !name.hasPrefix("diary.") || (protectedDataAuthorized) else { throw DataError.invalidValue("المذكرات غير جاهزة بعد") }
         guard beginWrite() else { throw BackupOperationError.busy }
         defer { endWrite() }
 #if DEBUG
@@ -1202,7 +1202,7 @@ final class AppSession {
         if replansLine { requestPrayerNotificationRefresh() }
         if let id = result.undoToken {
             let token = AppUndoToken(id: id, expiresAt: now.addingTimeInterval(600))
-            showUndo(token, message: name == "habit.archive" ? "حُذفت العادة" : name == "habit.deleteArchived" ? "حُذفت العادة نهائيًا" : name == "habit.pause" ? "جُمّدت العادة" : name == "habit.resume" ? "عادت العادة" : name == "habit.complete" ? "سُجّلت" : name.hasPrefix("habit.") ? "حُفظت العادة" : name == "widget.save" ? "حُفظت الودجة" : name == "widget.delete" ? "حُذفت الودجة" : name == "bahw.saveUpcomingDay" ? "حُفظ اليوم" : name == "bahw.deleteUpcomingDay" ? "حُذف اليوم" : name == "diary.deleteEntry" ? "حُذف السطر" : name == "diary.deleteIntention" ? "حُذفت النيّة" : name == "diary.setAudioInsights" ? "حُفظ عنوان التسجيل" : name == "diary.setIntentionReview" ? "حُفظت مراجعة النيّة" : name == "diary.setIntentionResult" ? (payload["result"] == .null ? "مُسحت النتيجة" : "حُفظت النتيجة") : name.contains("Intention") ? "حُفظت النيّة" : "حُفظ السطر")
+            showUndo(token, message: name == "habit.archive" ? "حُذفت العادة" : name == "habit.deleteArchived" ? "حُذفت العادة نهائيًا" : name == "habit.pause" ? "جُمّدت العادة" : name == "habit.resume" ? "عادت العادة" : name == "habit.complete" ? "سُجّلت" : name.hasPrefix("habit.") ? "حُفظت العادة" : name == "widget.save" ? "حُفظت الودجة" : name == "widget.delete" ? "حُذفت الودجة" : name == "bahw.saveUpcomingDay" ? "حُفظ اليوم" : name == "bahw.deleteUpcomingDay" ? "حُذف اليوم" : name == "diary.deleteEntry" ? "حُذف السطر" : name == "diary.setAudioInsights" ? "حُفظ عنوان التسجيل" : "حُفظ السطر")
             if name == "diary.deleteEntry" { scheduleDiaryMediaCleanup(after: token.expiresAt) }
         }
     }
@@ -1221,7 +1221,7 @@ final class AppSession {
     /// M3-V09: a Day One import (or its undo) is one app-process write (RA2), gated like a diary command so
     /// backup/restore can quiesce it and a locked diary refuses it.
     func performDiaryImport<T>(_ body: (Date) async throws -> T) async throws -> T {
-        guard protectedDataAuthorized else { throw DataError.invalidValue("المذكرات مقفلة") }
+        guard protectedDataAuthorized else { throw DataError.invalidValue("المذكرات غير جاهزة بعد") }
         guard beginWrite() else { throw BackupOperationError.busy }
         defer { endWrite() }
         let result = try await body(prayerNow())
@@ -1232,7 +1232,7 @@ final class AppSession {
     /// context (a restore between batches swaps the container), so other writes, the UI and a backup's quiesce stay alive between
     /// batches. A scheduled backup that comes due meanwhile is skipped and runs once when the import ends.
     func performLongDiaryImport<T>(_ body: (_ lease: @escaping @MainActor (DayOneLeaseBody) async throws -> Void) async throws -> T) async throws -> T {
-        guard protectedDataAuthorized else { throw DataError.invalidValue("المذكرات مقفلة") }
+        guard protectedDataAuthorized else { throw DataError.invalidValue("المذكرات غير جاهزة بعد") }
         guard !maintenanceInProgress, !diaryImportActive else { throw BackupOperationError.busy }
         diaryImportActive = true
         defer {
@@ -1252,7 +1252,7 @@ final class AppSession {
     /// under the lease like any diary command.
     private func withDiaryImportLease(_ body: DayOneLeaseBody) async throws {
         while maintenanceInProgress { await withCheckedContinuation { maintenanceWaiters.append($0) } }
-        guard protectedDataAuthorized else { throw DataError.invalidValue("المذكرات مقفلة") }
+        guard protectedDataAuthorized else { throw DataError.invalidValue("المذكرات غير جاهزة بعد") }
         pendingWrites += 1; userWritesInFlight += 1
         defer { endWrite() }
         try await body(ModelContext(container), prayerNow())

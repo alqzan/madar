@@ -22,6 +22,7 @@ struct MoneyCashbackView: View {
     @State private var preferredCardFailure: String?
     @State private var rateCard: MoneyCashbackCard?
     @State private var grown = false
+    @State private var cardsOpen = false
     private var theme: RoomTheme { .init(room: "mal", dark: colorScheme == .dark) }
     private var service: AppMoneyService { .init(app: app) }
     private var homeCurrencyName: String { app.string("core.currency") == "SAR" ? "ريال" : service.currencyName(app.string("core.currency")) }
@@ -62,6 +63,7 @@ struct MoneyCashbackView: View {
             .sheet(item: $rateCard) { card in
                 MoneyCashbackRateSheet(app: app, card: card, visible: visible) { rateCard = nil; load() }.environment(\.roomTheme, theme)
             }
+            .navigationDestination(isPresented: $cardsOpen) { MoneyCardsView(app: app, revealed: $revealed, initialCardID: .constant(nil), initialTab: .constant(nil), initialRouteRequestID: .constant(nil)) }
             .accessibilityIdentifier("money-cashback")
     }
 
@@ -350,8 +352,10 @@ struct MoneyCashbackView: View {
                 .overlay(alignment: .top) { RoundedRectangle(cornerRadius: 1.5).fill(theme.color("reserve")).frame(width: 53, height: 7) }
                 .padding(.top, 20).accessibilityHidden(true)
             Text("لا بطاقات بعد").font(MadarTypography.cardTitle())
-            Text("تظهر بطاقاتك هنا بعد تحديد هويتها في رسائل البنك، ثم تمتلئ الجرّة من نسبة استرداد كل بطاقة.").font(MadarTypography.body()).foregroundStyle(theme.secondaryInk).multilineTextAlignment(.center)
-        }.frame(maxWidth: .infinity).accessibilityElement(children: .combine).accessibilityIdentifier("money-cashback-empty")
+            Text("أضف بطاقتك من «البطاقات»، فتمتلئ الجرّة من نسبة استرداد كل بطاقة.").font(MadarTypography.body()).foregroundStyle(theme.secondaryInk).multilineTextAlignment(.center)
+            Button { cardsOpen = true } label: { Text("افتح البطاقات").font(MadarTypography.body()).padding(.horizontal, 18).frame(minHeight: 44).contentShape(.rect) }
+                .buttonStyle(.madarPlain).accessibilityIdentifier("money-cashback-open-cards")
+        }.frame(maxWidth: .infinity).accessibilityElement(children: .contain).accessibilityIdentifier("money-cashback-empty")
     }
 
     private func load() {

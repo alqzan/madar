@@ -71,7 +71,12 @@ struct MoneyMessagesView: View {
         }.clipped().background(theme.background.ignoresSafeArea()).foregroundStyle(theme.ink)
             .environment(\.roomTheme, theme).toolbarVisibility(.hidden, for: .navigationBar)
             .task { load() }.onChange(of: app.moneyRevision) { load() }
-            .sheet(item: $categorizing) { MoneyCategorizeSheet(app: app, draft: $0).environment(\.roomTheme, theme) }
+            .sheet(item: $categorizing) { draft in
+                // Owner, 10 Dec 2026 («ضغطة زر»): one tap on a category also approves a plain draft; salaries, big expenses,
+                // incoming, refunds and possible duplicates keep their own step.
+                let plain = !draft.isSalary && !draft.isBigExpense && !draft.isIncomingBankDraft && draft.refund == nil && !draft.possibleDuplicate
+                MoneyCategorizeSheet(app: app, draft: draft, confirmPayload: plain ? MoneyPhase3Reader.confirmPayload(draft, choice: nil) : nil).environment(\.roomTheme, theme)
+            }
             .fullScreenCover(item: $bigExpense) { route in MoneyBigExpenseView(app: app, route: route, revealed: $revealed) { bigExpense = nil; load() } }
             .navigationDestination(isPresented: $guideOpen) { MoneyShortcutGuideView(app: app) }
         .navigationDestination(isPresented: $budgetOpen) { MoneyBudgetView(app: app, revealed: $revealed) }

@@ -65,7 +65,7 @@ struct DiaryHomeView: View {
 #endif
         return false
     }
-    private struct RootParams { var entryID: UUID?; var routeID: UUID?; var focus = false; var prompt: String?; var expand = false; var preset: String?; var token = UUID(); var returnToTodayToken = UUID() }
+    private struct RootParams { var entryID: UUID?; var routeID: UUID?; var focus = false; var prompt: String?; var expand = false; var preset: String?; var launch: DiaryComposerLaunch.Kind?; var token = UUID(); var returnToTodayToken = UUID() }
     @State private var rootParams = RootParams()
     @State private var snapshot: DiaryHomeSnapshot?
     @State private var lookback: DiaryHomeLookback?
@@ -79,6 +79,7 @@ struct DiaryHomeView: View {
     @State private var readerPrompt: String?
     @State private var readerPreset: String?
     @State private var readerExpandComposer = false
+    @State private var readerLaunch: DiaryComposerLaunch.Kind?
     @State private var pendingDiaryRootRequestID: UUID?
     @State private var readerEntryID: UUID?
     @State private var routedHubTab: String?
@@ -106,7 +107,7 @@ struct DiaryHomeView: View {
                      embeddedInNavigationStack: true, focusComposerOnOpen: rootParams.focus, prompt: rootParams.prompt,
                      expandComposerOnOpen: rootParams.expand,
                      onCustomize: { customizing = true }, writeDayPreset: rootParams.preset,
-                     rootReturnToTodayToken: rootParams.returnToTodayToken)
+                     rootReturnToTodayToken: rootParams.returnToTodayToken, launch: rootParams.launch)
             .task(id: rootParams.token) { if rootParams.preset != nil { guard (try? await Task.sleep(for: .seconds(5))) != nil else { return }; rootParams.preset = nil } }
             .id(rootParams.token).environment(\.roomTheme, theme)
     }
@@ -150,7 +151,7 @@ struct DiaryHomeView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         #endif
-        .fullScreenCover(isPresented: $searchOpen, onDismiss: { routedSearchQuery = nil; routedSearchRequestID = nil; applyPendingDiaryRootIfReady() }) { DiarySearchView(app: app, initialQuery: routedSearchQuery, initialQueryRequestID: routedSearchRequestID).environment(\.roomTheme, theme) }
+        .fullScreenCover(isPresented: $searchOpen, onDismiss: { routedSearchQuery = nil; routedSearchRequestID = nil; applyPendingDiaryRootIfReady() }) { DiarySearchView(app: app, initialQuery: routedSearchQuery, initialQueryRequestID: routedSearchRequestID, onReturnToToday: { returnRootToToday() }).environment(\.roomTheme, theme) }
         .fullScreenCover(isPresented: $archiveOpen, onDismiss: {
             clearHubRoute()
             if returnToTodayAfterHubDismiss {
@@ -166,7 +167,7 @@ struct DiaryHomeView: View {
         }
         .sheet(isPresented: $customizing, onDismiss: { Task { await refresh() }; applyPendingDiaryRootIfReady() }) { DiaryCustomizeView(app: app).environment(\.roomTheme, theme).madarSheetErrorAlert(app) }
         .navigationDestination(item: $reader) { day in
-            DiaryDayView(app: app, day: day, initialEntryID: readerEntryID, initialEntryRouteID: readerEntryRouteID, embeddedInNavigationStack: true, focusComposerOnOpen: focusReaderComposer, prompt: readerPrompt, expandComposerOnOpen: readerExpandComposer, onReturnToToday: { returnRootToToday() }, writeDayPreset: readerPreset)
+            DiaryDayView(app: app, day: day, initialEntryID: readerEntryID, initialEntryRouteID: readerEntryRouteID, embeddedInNavigationStack: true, focusComposerOnOpen: focusReaderComposer, prompt: readerPrompt, expandComposerOnOpen: readerExpandComposer, onReturnToToday: { returnRootToToday() }, writeDayPreset: readerPreset, launch: readerLaunch)
                 .id(day).environment(\.roomTheme, theme).madarSheetErrorAlert(app).toolbarVisibility(.visible, for: .navigationBar)
                 .hidesRoomAccessory(app, id: "diary-day-destination")
                 .task { if readerPreset != nil { guard (try? await Task.sleep(for: .seconds(5))) != nil else { return }; readerPreset = nil } }
@@ -175,23 +176,23 @@ struct DiaryHomeView: View {
             if on {
                 // A route that arrived before the first load pushed nothing yet to show: hand it to the root instead of a second copy of today.
                 if let r = reader, r == snapshot?.today {
-                    rootParams = RootParams(entryID: readerEntryID, routeID: readerEntryRouteID, focus: focusReaderComposer, prompt: readerPrompt, expand: readerExpandComposer, preset: readerPreset)
+                    rootParams = RootParams(entryID: readerEntryID, routeID: readerEntryRouteID, focus: focusReaderComposer, prompt: readerPrompt, expand: readerExpandComposer, preset: readerPreset, launch: readerLaunch)
                     reader = nil
                 }
             } else {
                 // A recreated root page must not replay an old request.
-                rootParams.focus = false; rootParams.preset = nil; rootParams.prompt = nil; rootParams.entryID = nil; rootParams.routeID = nil; rootParams.expand = false
+                rootParams.focus = false; rootParams.preset = nil; rootParams.prompt = nil; rootParams.entryID = nil; rootParams.routeID = nil; rootParams.expand = false; rootParams.launch = nil
             }
         }
         .onChange(of: reader) { old, new in
             if rootToday, let new, new == snapshot?.today {
                 // Today is the root page: the same request (entry, prompt, cursor) is handed to it instead of pushing a second copy.
-                rootParams = RootParams(entryID: readerEntryID, routeID: readerEntryRouteID, focus: focusReaderComposer, prompt: readerPrompt, expand: readerExpandComposer, preset: readerPreset)
+                rootParams = RootParams(entryID: readerEntryID, routeID: readerEntryRouteID, focus: focusReaderComposer, prompt: readerPrompt, expand: readerExpandComposer, preset: readerPreset, launch: readerLaunch)
                 reader = nil
                 return
             }
             if old != nil, new == nil {
-                readerEntryID = nil; readerEntryRouteID = nil; focusReaderComposer = false; readerPrompt = nil; readerPreset = nil; readerExpandComposer = false
+                readerEntryID = nil; readerEntryRouteID = nil; focusReaderComposer = false; readerPrompt = nil; readerPreset = nil; readerExpandComposer = false; readerLaunch = nil
                 applyPendingDiaryRootIfReady()
             }
         }
@@ -252,7 +253,8 @@ struct DiaryHomeView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if let snapshot, !keyboardUp {
                     DiaryTodayDock(labels: app.dateLabels(snapshot.today, first: app.diaryFirstCalendar, compact: true, weekday: true),
-                                   state: dockState(snapshot.todayPage)) { writeToday(snapshot.today) }
+                                   state: dockState(snapshot.todayPage), open: { writeToday(snapshot.today) },
+                                   voice: { writeToday(snapshot.today, launch: .voice) }, photo: { writeToday(snapshot.today, launch: .photo) })
                         .frame(maxWidth: isPadWide(sizeClass) ? 560 : .infinity)
                         .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 8)
                         .frame(maxWidth: .infinity)
@@ -473,11 +475,12 @@ struct DiaryHomeView: View {
         reader = day
     }
     /// One place to write: today's page, with its field focused. The full page (camera, files, formatting) is one tap from there.
-    private func writeToday(_ day: GregorianDay, prompt: String? = nil, expand: Bool = false, preset: String? = nil) {
+    private func writeToday(_ day: GregorianDay, prompt: String? = nil, expand: Bool = false, preset: String? = nil, launch: DiaryComposerLaunch.Kind? = nil) {
         readerPreset = preset
+        readerLaunch = launch
         readerPrompt = prompt
         readerExpandComposer = expand
-        focusReaderComposer = true
+        focusReaderComposer = launch == nil
         reader = day
     }
     private func clearHubRoute() { routedHubTab = nil; routedHubYear = nil; routedHubMonth = nil; routedLetterID = nil; routedLetterRequestID = nil }
@@ -487,7 +490,7 @@ struct DiaryHomeView: View {
             reader = nil
             rootParams.returnToTodayToken = UUID()
         } else if let today = snapshot?.today {
-            readerEntryID = nil; readerEntryRouteID = nil; focusReaderComposer = false; readerPrompt = nil; readerPreset = nil; readerExpandComposer = false
+            readerEntryID = nil; readerEntryRouteID = nil; focusReaderComposer = true; readerPrompt = nil; readerPreset = nil; readerExpandComposer = false; readerLaunch = nil
             reader = today
         } else {
             reader = nil

@@ -60,9 +60,8 @@ import UIKit
         XCTAssertTrue(grocery.label.contains("حاول مرة أخرى"), grocery.label)
         shot(app, "M5-category-failure-L")
         grocery.tap()
-        XCTAssertTrue(chip.waitForExistence(timeout: 5))
-        XCTAssertTrue(chip.label.contains("بقالة"), chip.label)
-        XCTAssertTrue(app.descendants(matching: .any)["money-messages-review"].label.contains("٦"), "Choosing a category never confirms the message")
+        // Owner, 10 Dec 2026 («ضغطة زر»): choosing a category from the list sorts the movement and approves it in one tap.
+        XCTAssertTrue(draft.waitForNonExistence(timeout: 8), app.debugDescription)
         shot(app, "M5-category-saved-L")
         app.terminate()
         app.launch()
@@ -70,8 +69,8 @@ import UIKit
         let reopenedSearch = app.textFields["settings-search"]; XCTAssertTrue(reopenedSearch.waitForExistence(timeout: 10)); reopenedSearch.tap(); reopenedSearch.typeText("المال")
         app.buttons["money-open"].tap()
         let reopenedTray = app.descendants(matching: .any)["money-pending"]; XCTAssertTrue(reopenedTray.waitForExistence(timeout: 10)); reopenedTray.tap()
-        XCTAssertTrue(chip.waitForExistence(timeout: 10))
-        XCTAssertTrue(chip.label.contains("بقالة"), "The successful retry persists the category")
+        XCTAssertTrue(app.descendants(matching: .any)["money-messages-review"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.otherElements["money-draft-مخبز الحي"].exists, "The approval persists")
     }
 
     func testDeleteFailureShowsDeleteMessageAndKeepsDraftForRetry() throws {

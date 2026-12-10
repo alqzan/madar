@@ -119,7 +119,7 @@ struct DiaryHubView: View {
             }.background(theme.background).foregroundStyle(theme.ink)
                 .fullScreenCover(isPresented: $bookOpen) { DiaryYearbookView(app: app).environment(\.roomTheme, theme) }
                 .fullScreenCover(isPresented: $exportOpen) { DiaryExportView(app: app).environment(\.roomTheme, theme) }
-                .fullScreenCover(isPresented: $searchOpen) { DiarySearchView(app: app).environment(\.roomTheme, theme) }
+                .fullScreenCover(isPresented: $searchOpen) { DiarySearchView(app: app, onReturnToToday: { onReturnToToday?(); dismiss() }).environment(\.roomTheme, theme) }
                 .sheet(isPresented: $aiComposerOpen) {
                     MadarAIAnalysisSheet(app: app, kind: .diary, initialScope: .all)
                         .environment(\.roomTheme, theme)

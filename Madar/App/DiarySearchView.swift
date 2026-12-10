@@ -11,6 +11,8 @@ struct DiarySearchView: View {
     @Bindable var app: AppSession
     var initialQuery: String? = nil
     var initialQueryRequestID: UUID? = nil
+    /// «العودة إلى اليوم» from a day opened out of the results: closes the result page and the search, then lands on today's page.
+    var onReturnToToday: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.roomTheme) private var theme
     @State private var query=""
@@ -32,6 +34,7 @@ struct DiarySearchView: View {
     @State private var readerEntryID:UUID?
     @State private var readerEntryRouteID:UUID?
     @State private var letterHubOpen=false
+    @State private var returnToTodayAfterReaderDismiss=false
     @State private var routedLetterID:UUID?
     @FocusState private var focused:Bool
     private var service:AppDiaryService { .init(app:app) }
@@ -151,7 +154,12 @@ struct DiarySearchView: View {
                     }
                     Button("إلغاء", role: .cancel) { editing = nil }
                 }
-                .sheet(isPresented:Binding(get:{reader != nil},set:{if !$0{reader=nil;readerEntryID=nil;readerEntryRouteID=nil}})){if let reader {DiaryDayView(app:app,day:reader,initialEntryID:readerEntryID,initialEntryRouteID:readerEntryRouteID,showsNavigationTools:false).environment(\.roomTheme,theme).madarSheetErrorAlert(app)}}
+                .sheet(isPresented:Binding(get:{reader != nil},set:{if !$0{reader=nil;readerEntryID=nil;readerEntryRouteID=nil}}),onDismiss:{
+                    guard returnToTodayAfterReaderDismiss else{return}
+                    returnToTodayAfterReaderDismiss=false
+                    onReturnToToday?()
+                    dismiss()
+                }){if let reader {DiaryDayView(app:app,day:reader,initialEntryID:readerEntryID,initialEntryRouteID:readerEntryRouteID,onReturnToToday:{returnToTodayAfterReaderDismiss=true;self.reader=nil},showsNavigationTools:false,backTitle:"البحث").environment(\.roomTheme,theme).madarSheetErrorAlert(app)}}
                 .fullScreenCover(isPresented: $letterHubOpen, onDismiss: { routedLetterID = nil }) {
                     DiaryHubView(app: app, initialTab: "letters", initialLetterID: routedLetterID).environment(\.roomTheme, theme).madarSheetErrorAlert(app)
                 }

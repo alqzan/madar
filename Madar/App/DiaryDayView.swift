@@ -29,6 +29,10 @@ struct DiaryDayView: View {
     /// Updated only after a root request has waited for open diary drafts to settle.
     var rootReturnToTodayToken: UUID? = nil
     var showsQuestionsAction = true
+    /// The day's back button names where it came from when it is not the diary (a day opened from the search results says «البحث»).
+    var backTitle: String? = nil
+    /// The dock's voice and photo glyphs: today's page opens and the composer starts recording, or opens the photo picker, without the keyboard.
+    var launch: DiaryComposerLaunch.Kind? = nil
     @Environment(\.roomTheme) private var roomTheme
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -47,6 +51,7 @@ struct DiaryDayView: View {
     @State private var anchorLabel: String?
     @State private var inlineEdit: DiaryLineEdit?
     @State private var focusTick = 0
+    @State private var composerLaunch: DiaryComposerLaunch?
     @State private var retry = 0
     @State private var todayBox = TodayBox()
     @State private var revealedEntryID: UUID?
@@ -324,13 +329,19 @@ struct DiaryDayView: View {
                         .onChange(of: page?.lines.map(\.id), initial: true) { old, new in
                             revealInitialEntry(using: proxy)
                             // A line just written is brought into view (the keyboard and the composer cover the foot of the page); a whole page loading is not.
-                            if inlineWriting, let old, let new, new.count > old.count, new.count - old.count <= 2 {
+                            if let old, let new, new.count > old.count, new.count - old.count <= 2 {
                                 let previous = Set(old)
+                                // Margin notes on a past page scroll too; a silent photo entry has no line row, its card carries the id.
                                 if let added = page?.lines.first(where: {
                                     !previous.contains($0.id) && !Self.autoKinds.contains($0.kind)
-                                }) {
+                                }), inlineWriting || added.kind == "margin" {
+                                    let attached = page?.media.filter { $0.entryID == added.id } ?? []
+                                    let silent = !attached.isEmpty && added.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                    let target = silent && !attached.contains { $0.kind == "audio" }
+                                        ? (attached.first(where: { $0.kind != "missing" })?.id.uuidString ?? "diary-entry-" + added.id)
+                                        : "diary-entry-" + added.id
                                     withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
-                                        proxy.scrollTo("diary-entry-" + added.id, anchor: .center)
+                                        proxy.scrollTo(target, anchor: .center)
                                     }
                                 }
                             }
@@ -354,7 +365,7 @@ struct DiaryDayView: View {
                         Button {
                             dismiss()
                         } label: {
-                            Label(onReturnToToday == nil ? "المذكرات" : "الذكريات", systemImage: "chevron.backward")
+                            Label(backTitle ?? (onReturnToToday == nil ? "المذكرات" : "الذكريات"), systemImage: "chevron.backward")
                         }.accessibilityIdentifier("diary-day-close")
                     }
                 }
@@ -369,7 +380,7 @@ struct DiaryDayView: View {
                     catch { failure = madarUserMessage(error) }
                 }
             }
-            .fullScreenCover(isPresented: $searchOpen) { DiarySearchView(app: app).environment(\.roomTheme, theme) }
+            .fullScreenCover(isPresented: $searchOpen) { DiarySearchView(app: app, onReturnToToday: { if let onReturnToToday { onReturnToToday() } else { selected = nil } }).environment(\.roomTheme, theme) }
             .fullScreenCover(item: $photoViewer, onDismiss: { photoStripToken += 1 }) { start in
                 DiaryPhotoViewer(app: app, day: shownDay, load: { await refreshLines(); return viewerItems() }, selection: start.id).environment(\.roomTheme, theme)
             }
@@ -464,10 +475,11 @@ struct DiaryDayView: View {
             }
             .task(id: pageReloadID) { await loadDiaryPage() }
             .task {
-                guard focusComposerOnOpen || expandComposerOnOpen else { return }
+                guard focusComposerOnOpen || expandComposerOnOpen || launch != nil else { return }
                 // After the push settles; an earlier focus request is dropped before the field joins its window.
                 try? await Task.sleep(for: .milliseconds(450))
-                if inlineWriting { if expandComposerOnOpen { composerExpanded = true } else { focusTick += 1 } }
+                if inlineWriting, let launch { composerLaunch = DiaryComposerLaunch(kind: launch) }
+                else if inlineWriting { if expandComposerOnOpen { composerExpanded = true } else { focusTick += 1 } }
             }
             .task(id: aiAvailabilityID) {
                 guard page != nil, !analysisText.isEmpty else { aiAvailability = .checking; return }
@@ -544,7 +556,7 @@ struct DiaryDayView: View {
                     }
                     // 14 Nov (T10/T12): every page is written in the one composer; an older page takes a note in its margin (no second editor).
                     DiaryInlineComposer(app: app, insertAt: $insertAt, anchor: $anchorLabel, edit: $inlineEdit, focusTick: $focusTick,
-                                        expanded: $composerExpanded, page: page, margin: shownDay == today ? nil : shownDay,
+                                        expanded: $composerExpanded, page: page, margin: shownDay == today ? nil : shownDay, launch: composerLaunch,
                                         onFocusChange: { writingFocused = $0 }, saved: { Task { await refreshLines() } })
                         .id(shownDay).madarTourAnchor(.diaryWrite)
                     if travel != nil {

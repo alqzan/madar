@@ -667,10 +667,10 @@ struct MihbaraHomeView: View {
             HStack {
                 Text("مكتبتك").font(MadarTypography.cardTitle()).madarTourAnchor(.bookShelf)
                 Spacer()
-                Button { showingAddBook = true } label: {
-                    if r.books.isEmpty { Image(systemName: "plus").frame(width: 44, height: 44) }
-                    else { Label("أضف كتابًا", systemImage: "plus") }
-                }.accessibilityLabel("أضف كتابًا").accessibilityIdentifier("mihbara-add-paper").madarTourAnchor(.bookAdd)
+                if !r.books.isEmpty {
+                    Button { showingAddBook = true } label: { Label("أضف كتابًا", systemImage: "plus") }
+                        .accessibilityLabel("أضف كتابًا").accessibilityIdentifier("mihbara-add-paper").madarTourAnchor(.bookAdd)
+                }
             }
             if r.books.isEmpty {
                 emptyShelf(r)
@@ -678,7 +678,7 @@ struct MihbaraHomeView: View {
             } else {
                 VStack(spacing: 10) {
                     wallShelf("reading", "أقرؤها الآن") {
-                        if readingBooks.isEmpty { emptyWallShelf(want.isEmpty ? "ما تبدأ قراءته يقف هنا في أعلى المكتبة." : "اضغط كتابًا من «أبي أقرأها» مطوّلًا ثم «ابدأ قراءته».") }
+                        if readingBooks.isEmpty { emptyWallShelf(want.isEmpty ? "ما تبدأ قراءته يقف هنا في أعلى المكتبة." : "افتح كتابًا من «أبي أقرأها» واختر «ابدأ قراءته».") }
                         else { bookcase(readingBooks, leathers: leathers, maxRows: 2) }
                     }
                     wallShelf("want", "أبي أقرأها") {
@@ -917,7 +917,7 @@ struct MihbaraHomeView: View {
                 Text("أضف كتابك الأول").font(MadarTypography.cardTitle())
                 Text("ضع كتابًا من مكتبتك على الرف، واحفظ أين وصلت.").font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk)
             }.frame(maxWidth: .infinity, minHeight: 95, alignment: .leading).contentShape(.rect)
-        }.buttonStyle(.madarPlain).accessibilityIdentifier("mihbara-empty-shelf-add")
+        }.buttonStyle(.madarPlain).accessibilityIdentifier("mihbara-add-paper").madarTourAnchor(.bookAdd)
     }
     private func shelfTotal(_ count: Int) -> String {
         count == 0 ? "" : count == 1 ? "كتاب واحد على رفّك" : MihbaraCopy.books(count, service.digits) + " على رفوفك"

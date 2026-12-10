@@ -64,6 +64,7 @@ struct MoneyAnalysisView: View {
                 if let reading {
                     summary(reading)
                     if !visible { Button { revealed = true } label: { Text("أظهر الأرقام").font(MadarTypography.caption()).frame(minHeight: 44).contentShape(Rectangle()) }.accessibilityIdentifier("money-analysis-reveal") }
+                    categories(reading)
                     if visible, canReadMoney,
                        (aiAvailability == .ready || aiAvailability == .needsDownload) {
                         Button {
@@ -83,7 +84,6 @@ struct MoneyAnalysisView: View {
                     }
                     chart(reading)
                     DoubleRule().stroke(theme.color("reserveText"), lineWidth: 0.8).frame(height: 3).padding(.vertical, 4)
-                    categories(reading)
                     cards(reading)
                     merchants(reading)
                 } else if empty { emptyPage }
@@ -343,8 +343,7 @@ struct MoneyAnalysisView: View {
             .accessibilityElement(children: .combine).accessibilityIdentifier("money-analysis-selected")
     }
     private func weekday(_ day: GregorianDay) -> String {
-        let f = DateFormatter(); f.locale = Locale(identifier: "ar_SA"); f.timeZone = app.activePlace.timeZone; f.dateFormat = "EEEE"
-        return f.string(from: day.date(in: app.activePlace.timeZone).addingTimeInterval(43200)).replacingOccurrences(of: "ال", with: "", options: .anchored)
+        MoneyWeekdayFormatter.string(day, timeZone: app.activePlace.timeZone, format: "EEEE").replacingOccurrences(of: "ال", with: "", options: .anchored)
     }
 
     // MARK: Where the spending went

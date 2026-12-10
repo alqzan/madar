@@ -147,17 +147,17 @@ struct BahwLobbyView: View {
                     if visible.isEmpty && !arranging {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("تقدر تعرض في البهو ما تتابعه كل يوم.").font(MadarTypography.body()).foregroundStyle(theme.secondaryInk)
-                            Button { arranging = true; drawerOpen = true } label: { Text("اختر ودجات البهو").font(MadarTypography.body().bold()).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle()) }.accessibilityIdentifier("bahw-show-hidden")
+                            Button { arranging = true; drawerOpen = true } label: { Text("اختر ما يظهر في البهو").font(MadarTypography.body().bold()).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle()) }.accessibilityIdentifier("bahw-show-hidden")
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }
                     if !arranging {
                         SavedLobbyWidgets(session: session)
                     }
-                    if arranging {
+                    if arranging && !layout.hiddenBuilt.isEmpty {
                         Button { drawerOpen = true } label: {
-                            Label(layout.hiddenBuilt.isEmpty ? "لا ودجات مخفية" : "المخفية: " + WidgetCopy.agree(layout.hiddenBuilt.count, service.digits, one: "ودجة واحدة", two: "ودجتان", few: "ودجات", many: "ودجة"), systemImage: "plus")
+                            Label("المخفية: " + WidgetCopy.agree(layout.hiddenBuilt.count, service.digits, one: "قسم واحد", two: "قسمان", few: "أقسام", many: "قسمًا"), systemImage: "plus")
                                 .font(MadarTypography.caption()).frame(maxWidth: .infinity, minHeight: 46).glassEffect(.regular.interactive(), in: .capsule)
-                        }.buttonStyle(.madarPlain).disabled(layout.hiddenBuilt.isEmpty).accessibilityIdentifier("bahw-drawer")
+                        }.buttonStyle(.madarPlain).accessibilityIdentifier("bahw-drawer")
                     }
                 }.padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 24).frame(maxWidth: isPadWide(sizeClass) ? 1100 : 620).frame(maxWidth: .infinity)
             }
@@ -409,7 +409,7 @@ struct BahwLobbyView: View {
                     .accessibilityIdentifier("bahw-show-" + block.rawValue)
             }
             .scrollContentBackground(.hidden).background(theme.background)
-            .navigationTitle("الودجات المخفية").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("الأقسام المخفية").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarLeading) { Button("تمّ") { drawerOpen = false } } }
         }.environment(\.roomTheme, theme).tint(theme.accent)
     }

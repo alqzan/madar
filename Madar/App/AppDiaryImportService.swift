@@ -326,7 +326,7 @@ struct DayOneImportSessionRecord: Codable, Equatable {
         case ZIPReaderError.tooLarge: "في الملف جزء أكبر مما يستطيع مدار قراءته دفعة واحدة. صدّر من داي ون على أجزاء. لم يُكتب شيء."
         case ZIPReaderError.unsupportedMethod: "الملف مضغوط بطريقة لا يقرؤها مدار. أعد التصدير من داي ون."
         case ZIPReaderError.corrupt, ZIPReaderError.checksum, ZIPReaderError.unsafePath: "الملف ناقص أو تالف. أعد التصدير من داي ون ثم جرّب مرة أخرى."
-        case let error as DataError: if case .invalidValue(let text) = error, text.contains("مقفلة") { "افتح المذكرات أولًا ثم أعد المحاولة." } else { "لم يكتمل الاستيراد، ولم يتغيّر شيء في دفترك." }
+        case let error as DataError: if case .invalidValue(let text) = error, text.contains("غير جاهزة") { "المذكرات غير جاهزة بعد. أعد المحاولة بعد لحظات." } else { "لم يكتمل الاستيراد، ولم يتغيّر شيء في دفترك." }
         case is BackupOperationError: "مدار مشغول بنسخة احتياطية الآن. أعد المحاولة بعد قليل."
         default: "لم يكتمل الاستيراد قبل أن يُحفظ شيء، فدفترك كما كان."
         }

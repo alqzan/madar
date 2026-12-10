@@ -206,10 +206,17 @@ struct MoneyEnvelopeLine: View {
     let envelope: MoneyHomeEnvelope
     let app: AppSession
     let visible: Bool
+    var open: (() -> Void)?
     @Environment(\.roomTheme) private var theme
     @Environment(\.dynamicTypeSize) private var dynamicType
     private var color: Color { theme.color(envelope.balanceMinor < 0 ? "debt" : "envelopes") }
     var body: some View {
+        if let open {
+            Button(action: open) { line.frame(minHeight: 44).contentShape(.rect) }.buttonStyle(.madarPlain)
+                .accessibilityIdentifier("money-home-envelope-" + envelope.name)
+        } else { line }
+    }
+    private var line: some View {
         HStack(spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(envelope.name).font(MadarTypography.body()).lineLimit(2)

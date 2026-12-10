@@ -88,7 +88,7 @@ struct MoneyCardsView: View {
         HStack(spacing: 0) {
             ForEach(tabs, id: \.self) { name in
                 Button { tab = name } label: {
-                    Text(name).font(MadarTypography.fine()).bold().fixedSize().padding(.horizontal, 12).frame(minHeight: 42)
+                    Text(name).font(MadarTypography.fine()).bold().fixedSize().padding(.horizontal, 12).frame(minHeight: 44)
                         .background(tab == name ? theme.ink : Color.clear, in: Capsule()).foregroundStyle(tab == name ? theme.background : theme.ink)
                 }.buttonStyle(.madarPlain).accessibilityAddTraits(tab == name ? .isSelected : []).accessibilityIdentifier("money-cards-tab-" + name)
             }
@@ -311,7 +311,7 @@ struct MoneyCardsView: View {
             } else { Text("لا مبالغ مستحقة معروفة بعد.").font(MadarTypography.body()).foregroundStyle(theme.secondaryInk) }
             if !r.dues.isEmpty { Text("المواعيد المعروفة").font(MadarTypography.cardTitle()) }
             ForEach(r.dues) { due in
-                Button { selectedDue = due.id } label: { HStack { Text(due.name); Spacer(); dates(due.day); Text(figure: amount(due.amountMinor)) }.font(MadarTypography.caption()).padding(.vertical, 8).contentShape(.rect) }.buttonStyle(.madarPlain)
+                Button { selectedDue = due.id } label: { HStack { Text(due.name); Spacer(); dates(due.day); Text(figure: amount(due.amountMinor)) }.font(MadarTypography.caption()).padding(.vertical, 8).frame(minHeight: 44).contentShape(.rect) }.buttonStyle(.madarPlain)
             }
             Text("محسوبة من نقدك الآن بعد المواعيد السابقة، بلا افتراض راتب قادم.").font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
         }.accessibilityElement(children: .contain).accessibilityIdentifier("money-card-calendar")

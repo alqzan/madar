@@ -65,7 +65,7 @@ import XCTest
 
         // A chosen destination is a persistent setting; since FB-32 it shows no undo line, and choosing again moves it back.
         let destinations = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "money-cashback-destination-"))
-        for _ in 0..<12 where destinations.count < 2 || !destinations.element(boundBy: 1).isHittable { app.swipeUp(velocity: .slow) }
+        for _ in 0..<14 where destinations.count < 7 || !destinations.element(boundBy: 6).isHittable { app.swipeUp(velocity: .slow) }
         XCTAssertEqual(destinations.count, 7, "Surplus appears once alongside the reserve and five goal envelopes")
         XCTAssertTrue(destinations.element(boundBy: 6).isHittable, "The compact grid keeps every destination clear of the bottom navigation")
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "الاحتياطي")).count, 1)

@@ -163,7 +163,7 @@ struct HabitEditorView:View {
                                 Stepper("الهدف: "+habitUnitCount(rule.target,rule.unit,digits),value:$rule.target,in:1...targetLimit,step:targetStep).frame(minHeight:44).accessibilityIdentifier("habit-target")
                                 if source != "jamaah" {
                                     TextField("الهدف",value:Binding(get:{rule.target},set:{rule.target=min(targetLimit,max(1,$0))}),format:.number)
-                                        .keyboardType(.numberPad).multilineTextAlignment(.center).frame(width:76,height:40)
+                                        .keyboardType(.numberPad).multilineTextAlignment(.center).frame(width:76,height:44)
                                         .background(theme.surface,in:.rect(cornerRadius:10)).accessibilityIdentifier("habit-target-field")
                                 }
                             }}

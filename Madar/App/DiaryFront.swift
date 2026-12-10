@@ -11,9 +11,31 @@ struct DiaryTodayDock: View {
     let labels: MadarDateLabels
     let state: String
     let open: () -> Void
+    /// Two quiet glyphs beside the window: today's page opens and the recording starts, or the photo picker opens, without the keyboard.
+    var voice: (() -> Void)? = nil
+    var photo: (() -> Void)? = nil
     @Environment(\.roomTheme) private var theme
 
     var body: some View {
+        HStack(spacing: 0) {
+            mainButton
+            if let voice { glyph("mic", label: "سجّل صوتًا في صفحة اليوم", id: "diary-dock-voice", action: voice) }
+            if let photo { glyph("photo", label: "أضف صورة إلى صفحة اليوم", id: "diary-dock-photo", action: photo) }
+        }
+        .padding(.trailing, 6)
+        .background(theme.surface, in: .rect(cornerRadius: 22))
+        .overlay { RoundedRectangle(cornerRadius: 22).stroke(theme.line) }
+        .shadow(color: theme.ink.opacity(0.07), radius: 14, y: 4)
+        .madarTourAnchor(.diaryWrite)
+    }
+    private func glyph(_ name: String, label: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: name).font(.system(size: 17, weight: .medium)).foregroundStyle(theme.color("ink3Text"))
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.madarPlain).accessibilityLabel(label).accessibilityIdentifier(id)
+    }
+    private var mainButton: some View {
         Button(action: open) {
             HStack(spacing: 12) {
                 Image(systemName: "pencil")
@@ -30,16 +52,12 @@ struct DiaryTodayDock: View {
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 64)
-            .background(theme.surface, in: .rect(cornerRadius: 22))
-            .overlay { RoundedRectangle(cornerRadius: 22).stroke(theme.line) }
-            .shadow(color: theme.ink.opacity(0.07), radius: 14, y: 4)
             .contentShape(.rect(cornerRadius: 22))
         }
         .buttonStyle(.madarPressableTile)
         .accessibilityLabel("صفحة اليوم، " + labels.combined + "، " + state)
         .accessibilityHint("تفتح صفحة اليوم للكتابة")
         .accessibilityIdentifier("diary-today")
-        .madarTourAnchor(.diaryWrite)
     }
 }
 

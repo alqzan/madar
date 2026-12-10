@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 import MadarCore
 import MadarData
 import MadarDesign
@@ -9,6 +10,8 @@ import MadarCommands
 struct MoneyCategorizeSheet: View {
     let app: AppSession
     let draft: MoneyMessageDraft
+    /// When set, picking a category also confirms the draft right after (the ✓ button's own command and payload).
+    var confirmPayload: [String: MadarCore.JSONValue]? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.roomTheme) private var theme
     @State private var loading = true
@@ -20,6 +23,8 @@ struct MoneyCategorizeSheet: View {
     @State private var pendingCategoryID: UUID?
     @State private var commandID = UUID()
     @State private var injectedFailure = false
+    /// The category this merchant has been given before, offered first so a repeat purchase takes one tap.
+    @State private var suggestedID: UUID?
     private var service: AppMoneyService { .init(app: app) }
     var body: some View {
         ScrollView {
@@ -50,6 +55,13 @@ struct MoneyCategorizeSheet: View {
                 } else if categories.isEmpty {
                     Text("لا توجد تصنيفات متاحة لهذه الحركة.").font(MadarTypography.body()).foregroundStyle(theme.secondaryInk)
                 } else {
+                    if let suggested = categories.first(where: { $0.id == suggestedID }), suggested.id != draft.categoryID {
+                        Button { save(suggested) } label: {
+                            Label("اعتدتَ «" + suggested.name + "» لهذا التاجر", systemImage: "sparkles")
+                                .font(MadarTypography.body().bold()).foregroundStyle(theme.onAccent)
+                                .frame(maxWidth: .infinity, minHeight: 54).background(theme.color("accent"), in: .rect(cornerRadius: 16))
+                        }.buttonStyle(.madarPlain).disabled(saving).accessibilityIdentifier("money-categorize-suggested")
+                    }
                     VStack(spacing: 0) {
                         ForEach(Array(categories.enumerated()), id: \.element.id) { index, category in
                             Button { save(category) } label: {
@@ -83,7 +95,7 @@ struct MoneyCategorizeSheet: View {
         }
         .foregroundStyle(theme.ink).background(theme.background.ignoresSafeArea())
         .environment(\.layoutDirection, .rightToLeft).toolbarVisibility(.hidden, for: .navigationBar)
-        .task { loadCategories() }.madarSheetLock(saving: saving)
+        .task { loadCategories(); loadSuggestion() }.madarSheetLock(saving: saving)
         .onChange(of: saving, initial: true) { _, blocked in app.setMoneyRootDraftBlocker(rootBlockerID, active: blocked) }
         .onDisappear { app.setMoneyRootDraftBlocker(rootBlockerID, active: false) }
         .presentationDetents([.medium, .large])
@@ -95,6 +107,28 @@ struct MoneyCategorizeSheet: View {
         do { categories = try service.categories() }
         catch { loadFailure = "تعذّرت قراءة التصنيفات. أعد المحاولة." }
         loading = false
+    }
+
+    /// The merchant-learning lookup the expense sheet uses, asked once for this draft's merchant.
+    private func loadSuggestion() {
+        let name = draft.title, container = app.container
+        // Every confirmed movement is read to learn the merchant: off the main thread, so the sheet opens at once.
+        Task {
+            let id = await Task.detached(priority: .userInitiated) { try? Self.learnedCategory(container: container, merchant: name) }.value
+            if let id { suggestedID = id }
+        }
+    }
+    nonisolated private static func learnedCategory(container: ModelContainer, merchant: String) throws -> UUID? {
+        let context = ModelContext(container)
+        let confirmed = try MoneyRepository(context: context).confirmedTransactions()
+        let threshold = Int(try SettingsStore(context: context).value(for: "mal.merchantLearnAfter").number ?? 3)
+        let live = Set(try context.fetch(FetchDescriptor<MadarData.Category>()).filter { $0.deletedAt == nil && $0.mergedInto == nil }.map(\.id))
+        let samples = confirmed.map { row in
+            MerchantCategoryLearning.Sample(transactionID: row.id, merchant: row.merchant ?? row.counterparty,
+                categoryID: row.categoryID, categorySource: row.categorySource, kind: row.kind,
+                reviewState: row.reviewState, isDeleted: row.deletedAt != nil, isMerged: row.mergedInto != nil)
+        }
+        return MerchantCategoryLearning.makeIndex(samples: samples, liveCategoryIDs: live).result(for: merchant, threshold: threshold).suggestedCategoryID
     }
 
     private func save(_ category: MoneyRuleCategory) {
@@ -117,6 +151,15 @@ struct MoneyCategorizeSheet: View {
                 try await app.executeMoneyCommand("money.categorize", payload: [
                     "id": .string(draft.id.uuidString), "categoryID": .string(category.id.uuidString)
                 ], id: commandID)
+                if let confirmPayload {
+                    do { try await app.executeMoneyCommand("money.confirmTransaction", payload: confirmPayload) }
+                    catch {
+                        // The category is saved; only the approval failed, so say so and leave the draft in the list.
+                        self.failure = "صُنّفت الحركة لكن لم تُعتمد: " + madarUserMessage(error)
+                        saving = false
+                        return
+                    }
+                }
                 dismiss()
             } catch {
                 self.failure = "تعذّر حفظ التصنيف. بقي اختيارك هنا؛ حاول مرة أخرى."

@@ -685,7 +685,7 @@ struct MadarAIAnalysisSheet: View {
             switch kind {
             case .diary:
                 guard canReadDiary else {
-                    errorMessage = "المذكرات مقفلة. افتح القفل ثم أعد السؤال."
+                    errorMessage = "المذكرات غير جاهزة بعد. أعد المحاولة بعد لحظات."
                     return
                 }
                 await Task.yield()

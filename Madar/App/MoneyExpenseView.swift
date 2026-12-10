@@ -146,7 +146,7 @@ struct MoneyExpenseView: View {
             .environment(\.roomTheme, theme).toolbarVisibility(.hidden, for: .navigationBar, .tabBar).hidesRoomAccessory(app, id: "money-expense")
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let reading, field == nil { saveBar(reading) }
+                if let reading { saveBar(reading) }
             }
             .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("تمّ") { field = nil } } }
             .task {

@@ -161,7 +161,7 @@ struct QuranWirdReferenceView: View {
                     let selected = filter == option
                     Button { filter = option } label: {
                         Text(option.title).font(bodyFont(12, bold: selected))
-                            .padding(.horizontal, 14).frame(minHeight: 42)
+                            .padding(.horizontal, 14).frame(minHeight: 44)
                             .foregroundStyle(selected ? theme.color("hifzText") : theme.secondaryInk)
                             .background(selected ? theme.color("hifzTint") : theme.surface, in: Capsule())
                             .overlay { Capsule().stroke(selected ? theme.color("hifz") : theme.line, lineWidth: 1) }

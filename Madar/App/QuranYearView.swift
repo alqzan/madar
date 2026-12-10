@@ -30,13 +30,13 @@ struct QuranYearView: View {
                     QuranPaperCard {
                         VStack(alignment: .leading, spacing: 16) {
                             HStack { Text("سنة كاملة").font(quranFont(17, bold: true)); Spacer(); Text("آخر سنة").font(quranFont(11)).foregroundStyle(theme.secondaryInk) }
-                            Picker("النشاط", selection: $review) { Text("المراجعة").tag(true); Text("الحفظ").tag(false) }.pickerStyle(.segmented).frame(maxWidth: 210).accessibilityIdentifier("quran-year-kind")
+                            Picker("النشاط", selection: $review) { Text("الحفظ").tag(false); Text("المراجعة").tag(true) }.pickerStyle(.segmented).frame(maxWidth: 210).accessibilityIdentifier("quran-year-kind")
                             // OR-21: say what the year holds for the chosen kind, not only how many days.
                             let faces = value.days.reduce(0) { $0 + (review ? $1.review : $1.hifz) }
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(faces == 0 ? (review ? "لا مراجعة مسجّلة هذه السنة" : "لا حفظ مسجّل هذه السنة") : service.faceCount(faces) + (review ? " راجعت" : " حفظت") + (faces == 1 ? "ه" : faces == 2 ? "هما" : "ها") + " هذه السنة")
+                                Text(faces == 0 ? (review ? "لا مراجعة مسجّلة في آخر سنة" : "لا حفظ مسجّل في آخر سنة") : service.faceCount(faces) + (review ? " راجعت" : " حفظت") + (faces == 1 ? "ه" : faces == 2 ? "هما" : "ها") + " في آخر سنة")
                                     .font(quranSerif(20)).accessibilityIdentifier("quran-year-active")
-                                if value.activeDays > 0 { Text("في " + service.dayCount(value.activeDays) + " من الصحبة").font(quranFont(12)).foregroundStyle(theme.secondaryInk) }
+                                if value.activeDays > 0 { Text("على مدى " + service.dayCount(value.activeDays)).font(quranFont(12)).foregroundStyle(theme.secondaryInk) }
                             }
                             if type.isAccessibilitySize {
                                 ForEach(value.months) { m in monthRow(m) }
