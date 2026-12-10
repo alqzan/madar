@@ -6,7 +6,7 @@ import Testing
 /// 1 GB failure keep). Nothing here calls the code under test to produce an expectation.
 @Suite struct MediaTranscodePolicyTests {
     /// The first approved video rule (HEVC 1080p, 8 Mbit/s): the hand-computed cases below were written for it, so it is built here explicitly.
-    private let settings = MediaTranscodeSettings(videoTarget: .hevc1080, videoTargetBitsPerSecond: 8_000_000, keepVideoMaxLongSide: 1920, keepVideoMaxShortSide: 1080)
+    private let settings = MediaTranscodeSettings(photoMaxLongSide: 2048, photoJPEGQuality: 0.85, keepPhotoMaxLongSide: 2048, keepPhotoMaxBytes: 600_000, videoTarget: .hevc1080, videoTargetBitsPerSecond: 8_000_000, keepVideoMaxLongSide: 1920, keepVideoMaxShortSide: 1080)
     /// Owner 7 Dec 2026: videos shrink to 720p (H.264, 3 Mbit/s at 30 fps); everything else as before.
     private let saving = MediaTranscodeSettings()
     private let gib = 1_073_741_824
@@ -38,6 +38,22 @@ import Testing
         let facts = photo(4032, 3024, bytes: 3_200_000)
         #expect(MediaTranscodePolicy.decide(facts, settings: settings) == .transcodePhoto(maxLongSide: 2048, format: .jpeg, quality: 0.85))
         #expect(MediaTranscodePolicy.estimatedOutputBytes(facts, decision: .transcodePhoto(maxLongSide: 2048, format: .jpeg, quality: 0.85), settings: settings) == 1_572_864)
+    }
+
+    @Test func spaceSavingPhotoDefaultsShrinkTo1280() {
+        // Owner 10 Dec 2026: modest quality is enough: photos shrink to 1280 px at JPEG 0.60 (about 0.2 B/px); within 1280 px and 200,000 B is kept.
+        #expect(saving.photoMaxLongSide == 1280); #expect(saving.photoJPEGQuality == 0.60)
+        #expect(saving.keepPhotoMaxLongSide == 1280); #expect(saving.keepPhotoMaxBytes == 200_000)
+        // 4032x3024 -> 1280x960 = 1,228,800 px x 0.2 = 245,760 <= 0.8 x 3,200,000.
+        let big = photo(4032, 3024, bytes: 3_200_000)
+        let decision = MediaTranscodePolicy.decide(big, settings: saving)
+        #expect(decision == .transcodePhoto(maxLongSide: 1280, format: .jpeg, quality: 0.60))
+        #expect(MediaTranscodePolicy.estimatedOutputBytes(big, decision: decision, settings: saving) == 245_760)
+        // 1280x960 at 150,000 B is within both limits: kept. At 250,000 B it is over 200,000, but 245,760 > 0.8 x 250,000 = 200,000, so the saving is too small and it is kept.
+        #expect(MediaTranscodePolicy.decide(photo(1280, 960, bytes: 150_000), settings: saving) == .keepOriginal(reason: .smallEnough))
+        #expect(MediaTranscodePolicy.decide(photo(1280, 960, bytes: 250_000), settings: saving) == .keepOriginal(reason: .wouldNotSave))
+        // 2048x1536 at 1,000,000 B: resized to 1280x960 = 245,760 <= 800,000, so it is shrunk.
+        #expect(MediaTranscodePolicy.decide(photo(2048, 1536, bytes: 1_000_000), settings: saving) == .transcodePhoto(maxLongSide: 1280, format: .jpeg, quality: 0.60))
     }
 
     @Test func smallPhotoIsKept() {
@@ -89,22 +105,22 @@ import Testing
 
     // MARK: Videos
 
-    @Test func theDefaultVideoRuleIs720pAt3Mbps() {
-        #expect(saving.videoTarget == .h264_720); #expect(saving.videoTarget.exportPresetName == "AVAssetExportPreset1280x720")
-        #expect(saving.videoTargetBitsPerSecond == 3_000_000); #expect(saving.keepVideoMaxLongSide == 1280); #expect(saving.keepVideoMaxShortSide == 720)
+    @Test func theDefaultVideoRuleIs540pAt1Mbps5() {
+        #expect(saving.videoTarget == .h264_540); #expect(saving.videoTarget.exportPresetName == "AVAssetExportPreset960x540")
+        #expect(saving.videoTargetBitsPerSecond == 1_500_000); #expect(saving.keepVideoMaxLongSide == 960); #expect(saving.keepVideoMaxShortSide == 540)
     }
 
-    @Test func aFullHDVideoIsShrunkTo720pAndTheEstimateFollowsTheNewRate() {
-        // 1080p H.264 at 16 Mbit/s, 60 s = 120,000,000 bytes. Target 3 Mbit/s at 30 fps: 3/16 of the bytes = 22,500,000.
+    @Test func aFullHDVideoIsShrunkTo540pAndTheEstimateFollowsTheNewRate() {
+        // 1080p H.264 at 16 Mbit/s, 60 s = 120,000,000 bytes. Target 1.5 Mbit/s at 30 fps: 1.5/16 of the bytes = 11,250,000.
         let facts = video(1920, 1080, bytes: 120_000_000, rate: 16_000_000, codec: .h264, fps: 30)
-        #expect(MediaTranscodePolicy.decide(facts, settings: saving) == .transcodeVideo(target: .h264_720))
-        #expect(MediaTranscodePolicy.estimatedOutputBytes(facts, decision: .transcodeVideo(target: .h264_720), settings: saving) == 22_500_000)
+        #expect(MediaTranscodePolicy.decide(facts, settings: saving) == .transcodeVideo(target: .h264_540))
+        #expect(MediaTranscodePolicy.estimatedOutputBytes(facts, decision: .transcodeVideo(target: .h264_540), settings: saving) == 11_250_000)
     }
 
-    @Test func aHEVC1080pVideoAt7MbpsIsNoLongerKeptButA720pHEVCAt2Mbps5IsKept() {
+    @Test func aHEVC1080pVideoAt7MbpsIsShrunkButA540pHEVCAt1Mbps5IsKept() {
         let big = video(1920, 1080, bytes: 52_500_000, rate: 7_000_000, codec: .hevc, fps: 30)
-        #expect(MediaTranscodePolicy.decide(big, settings: saving) == .transcodeVideo(target: .h264_720))
-        let small = video(1280, 720, bytes: 18_750_000, rate: 2_500_000, codec: .hevc, fps: 30)
+        #expect(MediaTranscodePolicy.decide(big, settings: saving) == .transcodeVideo(target: .h264_540))
+        let small = video(960, 540, bytes: 11_250_000, rate: 1_500_000, codec: .hevc, fps: 30)
         #expect(MediaTranscodePolicy.decide(small, settings: saving) == .keepOriginal(reason: .alreadyEfficient))
     }
 

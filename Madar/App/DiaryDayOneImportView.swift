@@ -305,7 +305,7 @@ struct DiaryDayOneImportView: View {
             row("تصير في دفترك قرابة", DayOneImportText.bytes(e.estimatedOutputBytes, digits: digits))
             row("المدة", DayOneImportText.duration(e.estimatedSeconds, digits: digits))
             if alreadyHere > 0 { row("في دفترك من قبل فلا تُنقل", digits.string(alreadyHere)) }
-            Text("تُصغَّر الصور إلى \(digits.string(MediaTranscodeSettings().photoMaxLongSide)) نقطة في ضلعها الأطول، وتُضغط المقاطع بدقة \(digits.string(720))، ويبقى ما هو صغير كما هو. أبقِ مدار مفتوحًا والآيفون على الشاحن.")
+            Text("تُضغط الصور (إلى \(digits.string(MediaTranscodeSettings().photoMaxLongSide)) نقطة في ضلعها الأطول) والمقاطع (إلى دقة \(digits.string(540)))، ويبقى ما هو صغير كما هو. أبقِ مدار مفتوحًا والآيفون على الشاحن.")
                 .font(DiaryType.label).foregroundStyle(theme.color("ink3Text")).fixedSize(horizontal: false, vertical: true)
         }.accessibilityElement(children: .contain).accessibilityIdentifier("dayone-preview-estimate")
     }

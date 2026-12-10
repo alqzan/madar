@@ -15,9 +15,9 @@ import MadarData
 
     static let md5Big = "aaaa0000aaaa0000aaaa0000aaaa0000", md5Small = "bbbb0000bbbb0000bbbb0000bbbb0000"
     static let md5Video = "cccc0000cccc0000cccc0000cccc0000", md5Audio = "dddd0000dddd0000dddd0000dddd0000"
-    /// 4000×3000, 3,000,000 B: the policy shrinks it (estimate 2048×1536×0.5 = 1,572,864 ≤ 3,000,000×0.8).
+    /// 4000×3000, 3,000,000 B: the policy shrinks it (owner 10 Dec 2026: 1280×960×0.2 = 245,760 ≤ 3,000,000×0.8).
     static let bigPhoto = [UInt8](repeating: 0xA1, count: 3_000_000)
-    /// 1000×800, 100,000 B: at most 2048 px and 600 kB, so it is kept as is.
+    /// 1000×800, 100,000 B: at most 1280 px and 200 kB, so it is kept as is.
     static let smallPhoto = [UInt8](repeating: 0xB2, count: 100_000)
     /// 2,000,000 B over 1 s = 16 Mbit/s against the 8 Mbit/s target: estimate 1,000,000 ≤ 1,600,000, so it is transcoded.
     static let video = [UInt8](repeating: 0xC3, count: 2_000_000)
@@ -142,15 +142,15 @@ import MadarData
         let (context, _, plan) = try open(); defer { try? FileManager.default.removeItem(at: base) }
         let estimate = try #require(try DayOneImportHandler.preview(plan, context: context, store: files).estimate)
         // By hand from the approved table:
-        // big photo 2048×1536×0.5 = 1,572,864; small photo kept 100,000; video 2,000,000×3M/16M = 375,000 (720p rule, owner 7 Dec 2026); audio kept 10,000.
+        // big photo 1280×960×0.2 = 245,760; small photo kept 100,000; video 2,000,000×1.5M/16M = 187,500 (540p rule, owner 10 Dec 2026); audio kept 10,000.
         #expect(estimate.sourceBytes == 3_000_000 + 100_000 + 2_000_000 + 10_000)
-        #expect(estimate.estimatedOutputBytes == 2_057_864)
+        #expect(estimate.estimatedOutputBytes == 543_260)
         #expect(estimate.photoCount == 2 && estimate.videoCount == 1 && estimate.audioCount == 1 && estimate.documentCount == 0)
         #expect(estimate.keptOriginalCount == 2)
         // 0.1 s per photo ×2 + 1 s of video at 6× realtime + 0.01 s for the audio.
         #expect(abs(estimate.estimatedSeconds - (0.2 + 1.0 / 6 + 0.01)) < 1e-9)
         // Output + largest original + largest output + the 2 GiB reserve (5% of the output is smaller).
-        #expect(estimate.requiredFreeBytes == 2_057_864 + 3_000_000 + 1_572_864 + 2_147_483_648)
+        #expect(estimate.requiredFreeBytes == 543_260 + 3_000_000 + 245_760 + 2_147_483_648)
     }
 
     @Test func photosBecomeFileBackedRowsAndBatchesSaveAsTheyGo() async throws {

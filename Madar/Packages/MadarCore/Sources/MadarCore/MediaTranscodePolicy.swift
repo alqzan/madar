@@ -20,6 +20,8 @@ public enum VideoTarget: String, Codable, Sendable, Equatable, CaseIterable {
     case h264_1080
     /// Owner 7 Dec 2026: saving space matters more than sharpness, so videos are shrunk to 720p (H.264 mp4: the system has no HEVC 720p preset).
     case h264_720
+    /// Owner 10 Dec 2026: «ابي ضغط عالي» for the videos too, so 540p (H.264 mp4, the system's 960×540 preset).
+    case h264_540
 
     /// AVAssetExportSession preset name for this target.
     public var exportPresetName: String {
@@ -27,6 +29,7 @@ public enum VideoTarget: String, Codable, Sendable, Equatable, CaseIterable {
         case .hevc1080: "AVAssetExportPresetHEVC1920x1080"
         case .h264_1080: "AVAssetExportPreset1920x1080"
         case .h264_720: "AVAssetExportPreset1280x720"
+        case .h264_540: "AVAssetExportPreset960x540"
         }
     }
 }
@@ -34,11 +37,11 @@ public enum VideoTarget: String, Codable, Sendable, Equatable, CaseIterable {
 /// Owner-approved defaults. Every value is a user-visible rule, so changing one is a rule change
 /// and needs a `docs/DECISIONS.md` row.
 public struct MediaTranscodeSettings: Codable, Sendable, Equatable {
-    /// Longest side of a transcoded photo: 2048 px (precedent B1-13).
+    /// Longest side of a transcoded photo: 1280 px (owner 10 Dec 2026: a modest quality is fine, space matters most; was 2048, precedent B1-13).
     public var photoMaxLongSide: Int
     /// Output format of a transcoded photo. JPEG by default.
     public var photoFormat: PhotoFormat
-    /// JPEG quality 0.85 (precedent B1-13).
+    /// JPEG quality 0.60 (owner 10 Dec 2026; was 0.85).
     public var photoJPEGQuality: Double
     /// HEIC quality 0.70, the owner-approved HEIC setting at the same size.
     public var photoHEICQuality: Double
@@ -66,19 +69,19 @@ public struct MediaTranscodeSettings: Codable, Sendable, Equatable {
     public var failureKeepMaxBytes: Int
 
     public init(
-        photoMaxLongSide: Int = 2048,
+        photoMaxLongSide: Int = 1280,
         photoFormat: PhotoFormat = .jpeg,
-        photoJPEGQuality: Double = 0.85,
+        photoJPEGQuality: Double = 0.60,
         photoHEICQuality: Double = 0.70,
-        keepPhotoMaxLongSide: Int = 2048,
-        keepPhotoMaxBytes: Int = 600_000,
+        keepPhotoMaxLongSide: Int = 1280,
+        keepPhotoMaxBytes: Int = 200_000,
         pngKeepMaxBytes: Int = 1_000_000,
         minimumSavingFraction: Double = 0.20,
-        videoTarget: VideoTarget = .h264_720,
-        videoTargetBitsPerSecond: Double = 3_000_000,
+        videoTarget: VideoTarget = .h264_540,
+        videoTargetBitsPerSecond: Double = 1_500_000,
         videoFrameRateCap: Double = 60,
-        keepVideoMaxLongSide: Int = 1280,
-        keepVideoMaxShortSide: Int = 720,
+        keepVideoMaxLongSide: Int = 960,
+        keepVideoMaxShortSide: Int = 540,
         keepVideoMaxRateRatio: Double = 1.2,
         audioAACThresholdBytes: Int = 50_000_000,
         failureKeepMaxBytes: Int = 1_000_000_000
@@ -191,6 +194,10 @@ public enum MediaTranscodePolicy {
 
     /// JPEG at quality 0.85 lands near 0.4 to 0.6 bytes per output pixel for camera photos; 0.5 is the midpoint.
     static let jpegBytesPerPixel = 0.5
+    /// JPEG at quality 0.65 to 0.8 lands near 0.3 bytes per output pixel.
+    static let jpegSavingBytesPerPixel = 0.3
+    /// JPEG below 0.65 (the space-saving default, 0.60) lands near 0.2 bytes per output pixel.
+    static let jpegTightBytesPerPixel = 0.2
     /// HEIC at quality 0.70 is assumed to take about 60% of the JPEG bytes (0.3 per pixel).
     static let heicBytesPerPixel = 0.3
     /// AAC export rate for the audio estimate: 128 kbit/s, the usual default for speech and music.
@@ -290,8 +297,8 @@ public enum MediaTranscodePolicy {
             return facts.bytes
         case .skipMissing:
             return 0
-        case let .transcodePhoto(maxLongSide, format, _):
-            return estimatedPhotoBytes(facts, maxLongSide: maxLongSide, format: format)
+        case let .transcodePhoto(maxLongSide, format, quality):
+            return estimatedPhotoBytes(facts, maxLongSide: maxLongSide, format: format, quality: quality)
         case .transcodeVideo:
             return estimatedVideoBytes(facts, settings: settings)
         case .transcodeAudioAAC:
@@ -299,8 +306,8 @@ public enum MediaTranscodePolicy {
         }
     }
 
-    private static func estimatedPhotoBytes(_ facts: MediaItemFacts, maxLongSide: Int, format: PhotoFormat) -> Int {
-        let bytesPerPixel = format == .jpeg ? jpegBytesPerPixel : heicBytesPerPixel
+    private static func estimatedPhotoBytes(_ facts: MediaItemFacts, maxLongSide: Int, format: PhotoFormat, quality: Double) -> Int {
+        let bytesPerPixel = format == .heic ? heicBytesPerPixel : (quality >= 0.8 ? jpegBytesPerPixel : quality >= 0.65 ? jpegSavingBytesPerPixel : jpegTightBytesPerPixel)
         guard let width = facts.pixelWidth, let height = facts.pixelHeight, width > 0, height > 0 else {
             // No dimensions: fall back to the JPEG-per-byte guess. Photos without dimensions are kept by `decide`.
             return Int(Double(facts.bytes) * jpegBytesPerPixel)
