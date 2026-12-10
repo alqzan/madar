@@ -7,7 +7,7 @@ import MadarData
 import MadarPrayer
 
 /// F02: built-room reminders beside Quran's, all sharing one arbiter, budget and sanctity guard (§8 item 8).
-/// M3-V12 adds the diary kinds (morning intention, «في مثل هذا اليوم», a letter whose day came) with fixed copy
+/// M3-V12 adds the diary kinds («في مثل هذا اليوم», a letter whose day came, a day's line) with fixed copy
 /// that never carries diary text, so they stand outside the lock cleanup of `madar.notes.` requests (owner, 15 Oct).
 @MainActor enum RoomNotificationContent {
     static let roomPrefixes = ["quran.", "digest.", "qada.", "habits.", "notes.", "nudge.", "mal.alert80.", "mal.cardDue.", "mal.cardCash.", "mal.billDue.", "mal.reconcile.", "mal.zakat."]
@@ -227,13 +227,10 @@ import MadarPrayer
             throw error
         }
         let context = ModelContext(session.container)
-        let intentions = Set(try context.fetch(FetchDescriptor<Niyya>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil })).map(\.dayKey))
         let letters = try context.fetch(FetchDescriptor<Letter>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil && $0.openedAt == nil }))
         var result: [NotificationCandidate] = []
         for day in prayerDays where day.day >= today {
             let dayKey = day.day.description
-            if session.bool("notes.morningNiyya"), !intentions.contains(day.day.description),
-               let candidate = RoomReminders.diary(.niyya, day: day, time: .afterFajr, prayerDays: prayerDays, now: now) { result.append(candidate) }
             // The day's line: one reminder after Isha while nothing is written for that day; it is dropped at delivery if a line arrives first.
             if session.bool("notes.eveningLine"),
                try context.fetchCount(FetchDescriptor<Entry>(predicate: #Predicate { $0.dayKey == dayKey && $0.deletedAt == nil && $0.mergedInto == nil })) == 0,
@@ -308,8 +305,7 @@ import MadarPrayer
         } else if id.hasPrefix("notes.") {
             // §8 item 10 matrix copy. Never diary text.
             content.title = "المذكرات"
-            content.body = id.hasSuffix(".niyya") ? NudgeWording.body(.diaryNiyya, dayKey: candidate.dayKey)
-                : id.hasSuffix(".line") ? NudgeWording.body(.diaryLine, dayKey: candidate.dayKey)
+            content.body = id.hasSuffix(".line") ? NudgeWording.body(.diaryLine, dayKey: candidate.dayKey)
                 : id.hasSuffix(".letter") ? "وصلتك رسالة من ماضيك" : "عندك ذكرى من هذا اليوم"
             content.userInfo = ["dayKey": candidate.dayKey, "room": "notes"]
         } else if id.hasPrefix("mal.card") {
@@ -362,7 +358,7 @@ import MadarPrayer
         if id.hasPrefix("mal.billDue.") { return "billDue" }
         if id.hasPrefix("mal.zakat.") { return "zakat" }
         if id.hasPrefix("mal.reconcile.") { return "reconciliation" }
-        if id.hasPrefix("notes.") { return id.hasSuffix(".niyya") ? "niyya" : id.hasSuffix(".line") ? "line" : id.hasSuffix(".letter") ? "letter" : "onThisDay" }
+        if id.hasPrefix("notes.") { return id.hasSuffix(".line") ? "line" : id.hasSuffix(".letter") ? "letter" : "onThisDay" }
         return "nudge"
     }
 
@@ -413,10 +409,8 @@ import MadarPrayer
         if id.hasPrefix("notes.") {
             guard session.number("notes.dailyCap") > 0 else { return false }
             let dayKey = id.split(separator: ".").dropFirst().first.map(String.init) ?? ""
-            if id.hasSuffix(".niyya") {
-                guard session.bool("notes.morningNiyya") else { return false }
-                return try ModelContext(session.container).fetchCount(FetchDescriptor<Niyya>(predicate: #Predicate { $0.dayKey == dayKey && $0.deletedAt == nil })) == 0
-            }
+            // Owner, 10 Dec 2026: the diary intention is removed; a request left over from before never reaches the user.
+            if id.hasSuffix(".niyya") { return false }
             if id.hasSuffix(".line") {
                 guard session.bool("notes.eveningLine") else { return false }
                 return try ModelContext(session.container).fetchCount(FetchDescriptor<Entry>(predicate: #Predicate { $0.dayKey == dayKey && $0.deletedAt == nil && $0.mergedInto == nil })) == 0

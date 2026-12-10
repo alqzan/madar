@@ -144,9 +144,8 @@ import Testing
     }
 
     @Test func diaryRemindersKeepAFixedPlaceAfterTheQuranReminder() {
-        // Notifications audit (23 Nov): wird at Fajr + 30, intention + 3 minutes, letter + 6; line + 3 and memory + 6 after Isha.
+        // Notifications audit (23 Nov): wird at Fajr + 30, letter + 6 after Fajr; line + 3 and memory + 6 after Isha. (Intention reminder removed 10 Dec 2026.)
         let fajrEnd = day.fajr.addingTimeInterval(1800), ishaEnd = day.isha.addingTimeInterval(1800)
-        #expect(RoomReminders.diary(.niyya, day: day, time: .afterFajr, prayerDays: [day], now: dawn)?.dueAt == fajrEnd.addingTimeInterval(180))
         #expect(RoomReminders.diary(.letter, day: day, time: .afterFajr, prayerDays: [day], now: dawn)?.dueAt == fajrEnd.addingTimeInterval(360))
         #expect(RoomReminders.diary(.line, day: day, time: .afterIsha, prayerDays: [day], now: dawn)?.dueAt == ishaEnd.addingTimeInterval(180))
         #expect(RoomReminders.diary(.onThisDay, day: day, time: .afterIsha, prayerDays: [day], now: dawn)?.dueAt == ishaEnd.addingTimeInterval(360))
@@ -174,20 +173,20 @@ import Testing
         #expect(exact.scheduled.filter { $0.kind == .reminder }.count == 4 && exact.scheduled.allSatisfy { $0.kind != .digest })
     }
 
-    // §7.3: the intention card after Fajr, «في مثل هذا اليوم» after Isha by default; §8 item 8 ids and the notes cap of 2.
+    // §7.3: a diary line after Isha, «في مثل هذا اليوم» after Isha by default; §8 item 8 ids and the notes cap of 2.
     @Test func diaryKindsFallAfterTheirPrayerAndRespectTheNotesCap() {
-        let niyya = RoomReminders.diary(.niyya, day: day, time: .afterFajr, prayerDays: [day], now: dawn)
-        #expect(niyya == .init(id: "notes.2026-10-09.niyya", room: .notes, dueAt: day.fajr.addingTimeInterval(1800 + 180), dayKey: "2026-10-09"))
+        let line = RoomReminders.diary(.line, day: day, time: .afterIsha, prayerDays: [day], now: dawn)
+        #expect(line == .init(id: "notes.2026-10-09.line", room: .notes, dueAt: day.isha.addingTimeInterval(1800 + 180), dayKey: "2026-10-09"))
         let memory = RoomReminders.diary(.onThisDay, day: day, time: .afterIsha, prayerDays: [day], now: dawn)
         #expect(memory?.dueAt == day.isha.addingTimeInterval(1800 + 360))
         #expect(RoomReminders.diary(.onThisDay, day: day, time: .off, prayerDays: [day], now: dawn) == nil)
         let letter = RoomReminders.diary(.letter, day: day, time: .afterFajr, prayerDays: [day], now: dawn)!
-        #expect(RoomReminders.digestKinds(memberIDs: [niyya!.id, memory!.id, letter.id]) == ["النيّة", "ذكرى", "رسالة"])
-        let plan = NotificationArbiter.plan(candidates: [niyya!, memory!, letter], prayerDays: [day], now: dawn, timeZone: ActivePlace.riyadh.timeZone,
+        #expect(RoomReminders.digestKinds(memberIDs: [line!.id, memory!.id, letter.id]) == ["ذكرى", "رسالة"])
+        let plan = NotificationArbiter.plan(candidates: [line!, memory!, letter], prayerDays: [day], now: dawn, timeZone: ActivePlace.riyadh.timeZone,
                                             policy: .init(dailyBudget: 10, staleNudgeEnabled: false, notesDailyCap: 2))
-        #expect(plan.scheduled.map(\.id).sorted() == [letter.id, niyya!.id].sorted())
+        #expect(plan.scheduled.map(\.id).sorted() == [letter.id, line!.id].sorted())
         #expect(plan.droppedIDs == [memory!.id])
-        let none = NotificationArbiter.plan(candidates: [niyya!], prayerDays: [day], now: dawn, timeZone: ActivePlace.riyadh.timeZone,
+        let none = NotificationArbiter.plan(candidates: [line!], prayerDays: [day], now: dawn, timeZone: ActivePlace.riyadh.timeZone,
                                             policy: .init(staleNudgeEnabled: false, notesDailyCap: 0))
         #expect(none.scheduled.isEmpty)
     }

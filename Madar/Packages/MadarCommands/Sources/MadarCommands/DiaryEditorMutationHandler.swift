@@ -49,11 +49,20 @@ import MadarData
                 guard moment <= now else { throw DataError.invalidValue("future diary time") }
                 return moment
             })
-        case .intention(let id,let day,let text): return try DiaryMutationHandler.setIntention(id:id,day:day,text:text,context:context,now:now,writer:writer)
-        case .intentionResult(let id,let result): return try DiaryMutationHandler.setIntentionResult(id:id,result:result,context:context,now:now,writer:writer)
-        case .intentionReview(let id, let period, let text): return try DiaryMutationHandler.setIntentionReview(id: id, period: period, text: text, context: context, now: now, writer: writer)
-        case .deleteIntention(let id): return try DiaryMutationHandler.deleteIntention(id:id,context:context,now:now,writer:writer)
+        case .fillMissingMedia(let mediaID, let file, let type):
+            guard let row = try context.fetch(FetchDescriptor<Media>(predicate: #Predicate { $0.id == mediaID })).first,
+                  row.deletedAt == nil, row.mergedInto == nil, row.state == "missing", row.kind == "photo" else {
+                throw DataError.invalidValue("هذه الصورة لم تعد ناقصة")
+            }
+            let url = root.appending(path: file.uuidString + ".blob")
+            let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+            guard values.isRegularFile == true, values.isSymbolicLink != true else { throw DataError.invalidValue("invalid staged media") }
+            guard (values.fileSize ?? 0) > 0 else { throw DataError.invalidValue("ملف فارغ") }
+            try row.setContent(fileAt: url); row.contentType = type; row.state = "ok"
+            row.updatedAt = StableIdentity.monotonic(now: now, previous: row.updatedAt); row.writerID = writer
+            return nil
         case .sealLetter(let letter, let text, let trigger, let value, let target): return try DiaryLetterHandler.seal(id: letter, text: text, trigger: trigger, value: value, target: target, context: context, now: now, writer: writer)
+        case .wipeIntentions: try DiaryIntentionWipe.run(context: context, now: now, writer: writer); return nil
         case .refreshLetters: try DiaryLetterHandler.refresh(context: context, now: now, writer: writer); return nil
         case .openLetter(let letter): try DiaryLetterHandler.open(letter, context: context, now: now, writer: writer); return nil
         case .rescheduleLetter(let letter, let day): return try DiaryLetterHandler.reschedule(letter, day: day, context: context, now: now, writer: writer)

@@ -103,7 +103,7 @@ public struct DiarySearchParser: Sendable {
         for place in places.sorted(by:{$0.count>$1.count}) { take("في "+NSRegularExpression.escapedPattern(for:Self.normalize(place))+"(?= |$)") { _ in .place(place) } }
         let weekdays=[("الاحد",1),("الاثنين",2),("الثلاثاء",3),("الاربعاء",4),("الخميس",5),("الجمعه",6),("السبت",7),("الجمعات",6)]
         for (name,n) in weekdays { take("(?:يوم |في )?"+name) { _ in .weekday(n) } }
-        for (name,kind) in [("صور","photo"),("تسجيلات","audio"),("نيات","intention"),("لغد","tomorrow"),("رسائل","letter"),("هوامش","margin")] { take(name) { _ in .kind(kind) } }
+        for (name,kind) in [("صور","photo"),("تسجيلات","audio"),("لغد","tomorrow"),("رسائل","letter"),("هوامش","margin")] { take(name) { _ in .kind(kind) } }
         take("(?<![0-9])[0-9]{4}(?![0-9])") { v in guard let y=Int(v[0]),y>=1300,y<=2200 else{return nil};return .year(y,y>=1900 ? .gregorian:.hijri) }
         for filler in ["ماذا كتبت عن","ماذا كتبت","متي","هل","عن"] { source=source.replacingOccurrences(of:"(?<![\\p{L}])"+filler+"(?![\\p{L}])",with:" ",options:.regularExpression) }
         let rest=source.split(whereSeparator:{$0.isWhitespace}).joined(separator:" ")

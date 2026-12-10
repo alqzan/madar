@@ -119,7 +119,6 @@ import MadarData
         writtenMargin.tzID = "Europe/London"; context.insert(writtenMargin)
         let unrelatedMargin = MarginNote(); unrelatedMargin.targetDayKey = otherDay.description; unrelatedMargin.writtenDayKey = otherDay.description
         unrelatedMargin.text = "هامش يوم آخر"; unrelatedMargin.writtenAt = instant.addingTimeInterval(4_800); context.insert(unrelatedMargin)
-        let intention = Niyya(); intention.dayKey = day.description; intention.text = "نية"; intention.createdAt = instant.addingTimeInterval(5_400); context.insert(intention)
 
         let photoBytes = Data([0x89, 0x50, 0x4E, 0x47])
         let media = Media(); media.kind = "photo"; media.contentType = "image/png"; media.data = photoBytes; context.insert(media)

@@ -15,8 +15,7 @@ extension AppDiaryService {
         try authorizeRead();guard day == (try currentDay()) else{return nil}
         let context=ModelContext(app.container)
         let entries=Self.visible(try context.fetch(FetchDescriptor<Entry>(predicate:#Predicate{$0.deletedAt==nil && $0.mergedInto==nil})))
-        let intentions=try context.fetch(FetchDescriptor<Niyya>(predicate:#Predicate{$0.deletedAt==nil && $0.mergedInto==nil}))
-        let keys=entries.filter{!$0.text.isEmpty || $0.mediaID != nil || !$0.attachmentMediaIDs.isEmpty}.map(\.dayKey)+intentions.map(\.dayKey)
+        let keys=entries.filter{!$0.text.isEmpty || $0.mediaID != nil || !$0.attachmentMediaIDs.isEmpty}.map(\.dayKey)
         guard let latest=keys.compactMap({try? GregorianDay($0)}).filter({$0<=day}).max(),latest<day.adding(days:-1) else{return nil}
         return latest
     }
@@ -28,8 +27,7 @@ extension AppDiaryService {
             try Task.checkCancellation()
             let context=ModelContext(container)
             let entries=Self.visible(try context.fetch(FetchDescriptor<Entry>(predicate:#Predicate{$0.deletedAt==nil && $0.mergedInto==nil})))
-            let intentions=try context.fetch(FetchDescriptor<Niyya>(predicate:#Predicate{$0.deletedAt==nil && $0.mergedInto==nil}))
-            let keys=entries.filter{!$0.text.isEmpty || $0.mediaID != nil || !$0.attachmentMediaIDs.isEmpty}.map(\.dayKey)+intentions.map(\.dayKey)
+            let keys=entries.filter{!$0.text.isEmpty || $0.mediaID != nil || !$0.attachmentMediaIDs.isEmpty}.map(\.dayKey)
             guard let latest=keys.compactMap({try? GregorianDay($0)}).filter({$0<=day}).max(),latest<day.adding(days:-1) else{return nil}
             return latest
         }.value

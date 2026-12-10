@@ -15,7 +15,7 @@ import MadarDesign
 extension AppSession {
     func prepareDiaryHomeFixture(group: URL) throws {
         let env = ProcessInfo.processInfo.environment
-        guard let variant = env["MADAR_UI_DIARY_FIXTURE"], ["home", "empty", "echoes", "margin", "welcome", "restored", "today", "editor", "entryRoute", "return", "travel", "travelClock", "letters", "lettersRoutes", "intentionReview", "periods", "audioOnlyYear", "photos", "lookback"].contains(variant), let id = env["MADAR_UI_STORE_ID"],
+        guard let variant = env["MADAR_UI_DIARY_FIXTURE"], ["home", "empty", "echoes", "margin", "welcome", "restored", "today", "editor", "entryRoute", "return", "travel", "travelClock", "letters", "lettersRoutes",  "periods", "audioOnlyYear", "photos", "lookback"].contains(variant), let id = env["MADAR_UI_STORE_ID"],
               group.lastPathComponent == id, group.deletingLastPathComponent().lastPathComponent == "UITestStores" else { return }
         selectedTab = "notes"
         let context = ModelContext(container)
@@ -162,13 +162,6 @@ extension AppSession {
                 line(day, age == 1 ? "عشاء عند أهلي، وأمي سوّت المرقوق. ضحكنا على صور العيد القديمة." : "مشينا بعد المغرب، والجو صار يحتمل.", hour: 20)
             }
             try context.save(); return
-        }
-        if variant == "intentionReview" {
-            let today = GregorianDay.containing(prayerUITestClock(.now), in: .riyadh)
-            let written = today.adding(days: -7), intention = Niyya()
-            intention.dayKey = written.description; intention.text = "أمشي نصف ساعة كل يوم"
-            intention.createdAt = written.date(in: .riyadh).addingTimeInterval(8 * 3600); intention.updatedAt = intention.createdAt
-            context.insert(intention); try context.save(); return
         }
         if variant != "empty" && variant != "welcome" {
             let today = GregorianDay.containing(prayerUITestClock(.now), in: .riyadh)

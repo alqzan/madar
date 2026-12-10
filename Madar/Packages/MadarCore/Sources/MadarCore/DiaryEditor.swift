@@ -7,12 +7,13 @@ public enum DiaryEditorCommand: Codable, Equatable, Sendable {
     case appendMedia(file: UUID, kind: String, type: String, caption: String, day: String, writingDay: String, duration: Int?, asset: String? = nil, at: Double? = nil)
     case transcript(entry: UUID, text: String)
     case audioInsights(media: UUID, title: String?, levels: [Double])
-    case intention(id: UUID, day: String, text: String)
-    case intentionResult(id: UUID, result: String?)
-    case intentionReview(id: UUID, period: String, text: String)
-    case deleteIntention(UUID)
     case edit(entry: UUID, revision: UUID, text: String)
     case deleteEntry(UUID)
+    /// Owner, 10 Dec 2026: the one-time removal of every stored diary intention (النيّة). Guarded per store.
+    case wipeIntentions
+    /// Owner, 10 Dec 2026: a photo an import referenced but never carried is filled, in its own row, with a copy chosen from the
+    /// Photos library. Only a row still marked missing can be filled; its Day One key stays, so a later import does not add it twice.
+    case fillMissingMedia(media: UUID, file: UUID, type: String)
     // §7.3 N04 letters. (Project commands were removed on 11 Nov 2026; old queued ones are rejected as unknown.)
     case sealLetter(id: UUID, text: String, trigger: DiaryLetterTrigger, value: String?, target: UUID?)
     case refreshLetters
@@ -23,7 +24,7 @@ public enum DiaryEditorCommand: Codable, Equatable, Sendable {
     case deleteUpcomingDay(UUID)
     case saveWidget(id: UUID, name: String, familyID: String, items: [String], style: WidgetMakerStyle)
     case deleteWidget(UUID)
-    public static let names: Set<String> = ["diary.saveDraft", "diary.commitDraft", "diary.appendMedia", "diary.setTranscript", "diary.setAudioInsights", "diary.setIntention", "diary.setIntentionResult", "diary.setIntentionReview", "diary.deleteIntention", "diary.editEntry", "diary.deleteEntry", "diary.sealLetter", "diary.refreshLetters", "diary.openLetter", "diary.rescheduleLetter", "bahw.saveUpcomingDay", "bahw.deleteUpcomingDay", "widget.save", "widget.delete"]
+    public static let names: Set<String> = ["diary.saveDraft", "diary.commitDraft", "diary.appendMedia", "diary.setTranscript", "diary.setAudioInsights", "diary.editEntry", "diary.deleteEntry", "diary.wipeIntentions", "diary.fillMissingMedia", "diary.sealLetter", "diary.refreshLetters", "diary.openLetter", "diary.rescheduleLetter", "bahw.saveUpcomingDay", "bahw.deleteUpcomingDay", "widget.save", "widget.delete"]
     public static func parse(_ name: String, _ value: [String: JSONValue]) -> Self? {
         func uuid(_ key: String) -> UUID? { value[key]?.string.flatMap(UUID.init(uuidString:)) }
         switch name {
@@ -50,24 +51,15 @@ public enum DiaryEditorCommand: Codable, Equatable, Sendable {
             let at = value["at"]?.number
             guard value["at"] == nil || at.map({ $0.isFinite && $0 > 0 }) == true else { return nil }
             return .appendMedia(file: id, kind: kind, type: type, caption: caption, day: day, writingDay: writingDay, duration: duration.map(Int.init), asset: asset, at: at)
-        case "diary.setIntention":
-            guard Set(value.keys) == ["id","dayKey","text"],let id=uuid("id"),let day=value["dayKey"]?.string,(try? GregorianDay(day)) != nil,let text=value["text"]?.string,!text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return nil}
-            return .intention(id:id,day:day,text:text)
-        case "diary.deleteIntention":
-            guard Set(value.keys) == ["id"],let id=uuid("id") else{return nil}
-            return .deleteIntention(id)
-        case "diary.setIntentionResult":
-            guard Set(value.keys) == ["id","result"],let id=uuid("id"),value["result"] == .null || value["result"]?.string.map({["done","partial","notEasy"].contains($0)}) == true else{return nil}
-            return .intentionResult(id:id,result:value["result"]?.string)
-        case "diary.setIntentionReview":
-            guard Set(value.keys) == ["id", "period", "text"], let id = uuid("id"),
-                  let period = value["period"]?.string, ["weekly", "monthly"].contains(period),
-                  let text = value["text"]?.string, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.count <= 2_000 else { return nil }
-            return .intentionReview(id: id, period: period, text: text)
         case "diary.editEntry":
             guard Set(value.keys) == ["entryID", "revisionID", "text"], let id = uuid("entryID"), let revision = uuid("revisionID"), revision != id, let text = value["text"]?.string,
                 !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
             return .edit(entry: id, revision: revision, text: text)
+        case "diary.wipeIntentions": return value.isEmpty ? .wipeIntentions : nil
+        case "diary.fillMissingMedia":
+            guard Set(value.keys) == ["mediaID", "fileID", "contentType"], let media = uuid("mediaID"), let file = uuid("fileID"), media != file,
+                  let type = value["contentType"]?.string, type == "image/jpeg" else { return nil }
+            return .fillMissingMedia(media: media, file: file, type: type)
         case "diary.deleteEntry":
             guard Set(value.keys) == ["entryID"], let id = uuid("entryID") else { return nil }
             return .deleteEntry(id)

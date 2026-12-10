@@ -66,7 +66,7 @@ import MadarCore
         // An already-delivered legacy debt reminder lands on the lobby (owner, 17 Nov 2026).
         XCTAssertEqual(app.selectedTab, "foundation")
 
-        RoomNotificationContent.open("notes.\(day).niyya", userInfo: ["dayKey": day, "room": "notes"], session: app)
+        RoomNotificationContent.open("notes.\(day).line", userInfo: ["dayKey": day, "room": "notes"], session: app)
         XCTAssertEqual(app.diaryRoute?.path, ["day", day])
         XCTAssertEqual(app.selectedTab, "notes")
 
@@ -615,8 +615,7 @@ import MadarCore
             let letter = Letter(); letter.text = secret; letter.triggerKind = "date"; letter.triggerValue = "2026-10-15"; context.insert(letter)
             try context.save(); try app.reload(); app.authorizeProtectedData() // the app opens the store before any read
             let candidates = try await RoomNotificationContent.candidates(session: app, prayerDays: [day], now: now).filter { $0.id.hasPrefix("notes.") }
-            XCTAssertEqual(Set(candidates.map(\.id)), ["notes.2026-10-15.niyya", "notes.2026-10-15.letter", "notes.2026-10-15.onThisDay", "notes.2026-10-15.line"])
-            XCTAssertEqual(candidates.first { $0.id.hasSuffix(".niyya") }?.dueAt, day.fajr.addingTimeInterval(1800 + 180))
+            XCTAssertEqual(Set(candidates.map(\.id)), ["notes.2026-10-15.letter", "notes.2026-10-15.onThisDay", "notes.2026-10-15.line"])
             XCTAssertEqual(candidates.first { $0.id.hasSuffix(".onThisDay") }?.dueAt, day.isha.addingTimeInterval(1800 + 360))
             let plan = NotificationArbiter.plan(candidates: [], prayerDays: [day], now: now, timeZone: ActivePlace.riyadh.timeZone, policy: .init(staleNudgeEnabled: false))
             for candidate in candidates {
@@ -626,7 +625,7 @@ import MadarCore
             }
             do {
                 XCTAssertEqual(candidates.map { RoomNotificationContent.content(for: $0, plan: plan, session: app, habitNames: [:]).body }.sorted(),
-                               ["عندك ذكرى من هذا اليوم", NudgeWording.body(.diaryNiyya, dayKey: "2026-10-15"), "وصلتك رسالة من ماضيك", NudgeWording.body(.diaryLine, dayKey: "2026-10-15")].sorted())
+                               ["عندك ذكرى من هذا اليوم", "وصلتك رسالة من ماضيك", NudgeWording.body(.diaryLine, dayKey: "2026-10-15")].sorted())
             }
         }
     }
@@ -649,8 +648,8 @@ import MadarCore
         let (app, _, now, day) = try fixture(["core.dayStart": .string("midnight"), "notes.dailyCap": .number(0)])
         let capped = try await RoomNotificationContent.candidates(session: app, prayerDays: [day], now: now)
         XCTAssertFalse(capped.contains { $0.id.hasPrefix("notes.") })
-        let (quiet, _, _, _) = try fixture(["core.dayStart": .string("midnight"), "notes.morningNiyya": .bool(false), "notes.eveningLine": .bool(false), "notes.onThisDay": .string("off")])
+        let (quiet, _, _, _) = try fixture(["core.dayStart": .string("midnight"), "notes.eveningLine": .bool(false), "notes.onThisDay": .string("off")])
         let quietCandidates = try await RoomNotificationContent.candidates(session: quiet, prayerDays: [day], now: now)
-        XCTAssertFalse(quietCandidates.contains { $0.id.hasPrefix("notes.") }, "no letter, no intention, no memory")
+        XCTAssertFalse(quietCandidates.contains { $0.id.hasPrefix("notes.") }, "no letter, no line, no memory")
     }
 }

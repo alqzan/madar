@@ -6243,6 +6243,18 @@
         "kind": "append Entry and referenced Media from private staged UUID file; sha256; original audio before transcription",
         "auth": "app-only + diary unlocked"
       },
+      "diary.fillMissingMedia": {
+        "intent": null,
+        "payload": "{mediaID: UUID, fileID: UUID, contentType: image/jpeg}",
+        "kind": "owner 10 Dec 2026: fill an imported photo row still marked missing from a private staged UUID file (a Photos-library copy); keeps the row, its entry and its Day One sourceID; no undo",
+        "auth": "app-only + diary unlocked"
+      },
+      "diary.wipeIntentions": {
+        "intent": null,
+        "payload": "{}",
+        "kind": "owner 10 Dec 2026: one-time per store; tombstone every Niyya row and clear its words; idempotent; no undo",
+        "auth": "app-only"
+      },
       "diary.sealLetter": {
         "intent": null,
         "payload": "{id: UUID, text: String, trigger: date|hijriDate|tripStart|tripEnd|projectFinished|ramadanStart, value?: String, targetID?: UUID}",
@@ -6283,24 +6295,6 @@
         "intent": null,
         "payload": "{mediaID: UUID, title: String|null, audioLevels: [Double 0...1]}",
         "kind": "edit a local title and volume samples on existing audio Media; accept but ignore the legacy voiceTone key; receipt excludes original audio bytes",
-        "auth": "app-only + diary unlocked"
-      },
-      "diary.setIntention": {
-        "intent": null,
-        "payload": "{id: UUID, dayKey: YYYY-MM-DD, text: String nonempty}",
-        "kind": "create/edit Niyya with immutable dayKey and order 0...9; conditional undo",
-        "auth": "app-only + diary unlocked"
-      },
-      "diary.setIntentionResult": {
-        "intent": null,
-        "payload": "{id: UUID, result: done|partial|notEasy|null}",
-        "kind": "explicit outcome only; preserve Niyya dayKey and text; conditional undo",
-        "auth": "app-only + diary unlocked"
-      },
-      "diary.setIntentionReview": {
-        "intent": null,
-        "payload": "{id: UUID, period: weekly|monthly, text: String nonempty <= 2000}",
-        "kind": "store one owner-entered review after 7 or 30 days on the same Niyya; preserve its daily outcome and dayKey; conditional undo",
         "auth": "app-only + diary unlocked"
       },
       "bahw.saveUpcomingDay": {

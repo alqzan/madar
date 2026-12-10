@@ -166,7 +166,7 @@ import UIKit
             let days = app.diaryDoor("diary-days")
             XCTAssertTrue(days.waitForExistence(timeout: 10), app.debugDescription)
             days.tap()
-            let displayMenu = app.buttons["diary-hub-view-menu"]
+            let displayMenu = app.buttons["diary-hub-view-calendar"]
             XCTAssertTrue(displayMenu.waitForExistence(timeout: 10), app.debugDescription)
             app.buttons["diary-hub-close"].tap()
             XCTAssertTrue(displayMenu.waitForNonExistence(timeout: 8), app.debugDescription)

@@ -44,7 +44,6 @@
 		0A1D40D195DBF5CF0241021B /* StartQuranSessionIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FE9D9930E188F3E3EBDC70B /* StartQuranSessionIntent.swift */; };
 		0A8242AD5B95DFD42390F452 /* DiaryQuestionsCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1334733B509CB3E2A906EE34 /* DiaryQuestionsCard.swift */; };
 		0A8ED391B7ABB35E600472F6 /* QuranPlanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80AE9DE521AD1D793F3862E /* QuranPlanView.swift */; };
-		0B40026F361E8E53EB9A563C /* DiaryIntentionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 898CA02CE00E58C1CB81BD5F /* DiaryIntentionsView.swift */; };
 		0BB2E4DF2038A4236B500D4E /* MadarIntentHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 966B3399E746D6C594A7B7BF /* MadarIntentHandoff.swift */; };
 		0BC4E31C6272D51A91EDE0BF /* AppDiaryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9082571774B3B32E02553BD2 /* AppDiaryService.swift */; };
 		0C070C145D22680D7A86EBB0 /* WidgetMakerContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2F48BFA8DC6C29854A94CBD /* WidgetMakerContent.swift */; };
@@ -92,6 +91,7 @@
 		18F6A3492D3545F23F9C9AB6 /* DiaryLaunchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3B2CC9EAC4D3F8E39E52351 /* DiaryLaunchView.swift */; };
 		19324DE7D0A3DB449A018ACD /* Amiri-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 95E7A16CBC55D306C7FDC034 /* Amiri-Bold.ttf */; };
 		19409A51DF63C644A973DDD8 /* AppQuranService+Week.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF404D35EAC947A55FC89756 /* AppQuranService+Week.swift */; };
+		197129943E492F137992C253 /* DiaryHomeMonthBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = C426A2545EEF1CB316CA5E29 /* DiaryHomeMonthBrowser.swift */; };
 		19996E716166F79C46E456D9 /* MihbaraCoverImages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65E947582C7A75E5778E0F0A /* MihbaraCoverImages.swift */; };
 		1A91D721D5CF2EF31E845133 /* MoneyBankInsightsIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F2153A76E8D814FE69C27EF /* MoneyBankInsightsIntegrationTests.swift */; };
 		1AAE0FC4E53BE687B7200688 /* IBMPlexSerif-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 7FDD9F0FEA0450FB18B73B1D /* IBMPlexSerif-Bold.ttf */; };
@@ -240,6 +240,7 @@
 		4606DD88F796A7CF65FEF417 /* DiaryYearbookUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBA7E7E09F9656CD17FCEFFE /* DiaryYearbookUITests.swift */; };
 		46363EBFD79A9D7C7D5022A1 /* thmanyahserifdisplay-Black.otf in Resources */ = {isa = PBXBuildFile; fileRef = D80269312D7B18D5290E8E80 /* thmanyahserifdisplay-Black.otf */; };
 		4699E421C795A89B4FDA436E /* QuranPlanSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 933435BC609B423466B8B0D9 /* QuranPlanSetupView.swift */; };
+		469E0AC13E98379AA6C7915F /* DiaryHomeMonthBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = C426A2545EEF1CB316CA5E29 /* DiaryHomeMonthBrowser.swift */; };
 		470603F519E007F907AAB3E0 /* MoneyAccountsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FF3A5ABCDDB3153D93E2D90 /* MoneyAccountsView.swift */; };
 		473BB399E7231B3D8A776C9D /* MoneyLogView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 631CC93A3ECB0A77AB05DAD1 /* MoneyLogView.swift */; };
 		480BD2C79400EEB50F82AEB9 /* MoneyHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F51146B8D82E4901217281C /* MoneyHomeView.swift */; };
@@ -334,7 +335,6 @@
 		6373B8BEE2085EAF5357F40E /* RejectedActionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 407A65B38BD060FC59E32B77 /* RejectedActionsView.swift */; };
 		63D65B6115554CDCE449E554 /* MihbaraShelves.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DD54737118688501ED01815 /* MihbaraShelves.swift */; };
 		640D1ED77F7D51F8BA530C0E /* QuranHomeSessionFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = F637551CAD826503A70B7CD8 /* QuranHomeSessionFlow.swift */; };
-		645A27432910EDEE13E9BBD7 /* AppDiaryIntentionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B32D339530DFD73EF135A49E /* AppDiaryIntentionService.swift */; };
 		6517FBA7EDD32331EDE0BE69 /* AppDiaryService+HomeLookback.swift in Sources */ = {isa = PBXBuildFile; fileRef = A34955B6D2C2775843ABD036 /* AppDiaryService+HomeLookback.swift */; };
 		652A367CCB59CD73564D5F51 /* MihbaraFootnoteCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 305FB7DF92D6B68E69E2A94B /* MihbaraFootnoteCard.swift */; };
 		65818B350B89A238BE7831BB /* RoomSettingsIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 542CE53E47E514E65B762542 /* RoomSettingsIndex.swift */; };
@@ -408,6 +408,7 @@
 		7AA14EF2C412286AC89DB4EC /* BackgroundBackupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 915C4CEDCE96F7D5959C6304 /* BackgroundBackupTests.swift */; };
 		7B8E0028B6181DABA2465A06 /* AppDiaryArchiveService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2779EABDC926197786F833C /* AppDiaryArchiveService.swift */; };
 		7C642218FCBCEBD46AAAAD4D /* MihbaraPDFSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33CFCDAD93602A34497DA2EF /* MihbaraPDFSearchView.swift */; };
+		7D331D9BB604AB9AD2BBAB26 /* DiaryMissingPhotoSuggestion.swift in Sources */ = {isa = PBXBuildFile; fileRef = E43E5581BBA5DC4D260F8C8F /* DiaryMissingPhotoSuggestion.swift */; };
 		7D9BAECF2153247B638165FB /* DiaryTravelViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38883E3D82A6980302E28CAA /* DiaryTravelViews.swift */; };
 		7DEBA00AEC248FD38EE979DA /* MadarHealthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B1C0CB80CDE9098B6DEEDFC /* MadarHealthView.swift */; };
 		7DFEBD9307003DAFF54FE186 /* MoneySalaryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78152069652A30BD77AC199E /* MoneySalaryView.swift */; };
@@ -462,7 +463,6 @@
 		9047BA339A9AACC637EF3E6C /* MoneyRevealPrivacy.swift in Sources */ = {isa = PBXBuildFile; fileRef = C07C4770BA1AFF03006C83C6 /* MoneyRevealPrivacy.swift */; };
 		906C97C017BF20351AA91C62 /* AppQuranService+DayClose.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF4D218E30D4A52E0F9F14BD /* AppQuranService+DayClose.swift */; };
 		9089E86B1A78BF97B4CABEFF /* Prayer.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0FBE1448D1219609C2020B02 /* Prayer.xcstrings */; };
-		908C2B9D25146944D952E9C0 /* AppDiaryIntentionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B32D339530DFD73EF135A49E /* AppDiaryIntentionService.swift */; };
 		9128AF62296F7338582AA1A1 /* MoneyCashView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A765BE98C167AF5569442EBE /* MoneyCashView.swift */; };
 		920AB66411FD46C8239171F2 /* MihbaraBookCover.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFEBA17862D0A1AC37BFE4D3 /* MihbaraBookCover.swift */; };
 		925AD2C9EDED6F3CC5D17902 /* MoneyPhase3Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 817C00D18901262FF7C6F4A2 /* MoneyPhase3Models.swift */; };
@@ -616,7 +616,6 @@
 		BF23E89931E07B6BC749034D /* CityEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92023291C0FE69B0EBEF5B79 /* CityEditor.swift */; };
 		BF2EB8BCADA26529B1D93DF4 /* DiaryHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B32E22D47EB8FE84B717D27 /* DiaryHomeView.swift */; };
 		BFA22D41E959792E2671426E /* MoneyZakatDrawings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98A5EBAFEC75637270AA4DE7 /* MoneyZakatDrawings.swift */; };
-		BFA4A93FF8F56E0AFF93E327 /* DiaryIntentionUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A25C0D6BA40AA1BEA7F9ABDB /* DiaryIntentionUITests.swift */; };
 		BFE0E3017058CB5DBA53E67A /* HabitRhythmBands.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9CCE045BAC0B101E4D7B737 /* HabitRhythmBands.swift */; };
 		C014389BDDC99951C422B8B5 /* MadarData in Frameworks */ = {isa = PBXBuildFile; productRef = 2D5AE9A091FE36FFD63EDC4F /* MadarData */; };
 		C03A03FC2FF40042B2E56AE7 /* MoneyMessagesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48F8918F72B5C1635165CC78 /* MoneyMessagesView.swift */; };
@@ -638,7 +637,6 @@
 		C6C9E9C6BAF1A172D3868C57 /* MoneyBudgetModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75E63BABAB8BBCAC42F231C8 /* MoneyBudgetModels.swift */; };
 		C75818A2BB5A8352B30F5E4D /* DiaryLineEditSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A262BEAF3B31CCD7E6FA8D5F /* DiaryLineEditSheet.swift */; };
 		C76B297B457C9B961406F3AD /* WatchSnapshotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE5535020B4C24DFB3863145 /* WatchSnapshotStore.swift */; };
-		C807923861DBB2FB84CB0237 /* DiaryIntentionIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECCCB31F5C15E710433FEA6F /* DiaryIntentionIntegrationTests.swift */; };
 		C8273836B4F26F3C228F43D4 /* CaptureIntentIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 980BEF9FA1185D7404A6E08E /* CaptureIntentIntegrationTests.swift */; };
 		C84B76693F79F3639C5E2209 /* DiaryWeekView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36B407352AE296507D2EA417 /* DiaryWeekView.swift */; };
 		C8D01F4EF9834CE02430A379 /* MadarMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 025DBF7110AF8A91D46290E3 /* MadarMotion.swift */; };
@@ -670,6 +668,7 @@
 		D19C52DC969FBE7ADF6AFF8C /* AppQuranService+Outside.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8ED79E1BF1FE7815F8AD5BE /* AppQuranService+Outside.swift */; };
 		D2110583298615E31B2522B4 /* QuranPlanUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7F9377CE9EE94387459ADAC /* QuranPlanUITests.swift */; };
 		D2B11018CDDE1ABA359F71A7 /* MoneyBasisModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96828DDC4F17BF0CCC3349FC /* MoneyBasisModels.swift */; };
+		D3486C5B6BB9670EF4BDC08F /* DiaryMissingPhotoSuggestion.swift in Sources */ = {isa = PBXBuildFile; fileRef = E43E5581BBA5DC4D260F8C8F /* DiaryMissingPhotoSuggestion.swift */; };
 		D368F59501A24EEC8D475168 /* CustomizationCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68E6E87340ED90E80146719D /* CustomizationCopy.swift */; };
 		D3ECDCC4985EE35691FB5ACF /* MoneyAccountSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 188FF264A10C74C606DA9049 /* MoneyAccountSheet.swift */; };
 		D403301C975C88240EB92A70 /* MoneyEnvelopeDetailUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEEEEE01FACAB930747207AE /* MoneyEnvelopeDetailUITests.swift */; };
@@ -708,7 +707,6 @@
 		DB772A3DDBCB357CD9BD2B48 /* MoneyZakatModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00625CA27F7107AFB4D7DB59 /* MoneyZakatModels.swift */; };
 		DBEA06252F77587FD33FCD01 /* AppQuranService+Strength.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE46D844F82E2405427C712B /* AppQuranService+Strength.swift */; };
 		DC2B4184D75AEF4CD8E6B86F /* thmanyahsans-Medium.otf in Resources */ = {isa = PBXBuildFile; fileRef = 5DFE82C4D216FC9A003ED7A2 /* thmanyahsans-Medium.otf */; };
-		DC769DFEC9FEE93E57ACDDD5 /* DiaryIntentionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 898CA02CE00E58C1CB81BD5F /* DiaryIntentionsView.swift */; };
 		DC8468C84E736F14E3025775 /* MadarAIAnalysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61228582DA2E14F5EC6D7BF9 /* MadarAIAnalysis.swift */; };
 		DC8DDD8ADD7B71B0B162594D /* MoneyEnvelopeDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD60978ABA4595C9E863DE61 /* MoneyEnvelopeDetailView.swift */; };
 		DCADDB29908E5F99D78426C1 /* MadarInbox in Frameworks */ = {isa = PBXBuildFile; productRef = EF25B9F7FFD7AD349C35AD4B /* MadarInbox */; };
@@ -1171,7 +1169,6 @@
 		863A4A54342817F175DA4371 /* MadarSync */ = {isa = PBXFileReference; lastKnownFileType = folder; name = MadarSync; path = Packages/MadarSync; sourceTree = SOURCE_ROOT; };
 		87D4D84AF94A6F66CBAD1384 /* MihbaraReadingGoalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MihbaraReadingGoalTests.swift; sourceTree = "<group>"; };
 		896679F4C7AE5B3F333F22E9 /* BahwPrayerIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BahwPrayerIntegrationTests.swift; sourceTree = "<group>"; };
-		898CA02CE00E58C1CB81BD5F /* DiaryIntentionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiaryIntentionsView.swift; sourceTree = "<group>"; };
 		89C8E86EDA3FB4DE9A3DF56C /* MacDiaryBridges.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacDiaryBridges.swift; sourceTree = "<group>"; };
 		8CB13CF1DECBD36DFF5E68C4 /* DiaryNightReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiaryNightReview.swift; sourceTree = "<group>"; };
 		8CF5E7B996A522A8D37486E4 /* RoomWidgetsGallery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomWidgetsGallery.swift; sourceTree = "<group>"; };
@@ -1211,7 +1208,6 @@
 		A04672B7B893D0B6547D3773 /* AppDiaryYearbookService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDiaryYearbookService.swift; sourceTree = "<group>"; };
 		A12421A645E22313CB8FC41C /* MoneyLogIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyLogIntegrationTests.swift; sourceTree = "<group>"; };
 		A143CFD0D071A9A2934F2B2D /* LegacyMoveUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegacyMoveUITests.swift; sourceTree = "<group>"; };
-		A25C0D6BA40AA1BEA7F9ABDB /* DiaryIntentionUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiaryIntentionUITests.swift; sourceTree = "<group>"; };
 		A262BEAF3B31CCD7E6FA8D5F /* DiaryLineEditSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiaryLineEditSheet.swift; sourceTree = "<group>"; };
 		A34955B6D2C2775843ABD036 /* AppDiaryService+HomeLookback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppDiaryService+HomeLookback.swift"; sourceTree = "<group>"; };
 		A58FA264ED8942BB5E8FC8FF /* LegacyMoneyTrial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegacyMoneyTrial.swift; sourceTree = "<group>"; };
@@ -1247,7 +1243,6 @@
 		B1E34FBC5423B6F976E10F02 /* QuranScreenComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuranScreenComponents.swift; sourceTree = "<group>"; };
 		B22BAC2DAAD9309FD2F9E979 /* MadarShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MadarShortcuts.swift; sourceTree = "<group>"; };
 		B30EA2A00F358C36D6CDC8CC /* MoneyOutsideRoomTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyOutsideRoomTests.swift; sourceTree = "<group>"; };
-		B32D339530DFD73EF135A49E /* AppDiaryIntentionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDiaryIntentionService.swift; sourceTree = "<group>"; };
 		B3AF8F11EAC5D769787FC1BD /* DiaryArchiveIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiaryArchiveIntegrationTests.swift; sourceTree = "<group>"; };
 		B511B41181CB16AF51EFDEF7 /* MoneyEnvelopesUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyEnvelopesUITests.swift; sourceTree = "<group>"; };
 		B5265ABF3C9DFCE44A071263 /* QuranYearView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuranYearView.swift; sourceTree = "<group>"; };
@@ -1283,6 +1278,7 @@
 		C20C2FF530B1B135958488DF /* MacUIKitBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacUIKitBridge.swift; sourceTree = "<group>"; };
 		C2C95D0AA68AB1B218193160 /* MoneyBigExpenseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyBigExpenseView.swift; sourceTree = "<group>"; };
 		C2D9411E8F26C40A825042E7 /* BahwCustomizeUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BahwCustomizeUITests.swift; sourceTree = "<group>"; };
+		C426A2545EEF1CB316CA5E29 /* DiaryHomeMonthBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiaryHomeMonthBrowser.swift; sourceTree = "<group>"; };
 		C4CB5FDECF30C984FC9DD666 /* MoneyCardsIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyCardsIntegrationTests.swift; sourceTree = "<group>"; };
 		C538D823455FBFA53D0B9308 /* IBMPlexSerif-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "IBMPlexSerif-OFL.txt"; sourceTree = "<group>"; };
 		C560FF7B8C4BCB2B0FAC707D /* MoneyReconcileUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyReconcileUITests.swift; sourceTree = "<group>"; };
@@ -1347,6 +1343,7 @@
 		E23AE45098632E509E9E5265 /* QuranStrengthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuranStrengthView.swift; sourceTree = "<group>"; };
 		E249F3B9FECA9C0E7D4FF8B8 /* QuranYearUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuranYearUITests.swift; sourceTree = "<group>"; };
 		E25EAD017CBA6A5433D9F7A0 /* MadarPlainButtonStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MadarPlainButtonStyle.swift; sourceTree = "<group>"; };
+		E43E5581BBA5DC4D260F8C8F /* DiaryMissingPhotoSuggestion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiaryMissingPhotoSuggestion.swift; sourceTree = "<group>"; };
 		E4EABD6DD57A637E613F8174 /* AppQuranService+Year.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppQuranService+Year.swift"; sourceTree = "<group>"; };
 		E60EDAF37DD7E2B5644226AF /* MoneyShortcutGuideView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyShortcutGuideView.swift; sourceTree = "<group>"; };
 		E77FE675FD34007C00DCB4AA /* MoneyEditNameSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyEditNameSheet.swift; sourceTree = "<group>"; };
@@ -1363,7 +1360,6 @@
 		EB4513C367E794802E9D0E25 /* AppMoneyWidgetSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppMoneyWidgetSnapshot.swift; sourceTree = "<group>"; };
 		EBA7E7E09F9656CD17FCEFFE /* DiaryYearbookUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiaryYearbookUITests.swift; sourceTree = "<group>"; };
 		EBE34F015BA3DE4B04ABC31C /* MoneyBigExpenseModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyBigExpenseModels.swift; sourceTree = "<group>"; };
-		ECCCB31F5C15E710433FEA6F /* DiaryIntentionIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiaryIntentionIntegrationTests.swift; sourceTree = "<group>"; };
 		EDB79AB5E852959A3A3ED2EA /* MihbaraQuoteCardArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MihbaraQuoteCardArtwork.swift; sourceTree = "<group>"; };
 		EE5535020B4C24DFB3863145 /* WatchSnapshotStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchSnapshotStore.swift; sourceTree = "<group>"; };
 		EEDFADC516743BAC45F607A6 /* MadarWatchSnapshotPublisher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MadarWatchSnapshotPublisher.swift; sourceTree = "<group>"; };
@@ -1538,7 +1534,6 @@
 				5A316A2FA4DB98304D90414F /* AppDiaryEditorService.swift */,
 				B6AAA53BBACA4E9D860DB658 /* AppDiaryExportService.swift */,
 				018FFAFD0D740954AD88C24C /* AppDiaryImportService.swift */,
-				B32D339530DFD73EF135A49E /* AppDiaryIntentionService.swift */,
 				69BE8677BE15582EC273AA24 /* AppDiaryLetterService.swift */,
 				3C5F681423C9EE494E433E64 /* AppDiarySearchService.swift */,
 				9082571774B3B32E02553BD2 /* AppDiaryService.swift */,
@@ -1591,16 +1586,17 @@
 				693A9339530A3EDDA16FBF05 /* DiaryExportView.swift */,
 				3FD651DE8CDC0D679EEB158B /* DiaryFront.swift */,
 				78DF9E0AE0EB02B43233FDF3 /* DiaryHomeFixture.swift */,
+				C426A2545EEF1CB316CA5E29 /* DiaryHomeMonthBrowser.swift */,
 				2B32E22D47EB8FE84B717D27 /* DiaryHomeView.swift */,
 				6764E0E9D2FA97372D563051 /* DiaryHubView.swift */,
 				20050D7E49F0E7285176152C /* DiaryInlineComposer.swift */,
-				898CA02CE00E58C1CB81BD5F /* DiaryIntentionsView.swift */,
 				D3B2CC9EAC4D3F8E39E52351 /* DiaryLaunchView.swift */,
 				52CE82B02CEE5AA23B683060 /* DiaryLettersView.swift */,
 				A262BEAF3B31CCD7E6FA8D5F /* DiaryLineEditSheet.swift */,
 				79B9D2F1F547899512705E9B /* DiaryLiveTranscriber.swift */,
 				CC3AF33190C35B300A8B025F /* DiaryMediaCard.swift */,
 				FC8D51AD5A3CC13E89B991E3 /* DiaryMediaTranscoder.swift */,
+				E43E5581BBA5DC4D260F8C8F /* DiaryMissingPhotoSuggestion.swift */,
 				8CB13CF1DECBD36DFF5E68C4 /* DiaryNightReview.swift */,
 				C7DEC0048B04AF62E8D5EDE5 /* DiaryPeriodHeadings.swift */,
 				5219589675789A4DFFDA07ED /* DiaryPhotoLibrary.swift */,
@@ -1851,7 +1847,6 @@
 				4C973164F36C4B289C08938D /* DiaryFrontUITests.swift */,
 				A59F7BDF589EEE4890569E38 /* DiaryHomeTodayUITests.swift */,
 				78ED38B6659E8BFBD97E22AB /* DiaryHubUITests.swift */,
-				A25C0D6BA40AA1BEA7F9ABDB /* DiaryIntentionUITests.swift */,
 				2D6BDBE1B148E61E09296C50 /* DiaryLettersUITests.swift */,
 				42DA4C49434D107B02E1810F /* DiaryMarginUITests.swift */,
 				7ECD44DA20EBF39E16D63A24 /* DiaryPhotoVoiceUITests.swift */,
@@ -2023,7 +2018,6 @@
 				F98EDC728E38C1D2DC35CF3F /* DiaryComposerDraftMergeTests.swift */,
 				4E1F17572CD54A4B855DD164 /* DiaryEditorIntegrationTests.swift */,
 				B1CD3D0D13859EF7127463D7 /* DiaryExportIntegrationTests.swift */,
-				ECCCB31F5C15E710433FEA6F /* DiaryIntentionIntegrationTests.swift */,
 				0F18E3887363EA9095B8D1D9 /* DiaryPhotoPagerTests.swift */,
 				C18FA90A451CFAAC47F6E3A7 /* DiaryRevisionIntegrationTests.swift */,
 				3724C26F1BA90ABB90CF529F /* DiaryRichTextTests.swift */,
@@ -2513,7 +2507,6 @@
 				9FB86EDF1BAEC29BF189BC4A /* DiaryComposerDraftMergeTests.swift in Sources */,
 				BB6BCE8F7D71255076789321 /* DiaryEditorIntegrationTests.swift in Sources */,
 				537DB9EFDA549FAA9716CAE8 /* DiaryExportIntegrationTests.swift in Sources */,
-				C807923861DBB2FB84CB0237 /* DiaryIntentionIntegrationTests.swift in Sources */,
 				0129043B691944EA4B2CB193 /* DiaryPhotoPagerTests.swift in Sources */,
 				97C46EC6E50736B4F8B47D23 /* DiaryRevisionIntegrationTests.swift in Sources */,
 				2702D86A42B65E2BA6D247D9 /* DiaryRichTextTests.swift in Sources */,
@@ -2596,7 +2589,6 @@
 				BBF48C0BAD951ED14A57DDA4 /* DiaryFrontUITests.swift in Sources */,
 				B3C5516C5A98889B7675241B /* DiaryHomeTodayUITests.swift in Sources */,
 				F53D20CC48364DF385160E05 /* DiaryHubUITests.swift in Sources */,
-				BFA4A93FF8F56E0AFF93E327 /* DiaryIntentionUITests.swift in Sources */,
 				70716D3FA2A6D7E3768B6F3A /* DiaryLettersUITests.swift in Sources */,
 				A2DDB78E4B7498CD651D360F /* DiaryMarginUITests.swift in Sources */,
 				108857D96E1818DEB69D61ED /* DiaryPhotoVoiceUITests.swift in Sources */,
@@ -2692,7 +2684,6 @@
 				C3C31FCE574A951F05D648C0 /* AppDiaryEditorService.swift in Sources */,
 				622B0CD0E5D61EB44CA7F6EF /* AppDiaryExportService.swift in Sources */,
 				A98930FF3FA0BF8BA1CB3A44 /* AppDiaryImportService.swift in Sources */,
-				645A27432910EDEE13E9BBD7 /* AppDiaryIntentionService.swift in Sources */,
 				156313016195A92BEC5B97D5 /* AppDiaryLetterService.swift in Sources */,
 				7695A82EBD832FF64F2CE46D /* AppDiarySearchService.swift in Sources */,
 				6517FBA7EDD32331EDE0BE69 /* AppDiaryService+HomeLookback.swift in Sources */,
@@ -2745,16 +2736,17 @@
 				BADA9C041FB2EA7BCF0D6603 /* DiaryExportView.swift in Sources */,
 				E87260FB9657C8F3C270F7CE /* DiaryFront.swift in Sources */,
 				B2DDF9D6A69F25D88C3516A7 /* DiaryHomeFixture.swift in Sources */,
+				197129943E492F137992C253 /* DiaryHomeMonthBrowser.swift in Sources */,
 				BF2EB8BCADA26529B1D93DF4 /* DiaryHomeView.swift in Sources */,
 				251F139270108E8BF68B9725 /* DiaryHubView.swift in Sources */,
 				1B24898CF2E3DE09F65AA8F6 /* DiaryInlineComposer.swift in Sources */,
-				0B40026F361E8E53EB9A563C /* DiaryIntentionsView.swift in Sources */,
 				18F6A3492D3545F23F9C9AB6 /* DiaryLaunchView.swift in Sources */,
 				DAD600469BAD9329F5790D29 /* DiaryLettersView.swift in Sources */,
 				C75818A2BB5A8352B30F5E4D /* DiaryLineEditSheet.swift in Sources */,
 				68E51567D1359C7B4A3FE6E1 /* DiaryLiveTranscriber.swift in Sources */,
 				BB7F8DACDAD167FB98A926EA /* DiaryMediaCard.swift in Sources */,
 				4010F451D8845EA301C1029E /* DiaryMediaTranscoder.swift in Sources */,
+				D3486C5B6BB9670EF4BDC08F /* DiaryMissingPhotoSuggestion.swift in Sources */,
 				F9B6BF35817844303F5EC0AC /* DiaryNightReview.swift in Sources */,
 				23D08BC2ED82BBF7297AE45C /* DiaryPeriodHeadings.swift in Sources */,
 				43B627B30D5AA9EC66CA490F /* DiaryPhotoLibrary.swift in Sources */,
@@ -2959,7 +2951,6 @@
 				6CF92E4188A01DEB4F80298A /* AppDiaryEditorService.swift in Sources */,
 				C68E809AE687F6DD20959C84 /* AppDiaryExportService.swift in Sources */,
 				FD7BACA973C8130F4A01A030 /* AppDiaryImportService.swift in Sources */,
-				908C2B9D25146944D952E9C0 /* AppDiaryIntentionService.swift in Sources */,
 				DE46CF86F11A570E9C06A9D9 /* AppDiaryLetterService.swift in Sources */,
 				F5C32DC8BACBD37D0EE33ADA /* AppDiarySearchService.swift in Sources */,
 				8A5F9EFFC89DD2C25EACDD60 /* AppDiaryService+HomeLookback.swift in Sources */,
@@ -3014,16 +3005,17 @@
 				B11E82DD4DCE28EC375542B2 /* DiaryExportView.swift in Sources */,
 				5F9EA0EB79B280AC042F4F55 /* DiaryFront.swift in Sources */,
 				304192FCF4EB03EDE72843A7 /* DiaryHomeFixture.swift in Sources */,
+				469E0AC13E98379AA6C7915F /* DiaryHomeMonthBrowser.swift in Sources */,
 				4A403E7720EA985BB9FF3AED /* DiaryHomeView.swift in Sources */,
 				E00129F812044215CA334E48 /* DiaryHubView.swift in Sources */,
 				6AED6FF3BDCCB43734BE1CF0 /* DiaryInlineComposer.swift in Sources */,
-				DC769DFEC9FEE93E57ACDDD5 /* DiaryIntentionsView.swift in Sources */,
 				A317972461951D017A640FA5 /* DiaryLaunchView.swift in Sources */,
 				F7BF086C160186E6B96A59EE /* DiaryLettersView.swift in Sources */,
 				3F8FD8CF8ECBE72603F1C735 /* DiaryLineEditSheet.swift in Sources */,
 				5A6563799F43AB9263B99DBD /* DiaryLiveTranscriber.swift in Sources */,
 				4ACC0D33308B0BE6768251A7 /* DiaryMediaCard.swift in Sources */,
 				4867B18BD54FA66310325C03 /* DiaryMediaTranscoder.swift in Sources */,
+				7D331D9BB604AB9AD2BBAB26 /* DiaryMissingPhotoSuggestion.swift in Sources */,
 				731F8DDB98058AC90477DB13 /* DiaryNightReview.swift in Sources */,
 				9BD69570B93FAA02801CED58 /* DiaryPeriodHeadings.swift in Sources */,
 				9FC6B026A10D39B53B8CB17C /* DiaryPhotoLibrary.swift in Sources */,
@@ -3360,7 +3352,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 97;
+				CURRENT_PROJECT_VERSION = 98;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = V8YZL4R65K;
 				ENABLE_NS_ASSERTIONS = NO;
@@ -3468,7 +3460,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 97;
+				CURRENT_PROJECT_VERSION = 98;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = V8YZL4R65K;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;

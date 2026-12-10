@@ -73,11 +73,10 @@ import XCTest
         XCTAssertTrue(days.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertEqual(days.label, "كل الأيام السابقة", "Past-day browsing is named in the menu: \(days.label)")
         days.tap()
-        // The archive opens on «الأيام»; the calendar is a view chosen from «طريقة العرض».
-        let menu = app.buttons["diary-hub-view-menu"]; XCTAssertTrue(menu.waitForExistence(timeout: 15), app.debugDescription); menu.tap()
-        let calendar = app.buttons["diary-hub-view-calendar"]; XCTAssertTrue(calendar.waitForExistence(timeout: 5), app.debugDescription); calendar.tap()
+        // The archive opens on «السنين» (owner, 10 Dec 2026): the year's months, then a month's days.
+        let calendar = app.buttons["diary-hub-view-calendar"]; XCTAssertTrue(calendar.waitForExistence(timeout: 15), app.debugDescription); calendar.tap()
         XCTAssertTrue(app.staticTexts["diary-hub-year"].waitForExistence(timeout: 15), app.debugDescription)
-        app.buttons["diary-calendar-scale"].tap()
+        app.tapDiaryMonth(10)
         let past = app.buttons["diary-calendar-day-2026-10-14"]
         XCTAssertTrue(past.waitForExistence(timeout: 10), app.debugDescription)
         for _ in 0..<5 where !past.isHittable { app.swipeUp(velocity: .slow) }
@@ -203,18 +202,6 @@ import XCTest
         XCTAssertTrue(app.staticTexts["أجبت من صفحة اليوم"].waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertFalse(app.staticTexts.matching(identifier: "diary-day-line").matching(NSPredicate(format: "label CONTAINS %@", app.staticTexts["diary-day-prompt"].label)).firstMatch.exists,
                        "The prompt is a guide and must not be saved as diary text")
-    }
-    func testIntentionReviewAppearsOnTheRootDayPage() throws {
-        continueAfterFailure = false
-        let app = launch("intentionReview")
-        let card = app.descendants(matching: .any)["diary-intention-follow-up"]
-        XCTAssertTrue(card.waitForExistence(timeout: 25), app.debugDescription)
-        XCTAssertTrue(app.staticTexts["مضى أسبوع على نيّتك"].exists)
-        let review = app.textFields["diary-intention-review-text"]
-        XCTAssertTrue(review.exists, "The due review appears on the current day page itself")
-        review.tap(); review.typeText("راجعتها من صفحة اليوم")
-        app.buttons["diary-intention-review-save"].tap()
-        XCTAssertTrue(review.waitForNonExistence(timeout: 12), app.debugDescription)
     }
     func testLeavingTheAppWritesWhatWasTypedAsOneLine() throws {
         continueAfterFailure = false

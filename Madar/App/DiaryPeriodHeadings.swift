@@ -14,7 +14,7 @@ extension AppDiaryService {
     /// Quiet prayer-period headings for a page's flow, keyed by the id of the first line under each. Nothing is stored:
     /// times come from the prayer engine for that day and the place in effect then (a trip's place on travel days).
     func periodLabels(for page: DiaryDisplayDay) -> [String: DiaryPeriodLabel] {
-        let flow = page.lines.filter { $0.kind != "intention" }
+        let flow = page.lines
         guard !flow.isEmpty, let repository = try? PrayerRepository(context: ModelContext(app.container)) else { return [:] }
         let noon = page.day.date(in: app.activePlace.timeZone).addingTimeInterval(12 * 3600)
         let place = repository.place(at: noon)
@@ -39,18 +39,23 @@ extension AppDiaryService {
     }
 }
 
+/// Owner, 10 Dec 2026: the adhan time sat in the lines' time column and read as an entry's time («١١:٤٦ ص بعد الظهر» over a line written
+/// at ١:٣٥ م). The heading now leaves the time column empty and names the adhan beside the period: «بعد الظهر» then «الأذان ١١:٤٦ ص».
 struct DiaryPeriodHeadingRow: View {
     let label: DiaryPeriodLabel
     @Environment(\.roomTheme) private var theme
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(label.time ?? "").font(DiaryType.label).lineLimit(1).minimumScaleFactor(0.92)
-                .foregroundStyle(theme.color("ink3Text")).frame(width: DiaryDayMetrics.timeColumn, alignment: .center)
-            Text(label.title).font(DiaryType.label).foregroundStyle(theme.color("ink3Text"))
-                .frame(maxWidth: .infinity, alignment: .leading)
+        HStack(alignment: .center, spacing: 8) {
+            Color.clear.frame(width: DiaryDayMetrics.timeColumn, height: 1)
+            Text(label.title).font(.custom("thmanyahsans-Bold", size: 13, relativeTo: .footnote)).foregroundStyle(theme.secondaryInk)
+            if let time = label.time {
+                Text("الأذان " + time).font(DiaryType.label).foregroundStyle(theme.color("ink3Text")).lineLimit(1)
+            }
+            Rectangle().fill(theme.line).frame(height: 1).frame(maxWidth: .infinity)
         }
-        .padding(.leading, 6).padding(.trailing, 18).padding(.top, 14).padding(.bottom, 2)
-        .accessibilityElement(children: .ignore).accessibilityLabel(label.title + (label.time.map { "، " + $0 } ?? ""))
+        .padding(.leading, 6).padding(.trailing, 18).padding(.top, 16).padding(.bottom, 4)
+        .accessibilityElement(children: .ignore).accessibilityLabel(label.title + (label.time.map { "، الأذان " + $0 } ?? ""))
+        .accessibilityAddTraits(.isHeader)
         .accessibilityIdentifier("diary-period-heading")
     }
 }

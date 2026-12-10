@@ -1037,6 +1037,17 @@ final class AppSession {
     }
     private var moneySeed: Task<Void, Never>?
     /// D8: messages stored by an older bank reader are re-read once (the handler adds only printed extras). Cheap when none are left.
+    /// Owner, 10 Dec 2026: «احذف موضوع النيه تماما». One pass per store deletes every stored diary intention; the command
+    /// itself checks the device marker, and this skips the command once the marker exists.
+    func wipeDiaryIntentionsOnce() async {
+        guard protectedDataAuthorized, !maintenanceInProgress else { return }
+        let done = ((try? ModelContext(container).fetch(FetchDescriptor<DeviceSetting>())) ?? []).contains { $0.key == DiaryIntentionWipe.markerKey && $0.deletedAt == nil }
+        guard !done else { return }
+        // Nothing stored: no command (a no-op command would still reload every room once at launch).
+        let rows = (try? ModelContext(container).fetch(FetchDescriptor<Niyya>())) ?? []
+        guard rows.contains(where: { $0.deletedAt == nil || !$0.text.isEmpty || $0.result != nil || $0.weeklyReview != nil || $0.monthlyReview != nil }) else { return }
+        try? await executeDiaryCommand("diary.wipeIntentions", payload: [:])
+    }
     func rereadStoredBankMessages() async {
         guard protectedDataAuthorized, !maintenanceInProgress else { return }
         let current = BankMessageParser.version
@@ -1168,8 +1179,8 @@ final class AppSession {
             if updatesPresentation { refreshAfterCommit(domains: name.hasPrefix("habit.") ? .habits : .all) }
             return result
         }
-        // F02/V12: a habit change, an intention or a letter reschedules its reminder (a met habit or written intention stops reminding).
-        let reschedules = name.hasPrefix("habit.") || ["diary.setIntention", "diary.deleteIntention", "diary.sealLetter", "diary.openLetter", "diary.rescheduleLetter", "diary.refreshLetters"].contains(name)
+        // F02/V12: a habit change or a letter reschedules its reminder. The diary intention is gone (owner, 10 Dec 2026): its wipe re-plans once.
+        let reschedules = name.hasPrefix("habit.") || ["diary.wipeIntentions", "diary.sealLetter", "diary.openLetter", "diary.rescheduleLetter", "diary.refreshLetters"].contains(name)
         // A line written (or removed) today re-plans the evening «كيف كان يومك؟» right away instead of at the next return to the app,
         // through the debounced refresh so the save itself never waits for the plan (notifications audit, 23 Nov).
         let replansLine = ["diary.appendLine", "diary.commitDraft", "diary.editEntry", "diary.appendMedia", "diary.deleteEntry"].contains(name)

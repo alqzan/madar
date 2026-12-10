@@ -16,12 +16,13 @@ public enum RoomReminders {
     /// V12 diary kinds (§8 item 8 ids `notes.<dayKey>.<kind>`). Each falls when the anchor prayer's
     /// sanctity ends; the arbiter applies the shared budget and `notes.dailyCap`. The copy never carries diary text.
     public enum DiaryKind: String, Sendable {
-        case niyya, onThisDay, letter, line
-        /// Notifications audit (23 Nov): the wird, the intention and a letter all used to land at Fajr + 30 (the wird again, the
+        /// Owner, 10 Dec 2026: the intention reminder is removed (diary intention deleted).
+        case onThisDay, letter, line
+        /// Notifications audit (23 Nov): the wird, a letter and a line all used to land at Fajr + 30 (the wird again, the
         /// line and a memory at Isha + 30) as one pile. Each diary kind keeps a fixed place after the Quran reminder instead.
         /// The offset depends on the kind alone, so a re-plan never moves (or cancels) a reminder because a sibling came or went.
         public var spacing: TimeInterval {
-            switch self { case .niyya, .line: 3 * 60; case .letter, .onThisDay: 6 * 60 }
+            switch self { case .line: 3 * 60; case .letter, .onThisDay: 6 * 60 }
         }
     }
     public static func diary(_ kind: DiaryKind, day: PrayerDay, time: PrayerReminderTime, prayerDays: [PrayerDay], now: Date) -> NotificationCandidate? {
@@ -117,7 +118,7 @@ public enum RoomReminders {
         if id.hasPrefix("mal.billDue.") { return "موعد فاتورة" }
         if id.hasPrefix("mal.zakat.") { return "الزكاة" }
         if id.hasPrefix("mal.reconcile.") { return "مطابقة الرصيد" }
-        if id.hasPrefix("notes.") { return id.hasSuffix(".niyya") ? "النيّة" : id.hasSuffix(".letter") ? "رسالة" : "ذكرى" }
+        if id.hasPrefix("notes.") { return id.hasSuffix(".letter") ? "رسالة" : "ذكرى" }
         return nil
     }
 

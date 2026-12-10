@@ -28,9 +28,6 @@ struct DiaryDayView: View {
     var writeDayPreset: String? = nil
     /// Updated only after a root request has waited for open diary drafts to settle.
     var rootReturnToTodayToken: UUID? = nil
-    /// The week/month follow-up belongs on the current page now that it is the room root.
-    var intentionFollowUp: DiaryIntentionFollowUp? = nil
-    var onIntentionFollowUpSaved: ((DiaryIntentionFollowUp?) -> Void)? = nil
     var showsQuestionsAction = true
     @Environment(\.roomTheme) private var roomTheme
     @Environment(\.dismiss) private var dismiss
@@ -51,10 +48,6 @@ struct DiaryDayView: View {
     @State private var inlineEdit: DiaryLineEdit?
     @State private var focusTick = 0
     @State private var retry = 0
-    @State private var intentions: [DiaryIntention] = []
-    @State private var intentionsOpen = false
-    @State private var niyyaSaved = false
-    @State private var niyyaToken: UUID?
     @State private var todayBox = TodayBox()
     @State private var revealedEntryID: UUID?
     @State private var appearance: DiaryDayAppearance?
@@ -124,7 +117,7 @@ struct DiaryDayView: View {
     private var pageReloadID: String {
         [shownDay.description, String(app.prayerRevision), String(retry), canReadDiary ? "open" : "closed"].joined(separator: ":")
     }
-    private var aiAvailabilityID: String { [page?.id ?? "loading", String(retry), String(intentions.count), String(page?.lines.count ?? 0)].joined(separator: ":") }
+    private var aiAvailabilityID: String { [page?.id ?? "loading", String(retry), String(page?.lines.count ?? 0)].joined(separator: ":") }
     private var analysisText: String {
         guard let page else { return "" }
         return page.lines
@@ -141,7 +134,6 @@ struct DiaryDayView: View {
         return fresh
     }
     private var first: FirstCalendar { app.diaryFirstCalendar }
-    private var eveningPrimary: Bool { shownDay == today && !intentions.isEmpty && service.intentionEvening(shownDay) }
     private func openArchive(tab: String) {
         archiveInitialTab = tab
         archiveOpen = true
@@ -211,43 +203,15 @@ struct DiaryDayView: View {
                         distance: service.kilometres(travelReturn.kilometres)
                     ) { stampsOpen = true }.padding(.horizontal, 18).padding(.vertical, 6)
                 }
-                if intentionsOpen {
-                    DiaryIntentionsView(app: app, day: shownDay, evening: service.intentionEvening(shownDay), inline: true, onClose: { intentionsOpen = false })
-                        .environment(\.roomTheme, theme).padding(.horizontal, 12)
-                        .accessibilityIdentifier("diary-niyya-inline")
-                } else if eveningPrimary, let first = intentions.first {
-                    eveningIntention(first)
-                } else if shownDay == today || !intentions.isEmpty {
-                    Button {
-                        intentionsOpen = true
-                    } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            Text("النيّة").font(DiaryType.label).foregroundStyle(theme.accent);
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(intentions.first?.text ?? "أضف نيّتك لليوم").font(DiaryType.writing).lineLimit(2);
-                                if shownDay == today, !intentions.isEmpty {
-                                    Text("أسألك عنها بعد العشاء").font(DiaryType.label).foregroundStyle(
-                                        theme.color("ink3Text"))
-                                }
-                            }.frame(maxWidth: .infinity, alignment: .leading);
-                            Image(systemName: "chevron.backward").font(.caption)
-                        }.padding(.horizontal, 18).frame(minHeight: 40).contentShape(.rect)
-                    }.buttonStyle(.madarPlain).accessibilityIdentifier("diary-niyya-open")
-                }
                 }
                 GeometryReader { geometry in
                     ScrollViewReader { proxy in
                         ScrollView {
                             LazyVStack(alignment: .leading, spacing: 0) {
-                                if canReadDiary, inlineWriting, let intentionFollowUp {
-                                    IntentionReviewCard(app: app, item: intentionFollowUp, saved: { onIntentionFollowUpSaved?($0) })
-                                        .id("\(intentionFollowUp.id)-\(intentionFollowUp.period)")
-                                        .padding(.horizontal, 18).padding(.bottom, 12)
-                                }
                                 if let page, page.day == shownDay, canReadDiary {
                                     // 10 Nov owner design: the day is one flow — the day's library photos on top, then every line, recording and attachment in the order it happened.
                                     if travel == nil { dayPhotoStrip }
-                                    let flow = page.lines.filter { $0.kind != "intention" }
+                                    let flow = page.lines
                                     let mediaByEntry = Dictionary(grouping: page.media, by: \.entryID)
                                     let runs = autoRuns(flow, mediaByEntry: mediaByEntry)
                                     // Owner, 30 Nov 2026: two or more photos on the day are one gallery, placed at the first line that carries a photo.
@@ -255,12 +219,17 @@ struct DiaryDayView: View {
                                     ForEach(flow, id: \.id) { line in
                                         let attached = mediaByEntry[line.id] ?? []
                                         let hasAudio = attached.contains { $0.kind == "audio" }
+                                        // Owner, 10 Dec 2026: an entry that is only a photo (Day One brings many) shows its time on the photo
+                                        // itself, not as a time over an empty line.
+                                        let silent = !attached.isEmpty && line.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                        let cards = attached.filter { $0.kind != "missing" && !(pagerLine != nil && $0.kind == "photo") }
+                                        let timedCard = silent ? (cards.first?.id ?? (cards.isEmpty && line.id != pagerLine ? attached.first(where: { $0.kind == "missing" })?.id : nil)) : nil
                                         // A recording's text is its transcript: the card below shows it whole and editable, so the line itself is not repeated.
                                         if let label = periodLabels[line.id] { DiaryPeriodHeadingRow(label: label) }
                                         if let run = runs[line.id], run.texts.count >= 2, !expandedRuns.contains(run.id) {
                                             // 14 Nov owner (T10): what Madar wrote for a chapter is one faint line; a tap opens it.
                                             if run.first { autoRunSummary(run).id("diary-entry-" + line.id) }
-                                        } else if !hasAudio {
+                                        } else if !hasAudio && !silent {
                                             lineRow(line, page: page).id("diary-entry-" + line.id)
                                             if let run = runs[line.id], run.texts.count >= 2, run.last == line.id { collapseRunButton(run) }
                                         }
@@ -274,10 +243,10 @@ struct DiaryDayView: View {
                                                 .padding(.vertical, 10).padding(.leading, DiaryDayMetrics.contentLeading).padding(.trailing, 18)
                                                 .id("diary-photos-" + line.id)
                                         }
-                                        ForEach(attached.filter { $0.kind != "missing" && !(pagerLine != nil && $0.kind == "photo") }) { media in
+                                        ForEach(cards) { media in
                                             DiaryMediaCard(app: app, media: media, transcript: line.text, openPhoto: { photoViewer = .init(id: $0.id.uuidString) })
                                                 .overlay(alignment: .topLeading) {
-                                                    if media.kind == "audio" { Text(service.time(line.at, zone: line.tzID)).font(DiaryType.label).lineLimit(1).minimumScaleFactor(0.92).foregroundStyle(theme.color("ink3Text")).frame(width: DiaryDayMetrics.timeColumn).padding(.leading, 6).padding(.top, 20) }
+                                                    if media.kind == "audio" || media.id == timedCard { Text(service.time(line.at, zone: line.tzID)).font(DiaryType.label).lineLimit(1).minimumScaleFactor(0.92).foregroundStyle(theme.color("ink3Text")).frame(width: DiaryDayMetrics.timeColumn).padding(.leading, 6).padding(.top, 20) }
                                                 }
                                                 .id(hasAudio ? "diary-entry-" + line.id : media.id.uuidString)
                                                 // 10 Nov owner: a photo or recording is as free as a line — hold it to delete, copy or write after it.
@@ -287,7 +256,15 @@ struct DiaryDayView: View {
                                         if let first = attached.first(where: { $0.kind == "missing" }) {
                                             DiaryMediaCard(
                                                 app: app, media: first, transcript: line.text,
-                                                missingCount: attached.filter { $0.kind == "missing" }.count)
+                                                missingCount: attached.filter { $0.kind == "missing" }.count,
+                                                onFilled: { Task { await refreshLines() } })
+                                                .overlay(alignment: .topLeading) {
+                                                    if first.id == timedCard {
+                                                        Text(service.time(line.at, zone: line.tzID)).font(DiaryType.label).lineLimit(1).minimumScaleFactor(0.92)
+                                                            .foregroundStyle(theme.color("ink3Text")).frame(width: DiaryDayMetrics.timeColumn).padding(.leading, 6).padding(.top, 18)
+                                                    }
+                                                }
+                                                .contextMenu { lineActions(line, page: page) }
                                         }
                                     }
                                     sealedLetterRows
@@ -350,7 +327,7 @@ struct DiaryDayView: View {
                             if inlineWriting, let old, let new, new.count > old.count, new.count - old.count <= 2 {
                                 let previous = Set(old)
                                 if let added = page?.lines.first(where: {
-                                    !previous.contains($0.id) && $0.kind != "intention" && !Self.autoKinds.contains($0.kind)
+                                    !previous.contains($0.id) && !Self.autoKinds.contains($0.kind)
                                 }) {
                                     withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
                                         proxy.scrollTo("diary-entry-" + added.id, anchor: .center)
@@ -372,13 +349,6 @@ struct DiaryDayView: View {
             .toolbar {
                 // One «⋯» holds every tool of the page (owner, 5 Dec 2026); nothing else sits in the bar.
                 ToolbarItem(placement: .topBarTrailing) { moreMenu }
-                ToolbarItem(placement: .topBarTrailing) {
-                    if niyyaSaved, let token = app.undoToken, token.id == niyyaToken {
-                        Button("تراجع") {
-                            app.undo(); niyyaSaved = false
-                        }.accessibilityIdentifier("diary-day-niyya-undo")
-                    }
-                }
                 if !embeddedInNavigationStack {
                     ToolbarItem(placement: .topBarLeading) {
                         Button {
@@ -431,7 +401,7 @@ struct DiaryDayView: View {
             }
             .fullScreenCover(isPresented: $readingOpen) { DiaryReadingView(app: app, start: shownDay).environment(\.roomTheme, theme) }
             .sheet(isPresented: $reviewOpen) {
-                DiaryNightReviewView(app: app, day: shownDay, page: page, intention: intentions.first) { Task { await refreshLines() } }
+                DiaryNightReviewView(app: app, day: shownDay, page: page) { Task { await refreshLines() } }
                     .environment(\.roomTheme, theme).madarSheetErrorAlert(app)
             }
             .sheet(isPresented: $stampsOpen) { DiaryStampsView(app: app).environment(\.roomTheme, theme) }
@@ -500,14 +470,14 @@ struct DiaryDayView: View {
                 if inlineWriting { if expandComposerOnOpen { composerExpanded = true } else { focusTick += 1 } }
             }
             .task(id: aiAvailabilityID) {
-                guard page != nil, (!analysisText.isEmpty || !intentions.isEmpty) else { aiAvailability = .checking; return }
+                guard page != nil, !analysisText.isEmpty else { aiAvailability = .checking; return }
                 // No reset to «checking» here: the button stays put while a new line is saved, instead of blinking away and back.
                 aiAvailability = await MadarAIAvailabilityChecker.check()
             }
     }
 
     private var canAskAI: Bool {
-        canReadDiary && (!analysisText.isEmpty || !intentions.isEmpty) && (aiAvailability == .ready || aiAvailability == .needsDownload)
+        canReadDiary && !analysisText.isEmpty && (aiAvailability == .ready || aiAvailability == .needsDownload)
     }
     /// Every tool of the page in one menu, in the order a writer reaches for them: read, find, then the page's own helpers.
     private var moreMenu: some View {
@@ -546,8 +516,6 @@ struct DiaryDayView: View {
         expandedRuns = []
         highlightedEntryID = nil
         revealedEntryID = nil
-        intentions = []
-        intentionsOpen = false
         appearance = nil
         travel = nil
         travelReturn = nil
@@ -620,7 +588,6 @@ struct DiaryDayView: View {
             page = displayPage
             periodLabels = service.periodLabels(for: displayPage)
             afterIsha = target == today && service.ishaPassed(on: target)
-            intentions = try service.intentions(target)
             appearance = try service.appearance(target)
             travel = try service.travel(target)
             travelReturn = travel == nil ? try service.travelReturn(target) : nil
@@ -665,50 +632,6 @@ struct DiaryDayView: View {
         throw CocoaError(.fileReadUnknown)
     }
 #endif
-    /// OR-15: after Isha the morning's intention comes back on the page itself and asks how it went.
-    private func eveningIntention(_ row: DiaryIntention) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("نويت صباحًا").font(DiaryType.label).foregroundStyle(theme.accent); Spacer();
-                if intentions.count > 1 {
-                    Button(
-                        "و"
-                            + arabicCount(
-                                intentions.count - 1, ["نيّة أخرى", "نيّتان أخريان", "نيّات أخرى", "نيّةً أخرى"],
-                                service.digits)
-                    ) { intentionsOpen = true }.font(DiaryType.label).frame(minHeight: 44).accessibilityIdentifier(
-                        "diary-niyya-more")
-                }
-            }
-            Button {
-                intentionsOpen = true
-            } label: {
-                Text(row.text).font(DiaryType.writing).frame(maxWidth: .infinity, alignment: .leading).lineLimit(3)
-            }.buttonStyle(.madarPlain).accessibilityIdentifier("diary-niyya-open")
-            HStack(spacing: 6) {
-                ForEach([("done", "تمّت"), ("partial", "جزئيًا"), ("notEasy", "ما تيسّرت")], id: \.0) { value, title in
-                    Button {
-                        Task { @MainActor in
-                            do {
-                                try await service.setIntentionResult(row.id, result: row.result == value ? nil : value);
-                                intentions = try service.intentions(shownDay); niyyaSaved = true; niyyaToken = app.undoToken?.id
-                            } catch { failure = madarUserMessage(error) }
-                        }
-                    } label: {
-                        Text(title).font(DiaryType.label).frame(maxWidth: .infinity, minHeight: 44).foregroundStyle(
-                            row.result == value ? theme.background : theme.ink
-                        ).background(
-                            row.result == value ? (theme.dark ? theme.accent : theme.ink) : .clear, in: .capsule
-                        ).glassEffect(.regular.interactive(), in: .capsule)
-                    }.buttonStyle(.madarPlain).accessibilityIdentifier("diary-niyya-inline-" + value)
-                        .accessibilityAddTraits(row.result == value ? .isSelected : [])
-                }
-            }
-        }.padding(14).background(theme.surface, in: .rect(cornerRadius: 18)).overlay {
-            RoundedRectangle(cornerRadius: 18).stroke(theme.line)
-        }.padding(.horizontal, 18).padding(.vertical, 6).accessibilityElement(children: .contain)
-            .accessibilityIdentifier("diary-niyya-evening")
-    }
     /// «في مثل هذا اليوم»: one quiet line from the same day a year ago, on a page that has nothing yet. A tap opens that day.
     private func echoBlock(_ old: DiaryDisplayDay) -> some View {
         Button { selected = old.day } label: {
@@ -789,7 +712,7 @@ struct DiaryDayView: View {
         var items: [DiaryViewerItem] = []
         if let page {
             let mediaByEntry = Dictionary(grouping: page.media, by: \.entryID)
-            for line in page.lines where line.kind != "intention" {
+            for line in page.lines {
                 for media in mediaByEntry[line.id] ?? [] where media.kind == "photo" {
                     items.append(.init(id: media.id.uuidString, mediaID: media.id, assetID: media.assetID, lineID: line.id, comment: line.text, data: media.data))
                 }
@@ -809,7 +732,7 @@ struct DiaryDayView: View {
     /// 10 Nov owner: no permanent «اكتب هنا» between every item. Any line is the place to write: its menu (or a tap on a room's own line) writes right after it, in time.
     private func writeAfter(_ line: DiaryDisplayLine, page: DiaryDisplayDay) {
         guard inlineWriting else { return }
-        let flow = page.lines.filter { $0.kind != "intention" }
+        let flow = page.lines
         if let index = flow.firstIndex(where: { $0.id == line.id }), index < flow.count - 1 {
             let gap = flow[index + 1].at.timeIntervalSince(line.at)
             insertAt = gap > 2 ? line.at.addingTimeInterval(gap / 2) : line.at.addingTimeInterval(1)
@@ -925,15 +848,6 @@ struct DiaryDayView: View {
             }
             .accessibilityIdentifier("diary-line-delete")
         }
-        if shownDay == today, ["normal", "late", "ghad"].contains(line.kind), !line.text.isEmpty {
-            Button("اجعلها نيّة اليوم") {
-                Task {
-                    do { try await service.saveIntention(line.text, day: shownDay); niyyaSaved = true; niyyaToken = app.undoToken?.id } catch {
-                        failure = madarUserMessage(error)
-                    }
-                }
-            }
-        }
     }
     private func revealInitialEntry(using proxy: ScrollViewProxy) {
         guard let initialEntryID, revealedEntryID != initialEntryID,
@@ -945,7 +859,7 @@ struct DiaryDayView: View {
         let generation = highlightGeneration
         highlightedEntryID = initialEntryID
         // A deep link may name a line inside a collapsed chapter run: open that run first so the scroll target exists.
-        if let page, let run = autoRuns(page.lines.filter { $0.kind != "intention" }, mediaByEntry: Dictionary(grouping: page.media, by: \.entryID))[initialEntryID.uuidString] {
+        if let page, let run = autoRuns(page.lines, mediaByEntry: Dictionary(grouping: page.media, by: \.entryID))[initialEntryID.uuidString] {
             expandedRuns.insert(run.id)
         }
         let target = "diary-entry-" + initialEntryID.uuidString

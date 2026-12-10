@@ -17,13 +17,9 @@ extension AppSession {
         let mal: String? = "mal"
         let moneyEntries = bool("core.hideMoneyOutside") ? Set(((try? context.fetch(FetchDescriptor<Entry>(predicate: #Predicate { $0.pinnedEventKind == mal }))) ?? []).map { $0.id.uuidString }) : []
         var rows: [RoomWidgetSnapshot.Row] = []
-        let key = today.description
-        if let niyya = (try? context.fetch(FetchDescriptor<Niyya>(predicate: #Predicate { $0.dayKey == key && $0.deletedAt == nil && $0.mergedInto == nil }, sortBy: [SortDescriptor(\.order), SortDescriptor(\.createdAt)])))?.first(where: { !excerpt($0.text).isEmpty }) {
-            rows.append(.init(id: "intention", title: "النيّة", value: excerpt(niyya.text), route: "madar://notes/today"))
-        }
         let diary = AppDiaryService(app: self)
         // The nearest year with a written line, not just the nearest year (an imported photo-only day has no words).
-        let written = { (day: GregorianDay) -> DiaryDisplayLine? in (try? diary.day(day))?.lines.first(where: { ["normal", "late", "intention"].contains($0.kind) && !moneyEntries.contains($0.id) && !excerpt($0.text).isEmpty }) }
+        let written = { (day: GregorianDay) -> DiaryDisplayLine? in (try? diary.day(day))?.lines.first(where: { ["normal", "late"].contains($0.kind) && !moneyEntries.contains($0.id) && !excerpt($0.text).isEmpty }) }
         if let facts = try? diary.memoryFacts(), let found = diary.memorySelection(facts: facts, today: today).days.lazy.compactMap({ d in written(d).map { (d, $0) } }).first {
             let (day, line) = found
             let labels = dateLabels(day)

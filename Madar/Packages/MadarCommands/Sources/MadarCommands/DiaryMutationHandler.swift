@@ -57,44 +57,6 @@ struct DiaryEntryDeletion: Codable {
         row.createdAt = now; row.updatedAt = now; row.writerID = writer; context.insert(row)
         return try JSONEncoder().encode(DiaryInverse(model: "Entry", after: row.record(), dayKey: key.description, previousOrigin: previousOrigin))
     }
-    static func setIntention(id:UUID,day:String,text:String,context:ModelContext,now:Date,writer:String) throws -> Data {
-        guard try GregorianDay(day) <= DiaryLineRenderer.today(context:context,now:now) else{throw DataError.invalidValue("future intention")}
-        let rows=try context.fetch(FetchDescriptor<Niyya>()),existing=rows.first{$0.id==id}
-        guard existing?.deletedAt == nil,existing?.mergedInto == nil,existing == nil || existing?.dayKey==day else{throw DataError.invalidValue("intention identity")}
-        let live=rows.filter{$0.dayKey==day && $0.deletedAt==nil && $0.mergedInto==nil}
-        guard existing != nil || live.count<10 else{throw DataError.invalidValue("تتّسع الصفحة لعشر نيّات؛ يمكنك تعديل نيّة موجودة")}
-        let before=try existing?.record(),row=existing ?? Niyya()
-        if existing==nil {row.id=id;row.dayKey=day;row.order=(0...9).first{n in !live.contains{$0.order==n}} ?? 0;row.createdAt=now;context.insert(row)}
-        row.text=text;row.updatedAt=StableIdentity.monotonic(now:now,previous:row.updatedAt);row.writerID=writer
-        return try JSONEncoder().encode(DiaryInverse(model:"Niyya",after:row.record(),dayKey:row.dayKey,previousOrigin:nil,before:before))
-    }
-    static func setIntentionResult(id:UUID,result:String?,context:ModelContext,now:Date,writer:String) throws -> Data {
-        guard let row=try context.fetch(FetchDescriptor<Niyya>()).first(where:{$0.id==id && $0.deletedAt==nil && $0.mergedInto==nil}) else{throw DataError.invalidValue("missing intention")}
-        let before=try row.record();row.result=result;row.updatedAt=StableIdentity.monotonic(now:now,previous:row.updatedAt);row.writerID=writer
-        return try JSONEncoder().encode(DiaryInverse(model:"Niyya",after:row.record(),dayKey:row.dayKey,previousOrigin:nil,before:before))
-    }
-    static func setIntentionReview(id: UUID, period: String, text: String, context: ModelContext, now: Date, writer: String) throws -> Data {
-        guard period == "weekly" || period == "monthly",
-              let row = try context.fetch(FetchDescriptor<Niyya>()).first(where: { $0.id == id && $0.deletedAt == nil && $0.mergedInto == nil }) else {
-            throw DataError.invalidValue("missing intention")
-        }
-        let start = try GregorianDay(row.dayKey)
-        let due = start.adding(days: period == "weekly" ? 7 : 30)
-        guard due <= (try DiaryLineRenderer.today(context: context, now: now)) else { throw DataError.invalidValue("intention review is not due") }
-        guard period != "monthly" || row.weeklyReview != nil else { throw DataError.invalidValue("weekly intention review required") }
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.count <= 2_000 else { throw DataError.invalidValue("invalid intention review") }
-        let before = try row.record()
-        if period == "weekly" { row.weeklyReview = text } else { row.monthlyReview = text }
-        row.updatedAt = StableIdentity.monotonic(now: now, previous: row.updatedAt); row.writerID = writer
-        return try JSONEncoder().encode(DiaryInverse(model: "Niyya", after: row.record(), dayKey: row.dayKey, previousOrigin: nil, before: before))
-    }
-    /// FB-45: an intention can be removed (tombstone); undo brings it back with its text and result.
-    static func deleteIntention(id:UUID,context:ModelContext,now:Date,writer:String) throws -> Data {
-        guard let row=try context.fetch(FetchDescriptor<Niyya>()).first(where:{$0.id==id && $0.deletedAt==nil && $0.mergedInto==nil}) else{throw DataError.invalidValue("missing intention")}
-        let before=try row.record(),stamp=StableIdentity.monotonic(now:now,previous:row.updatedAt)
-        row.deletedAt=stamp;row.deletionBarrierAt=stamp;row.updatedAt=stamp;row.writerID=writer
-        return try JSONEncoder().encode(DiaryInverse(model:"NiyyaDeletion",after:row.record(),dayKey:row.dayKey,previousOrigin:nil,before:before))
-    }
     static func setTranscript(entry: UUID, text: String, context: ModelContext, now: Date, writer: String) throws -> Data {
         guard let row = try context.fetch(FetchDescriptor<Entry>()).first(where: { $0.id == entry && $0.deletedAt == nil && $0.mergedInto == nil }), let media = row.mediaID,
             try context.fetch(FetchDescriptor<Media>()).contains(where: { $0.id == media && $0.kind == "audio" && $0.deletedAt == nil && $0.mergedInto == nil }) else { throw DataError.invalidValue("audio entry required") }
@@ -226,17 +188,6 @@ struct DiaryEntryDeletion: Codable {
                 try restored.set(writer, for: "writerID")
                 try row.apply(restored)
             }
-        } else if inverse.model == "NiyyaDeletion" {
-            guard let row=try context.fetch(FetchDescriptor<Niyya>()).first(where:{$0.id==inverse.after.id && $0.mergedInto==nil}),try row.record()==inverse.after,var restored=inverse.before else{throw DataError.invalidValue("undo superseded: intention deletion")}
-            let barrier=inverse.after.date("deletionBarrierAt") ?? inverse.after.date("deletedAt") ?? now
-            try restored.set(Optional<Date>.none,for:"deletedAt");try restored.set(Optional<Date>.none,for:"deletionBarrierAt")
-            try restored.set(max(now,barrier.addingTimeInterval(0.001)),for:"restoredAt")
-            try restored.set(StableIdentity.monotonic(now:now,previous:inverse.after.date("updatedAt") ?? now),for:"updatedAt");try restored.set(writer,for:"writerID")
-            try row.apply(restored)
-        } else if inverse.model == "Niyya" {
-            guard let row=try context.fetch(FetchDescriptor<Niyya>()).first(where:{$0.id==inverse.after.id && $0.mergedInto==nil}),try row.record()==inverse.after else{throw DataError.invalidValue("undo superseded: intention")}
-            if let before=inverse.before {row.text=try before.decode("text",as:String.self);row.result=try before.decode("result",as:String?.self);row.weeklyReview=(try? before.decode("weeklyReview",as:String?.self)) ?? nil;row.monthlyReview=(try? before.decode("monthlyReview",as:String?.self)) ?? nil;row.updatedAt=StableIdentity.monotonic(now:now,previous:row.updatedAt);row.writerID=writer}
-            else{try tombstone(row)}
         } else if inverse.model == "MediaAudioInsights" {
             guard let row = try context.fetch(FetchDescriptor<Media>()).first(where: { $0.id == inverse.after.id && $0.kind == "audio" && $0.mergedInto == nil }),
                   try audioInsightsRecord(id: row.id, title: row.title, voiceTone: row.voiceTone, audioLevelsJSON: row.audioLevelsJSON) == inverse.after,

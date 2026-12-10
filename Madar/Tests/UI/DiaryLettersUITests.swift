@@ -16,8 +16,8 @@ import XCTest
         XCTAssertEqual(error.label, "تعذّر فتح سجل المذكرات.")
         shot(app, "AU-74-hub-read-error-L")
         app.buttons["diary-hub-retry"].tap()
-        // The archive opens on «الأيام» (14 Nov); its view menu shows only once the read succeeded.
-        XCTAssertTrue(app.buttons["diary-hub-view-menu"].waitForExistence(timeout: 10), app.debugDescription)
+        // The archive's year shows only once the read succeeded.
+        XCTAssertTrue(app.staticTexts["diary-hub-year"].waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertFalse(app.staticTexts["diary-hub-error"].exists, app.debugDescription)
         shot(app, "AU-74-hub-retried-L")
     }

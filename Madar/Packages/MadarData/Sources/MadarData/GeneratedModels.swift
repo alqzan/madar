@@ -1051,6 +1051,7 @@ extension DayPage: MadarRecordModel {
         hiddenFromMemories = try record.decode("hiddenFromMemories", as: Bool.self)
     }
 }
+// Dormant since 10 Dec 2026 (owner: the diary intention is deleted). Kept for schema compatibility (CloudKit Production). Only the one-time wipe (DiaryIntentionWipe) writes it.
 @Model public final class Niyya {
     public var id: UUID = UUID()
     public var createdAt: Date = Date()

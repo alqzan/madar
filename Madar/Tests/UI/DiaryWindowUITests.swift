@@ -263,9 +263,9 @@ import XCTest
         XCTAssertTrue(currentMonth.label.contains("جمادى"), currentMonth.label)
         XCTAssertTrue(app.buttons["diary-year-2025-10-15"].waitForExistence(timeout: 10), app.debugDescription)
         capture(app, "M3-V01-window-L")
-        // 4 Dec 2026: the home keeps ONE memory line, the newest year; older years are reached from the archive.
-        XCTAssertFalse(app.buttons["diary-year-2024-10-15"].exists, app.debugDescription)
-        XCTAssertFalse(app.buttons["diary-year-previous"].exists)
+        // Owner, 10 Dec 2026: «كل السنين مرصوصة» — every earlier year with this date, newest first.
+        XCTAssertTrue(app.buttons["diary-year-2024-10-15"].exists, app.debugDescription)
+        XCTAssertLessThan(app.buttons["diary-year-2025-10-15"].frame.minY, app.buttons["diary-year-2024-10-15"].frame.minY)
         let memory = app.buttons["diary-year-2025-10-15"]
         for _ in 0..<5 where !memory.isHittable { app.swipeUp(velocity: .slow) }
         capture(app, "M3-V01-window-scrolled-L")

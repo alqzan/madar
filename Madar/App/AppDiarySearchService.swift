@@ -79,10 +79,6 @@ extension AppDiaryService {
             try Task.checkCancellation()
             if let day=try? GregorianDay(row.writtenDayKey) { documents.append(.init(id:row.id.uuidString,day:day,text:row.text,kind:"margin")) }
         }
-        for row in try context.fetch(FetchDescriptor<Niyya>(predicate:#Predicate { $0.deletedAt == nil && $0.mergedInto == nil })) {
-            try Task.checkCancellation()
-            if let day=try? GregorianDay(row.dayKey) { documents.append(.init(id:row.id.uuidString,day:day,text:row.text,kind:"intention")) }
-        }
         for row in try context.fetch(FetchDescriptor<DayPage>(predicate:#Predicate { $0.deletedAt == nil && $0.mergedInto == nil })) {
             try Task.checkCancellation()
             guard let day=try? GregorianDay(row.dayKey) else { continue }

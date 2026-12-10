@@ -38,6 +38,11 @@
  },
  "removedKeys": [
   {
+   "key": "notes.morningNiyya",
+   "movedTo": "removed — the diary intention (النيّة) was deleted (owner, 10 Dec 2026); a stored value is ignored and left untouched",
+   "finding": "owner 10 Dec 2026"
+  },
+  {
    "key": "mal.sinceLastVisit",
    "movedTo": "removed — «صحيفة مالك» was deleted and money opens directly (owner, 29 Nov 2026); a stored value is ignored and left untouched",
    "finding": "owner 29 Nov 2026"
@@ -2664,17 +2669,6 @@
    "preset": false
   },
   {
-   "key": "notes.morningNiyya",
-   "owner": "notes",
-   "section": "التذكير",
-   "title": "نيّة الصباح",
-   "type": "bool",
-   "default": true,
-   "scope": "sync",
-   "storage": "Setting (synced)",
-   "preset": false
-  },
-  {
    "key": "notes.eveningLine",
    "owner": "notes",
    "section": "التذكير",
@@ -2711,7 +2705,7 @@
    "scope": "device",
    "storage": "DeviceSetting (deviceOnly configuration, never synced)",
    "preset": false,
-   "note": "RD7 (owner 16 Oct): opt-in; diary widgets show the intention, «في مثل هذا اليوم» and the last line, marked privacySensitive. Off, or under the whole-app lock, they show no diary text."
+   "note": "RD7 (owner 16 Oct): opt-in; diary widgets show «في مثل هذا اليوم» and the last line (the intention was removed 10 Dec 2026), marked privacySensitive. Off, or under the whole-app lock, they show no diary text."
   },
   {
    "key": "mihbara.layout",

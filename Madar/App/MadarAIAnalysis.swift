@@ -561,7 +561,7 @@ struct MadarAIAnalysisSheet: View {
                         .font(MadarTypography.fine()).foregroundStyle(themeSecondary)
                 }
                 Text(kind == .diary
-                     ? "يشمل الكتابة والنيّات والهوامش الظاهرة؛ ويُحسب كل هامش مرة واحدة. لا يشمل الرسائل المختومة أو الصور أو السطور التي أنشأها مدار."
+                     ? "يشمل الكتابة والهوامش الظاهرة؛ ويُحسب كل هامش مرة واحدة. لا يشمل الرسائل المختومة أو الصور أو السطور التي أنشأها مدار."
                      : "الأرقام محسوبة من تخصيصات الصرف والردود المؤكدة؛ الحركات المعلّقة ظاهرة منفصلة ولا تُحسب كمصروف مؤكد.")
                     .font(MadarTypography.fine()).foregroundStyle(themeSecondary).fixedSize(horizontal: false, vertical: true)
             }

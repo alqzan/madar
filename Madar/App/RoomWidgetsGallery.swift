@@ -52,7 +52,7 @@ struct RoomWidgetsGallery:View {
                     } else {
                         // RD7: shown only after the owner turned on «محتوى المذكرات في الودجات».
                         HStack(spacing:12) {
-                            ForEach(["intention","lastLine"].filter(diaryRows.contains),id:\.self) { template in
+                            ForEach(["lastLine"].filter(diaryRows.contains),id:\.self) { template in
                                 Link(destination:URL(string:BuiltRoomWidget.diaryWrite.route)!) {previewContent(.diaryWrite,family:.systemSmall,template:template)}.buttonStyle(.madarPlain).frame(height:170).accessibilityIdentifier("room-widget-diary-"+template)
                             }
                         }

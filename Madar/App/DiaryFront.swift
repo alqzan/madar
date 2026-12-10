@@ -251,7 +251,7 @@ struct DiaryWriteHero: View {
     @Environment(\.roomTheme) private var theme
 
     private var written: [DiaryDisplayLine] {
-        let auto: Set<String> = ["salah", "quran", "mihbara", "mal", "habits", "intention"]
+        let auto: Set<String> = ["salah", "quran", "mihbara", "mal", "habits"]
         return page.lines.filter { !auto.contains($0.kind) && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 

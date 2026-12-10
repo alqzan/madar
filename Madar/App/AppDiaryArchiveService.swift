@@ -109,9 +109,6 @@ extension AppDiaryService {
         let margins = try context.fetch(FetchDescriptor<MarginNote>(predicate: #Predicate {
             $0.deletedAt == nil && $0.mergedInto == nil && $0.writtenDayKey >= first && $0.writtenDayKey <= last
         }))
-        let niyyas = try context.fetch(FetchDescriptor<Niyya>(predicate: #Predicate {
-            $0.deletedAt == nil && $0.mergedInto == nil && $0.dayKey >= first && $0.dayKey <= last
-        }))
         let mediaKinds: [UUID: String]
         if range != nil {
             let referenced = Set(entries.compactMap(\.mediaID) + entries.flatMap(\.attachmentMediaIDs) + pages.compactMap(\.photoMediaID))
@@ -122,11 +119,10 @@ extension AppDiaryService {
         let entriesByDay = Dictionary(grouping: entries, by: \.dayKey)
         let pagesByDay = Dictionary(grouping: pages, by: \.dayKey)
         let marginsByDay = Dictionary(grouping: margins, by: \.writtenDayKey)
-        let intentionsByDay = Dictionary(grouping: niyyas, by: \.dayKey)
         let pagesWithContent = pages.filter {
             $0.photoMediaID != nil || !($0.questionAnswer ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
-        let keys = Set(entries.map(\.dayKey) + pagesWithContent.map(\.dayKey) + margins.map(\.writtenDayKey) + niyyas.map(\.dayKey))
+        let keys = Set(entries.map(\.dayKey) + pagesWithContent.map(\.dayKey) + margins.map(\.writtenDayKey))
         let days = try keys.compactMap { key -> DiaryDaySummary? in
             try Task.checkCancellation()
             guard let day = try? GregorianDay(key) else { return nil }
@@ -137,11 +133,10 @@ extension AppDiaryService {
                 .filter { mediaKinds[$0] != nil }
             let photoIDs = linkedMediaIDs.filter { mediaKinds[$0] == "photo" }
             let notes = marginsByDay[key] ?? []
-            let intentions = intentionsByDay[key] ?? []
             let answerExists = pageRows.contains {
                 !($0.questionAnswer ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             }
-            let writings = written.count + notes.count + intentions.count
+            let writings = written.count + notes.count
             let hasSavedContent = writings > 0 || !linkedMediaIDs.isEmpty || answerExists
             let fallback: String
             if !photoIDs.isEmpty { fallback = "صورة من هذا اليوم" }
@@ -151,7 +146,7 @@ extension AppDiaryService {
             else { fallback = "صفحة من يومك" }
             // The newest line written (by when it was written, not by the moment it describes: a line added «بعد» an earlier one sits in the middle of the day); the user's own lines come before the app's.
             let newest=(written.filter{["normal","late","ghad"].contains($0.ink)}.max{$0.createdAt<$1.createdAt}) ?? written.max{$0.createdAt<$1.createdAt}
-            let excerpt:String=newest.map{ $0.textFormat == "markdown" ? DayOneMarkdown.plain($0.text) : $0.text } ?? intentions.last?.text ?? notes.last?.text ?? fallback
+            let excerpt:String=newest.map{ $0.textFormat == "markdown" ? DayOneMarkdown.plain($0.text) : $0.text } ?? notes.last?.text ?? fallback
             return DiaryDaySummary(day: day, excerpt: excerpt, writings: writings, hasSavedContent: hasSavedContent,
                 photoIDs: photoIDs.sorted { $0.uuidString < $1.uuidString }, places: Set(rows.compactMap(\.place)),
                 projectIDs: Set(rows.compactMap(\.projectID)))

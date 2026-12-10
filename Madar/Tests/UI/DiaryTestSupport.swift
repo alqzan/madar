@@ -12,6 +12,14 @@ extension XCUIApplication {
         if more.waitForExistence(timeout: 25) { more.tap() }
         return buttons[id].firstMatch
     }
+    /// «السنين» in the archive (owner, 10 Dec 2026): a month of the shown year opens its days.
+    func tapDiaryMonth(_ month: Int) {
+        let tile = buttons["diary-month-" + String(month)]
+        XCTAssertTrue(tile.waitForExistence(timeout: 15), debugDescription)
+        for _ in 0..<5 where !tile.isHittable { swipeUp(velocity: .slow) }
+        tile.tap()
+        XCTAssertTrue(buttons["diary-calendar-scale-year"].waitForExistence(timeout: 10), debugDescription)
+    }
     /// The day page closes with its own button when it is presented alone, and with the navigation back button when the diary home embeds it.
     func closeDiaryDay() {
         let close = buttons["diary-day-close"]

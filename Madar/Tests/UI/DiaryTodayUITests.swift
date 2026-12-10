@@ -20,7 +20,7 @@ import XCTest
         XCTAssertFalse(app.buttons["diary-welcome-next"].exists)
         let excerpt = app.staticTexts.matching(NSPredicate(format: "label == %@", "ذكرى مستوردة بقيت بتاريخها")).firstMatch
         XCTAssertTrue(excerpt.exists)
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "صورة هذا اليوم لم تُنقل")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "صورة هذا اليوم لم تصل")).firstMatch.exists)
         let write = app.diaryOpener
         XCTAssertTrue(write.isHittable, "The writing bar is reachable above the bottom of the screen")
         XCTAssertLessThanOrEqual(write.frame.maxY, app.frame.maxY, "Writing stays on screen")
@@ -32,8 +32,7 @@ import XCTest
         XCTAssertTrue(app.diaryDoor("diary-days").waitForExistence(timeout: 25))
         XCTAssertFalse(app.buttons["diary-welcome-next"].exists)
         app.diaryDoor("diary-days").tap()
-        // The hub opens on the days timeline (owner, 14 Nov); the month grid lives under «السنوات».
-        let index = app.buttons["diary-hub-index"]; XCTAssertTrue(index.waitForExistence(timeout: 10), app.debugDescription); index.tap()
+        // The archive opens on «السنين» with a strip of years (owner, 10 Dec 2026).
         let restoredYear = app.buttons["diary-hub-index-year-2025"]
         XCTAssertTrue(restoredYear.waitForExistence(timeout: 10), app.debugDescription); restoredYear.tap()
         let month = app.buttons["diary-month-10"]

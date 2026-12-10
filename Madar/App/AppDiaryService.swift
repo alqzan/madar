@@ -299,18 +299,16 @@ struct DiaryDayReadConfiguration: Sendable {
         var photoDescriptor = FetchDescriptor<Media>(predicate: #Predicate { $0.kind == "photo" && $0.deletedAt == nil && $0.mergedInto == nil })
         photoDescriptor.propertiesToFetch = [\.id]
         let photos = Set(try context.fetch(photoDescriptor).map(\.id))
-        let niyyas=try context.fetch(FetchDescriptor<Niyya>(predicate:#Predicate{$0.deletedAt==nil && $0.mergedInto==nil}))
         // One pass per table: grouping by day key keeps this linear in the rows (it ran O(days × rows) before).
         var latestPage: [String: DayPage] = [:]
         for page in pages where (latestPage[page.dayKey]?.updatedAt ?? .distantPast) <= page.updatedAt { latestPage[page.dayKey] = page }
         let writtenByDay = Dictionary(grouping: entries, by: \.dayKey)
-        let niyyaDays = Set(niyyas.map(\.dayKey))
-        let keys = Set(latestPage.keys).union(writtenByDay.keys).union(niyyaDays)
+        let keys = Set(latestPage.keys).union(writtenByDay.keys)
         return keys.compactMap { key -> DiaryMemoryDay? in
             guard let day = try? GregorianDay(key) else { return nil }
             let page = latestPage[key]
             let written = writtenByDay[key] ?? []
-            return .init(day: day, hasWriting: niyyaDays.contains(key) || written.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty },
+            return .init(day: day, hasWriting: written.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty },
                 hasPhoto: page?.photoMediaID.map { photos.contains($0) } == true || written.contains { !photos.isDisjoint(with: $0.attachmentMediaIDs) }, dayOne: page?.origin == "dayOne", hidden: page?.hiddenFromMemories ?? false)
         }
     }
@@ -391,7 +389,6 @@ struct DiaryDayReadConfiguration: Sendable {
             return DiaryDisplayLine(id: row.id.uuidString, at: row.eventAt, text: markdown ? DayOneMarkdown.displayed(row.text) : row.text, kind: row.ink,
                                     tzID: eventTimeZoneID(row.tzID, at: row.eventAt), markdown: markdown ? true : nil)
         }
-        for niyya in try context.fetch(FetchDescriptor<Niyya>(predicate:#Predicate{$0.dayKey==key && $0.deletedAt==nil && $0.mergedInto==nil})) {lines.append(.init(id:niyya.id.uuidString,at:niyya.createdAt,text:niyya.text,kind:"intention",tzID:eventTimeZoneID(nil,at:niyya.createdAt)))}
         let margins = try context.fetch(FetchDescriptor<MarginNote>(
             predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil && ($0.targetDayKey == key || $0.writtenDayKey == key) }
         ))
@@ -459,7 +456,7 @@ struct DiaryDayReadConfiguration: Sendable {
     }
 
     /// The lobby needs a count, the latest writing time and one optional photo; building the full diary day also reads
-    /// intentions, auto-lines, every margin, settings and all attached media, so keep this query scoped to the visible day.
+    /// auto-lines, every margin, settings and all attached media, so keep this query scoped to the visible day.
     func lobbySummary(_ day: GregorianDay) throws -> DiaryLobbySummary {
         try authorizeRead()
         let context = ModelContext(app.container), key = day.description
@@ -525,17 +522,6 @@ struct DiaryDayReadConfiguration: Sendable {
             guard let day = try? GregorianDay(row.dayKey) else { return nil }
             let text = row.textFormat == "markdown" ? DayOneMarkdown.plain(row.text) : row.text
             return .init(id: row.id.uuidString, dayKey: day.description, kind: "كتابة", text: text)
-        }
-
-        let intentions = try context.fetch(FetchDescriptor<Niyya>(
-            predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil }
-        )).filter { row in
-            guard let day = try? GregorianDay(row.dayKey) else { return false }
-            return (start.map { day >= $0 } ?? true) && (end.map { day <= $0 } ?? true)
-                && !row.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        }
-        records += intentions.map {
-            .init(id: "intention." + $0.id.uuidString, dayKey: $0.dayKey, kind: "نيّة", text: $0.text)
         }
 
         func inAnalysisRange(_ key: String) -> GregorianDay? {

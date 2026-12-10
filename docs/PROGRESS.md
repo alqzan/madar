@@ -157,6 +157,13 @@
 | 49 | Owner 6 Dec (to Claude): «حصلت الملف day 1، ٩٢ قيقا… بنسخ في تطبيق الماك… أتوقع يرتبط بالسحابة ويرتبط مع تطبيقي… وابدأ بشغل المزامنة». Answers: Mac space — the owner frees it (22 GB free of 460 GB on 6 Dec); iCloud plan 200–500 GB; iPhone downloads media on open. | in progress, handed to Codex (Claude, 6 Dec; owner allowed working down to ~1% weekly): step (b) media tier is built and tested (see the 6 Dec handover); steps (a), (c), (d) wait on one owner action — register this Mac (Provisioning UDID `00008142-000140E40180C01C`) in developer.apple.com → Certificates, Identifiers & Profiles → Devices, so a Mac profile with iCloud can be generated. Findings: (1) Shipping builds 92/93 and the Mac target carry no CloudKit entitlement; build 93 has the iCloud container `iCloud.com.alqzan.madar2` with CloudDocuments + ubiquity only, and an «Apple Development» identity for team V8YZL4R65K exists. (2) The row mirror (SwiftData CloudKit) is built but never ran against real iCloud, and file-backed media (V20 `storage="file"`, `data == nil`) is NOT mirrored: rows would reach the other device without bytes. (3) A TestFlight iPhone uses CloudKit Production while a locally signed Mac uses Development; the Mac must reach Production through a Mac TestFlight build (macOS record `6830247088` exists) and the schema must be deployed to Production first (irreversible; the owner confirms before the click). Plan, in order: (a) signing check: `make cloud-mac` and `make cloud-device` with `CLOUDKIT_OWNER_AUTHORIZED=YES TEAM=V8YZL4R65K`, record the real blocker; add CloudDocuments + ubiquity to `MadarMac-CloudKit.entitlements`. (b) Media tier: an iCloud Drive folder `MediaFiles/<aa>/<sha256>` beside the local store (immutable, content-addressed, no conflicts); every device uploads what it adopts; a row whose local file is missing and whose remote file exists is «في iCloud» (not missing): download on open, refresh the page on arrival; backup/export/sweep/size paths must treat «in iCloud, not downloaded» as present; no device ever deletes from the shared folder in v1. Needs the one focused review (deletion paths). (c) Two-store synthetic trial on Development, with real import/export events in the log before any «works» claim. (d) Schema to Production (owner confirms), then sync on the iPhone first (few days, takes a safety backup), confirm the Mac receives them, and only then the 92 GB Day One import on the Mac. Note: the backup pool in iCloud Drive keeps its own copy of media, so media counts twice against the iCloud quota until the pool can point at the shared folder. | |
 
 
+### طلب المالك: تصميم ختامي للمذكرات — ١٠ ديسمبر
+
+- **طلب المالك:** مرفق داي ون يظهر «مرفق ناقص»؛ لا حرية للرجوع للأيام البعيدة (تقويم، صور، ذكريات نفس اليوم لكل السنين، تظهر سنة واحدة فقط)؛ مشاكل عرض وتنقّل؛ تصميم «خرافي»؛ حذف النيّة من كل المذكرات.
+- **قرارات المالك (بطاقة الأسئلة):** «في مثل هذا اليوم» = كل السنين مرصوصة؛ النيّات المحفوظة تُحذف نهائيًا؛ المرفقات الناقصة تُقترح من مكتبة الصور (مع بقاء إكمالها من تصدير جديد)؛ طريقة التنقل: طلب نماذج بتصميم التطبيق ليختار — منشورة في artifact «تصاميم التنقل في المذكرات» (أ سنين←شهور←يوم، ب خط متصل ومزلاج، ج جدار الصور، د الثلاثة معًا). **اختار المالك «د: الثلاثة معًا»** للأرشيف. البيت: نموذجان في الصفحة نفسها (١ البيت الحالي محسّن: كل السنين + تقويم يتحرك لأي شهر؛ ٢ الأرشيف هو البيت: مبدّل اليوم/السنين/الخط/الصور) — **اختار المالك ١ (البيت الحالي محسّن).** بُني ورُفع في البناء ٩٨.
+- **أخطاء تُصلح بلا سؤال:** بطاقة «لم يكن في ملف داي ون» تظهر أيضًا لملف تالف داخل الـZIP (نص خاطئ)؛ في صورة المالك وقت بلا نص (٦:٣٥ م، ١:٢٢ ص) والمرفق منفصل عن قيده؛ عنوان الفترة لا يوافق الوقت (١١:٤٦ ص تحت «بعد الظهر») — يُفحص اختلاف المنطقة الزمنية بين العنوان والوقت؛ الصفحة الرئيسية تعرض ذكرى واحدة.
+- **قيد:** مخطط CloudKit في Production لا يقبل حذف حقول؛ حقول النيّة تبقى في النموذج فارغة وتُمسح قيمها.
+
 ### طلب المالك: إعادة بناء المذكرات — ٩ نوفمبر
 
 - **النتيجة:** أُنجزت إعادة بناء تدفق المذكرات في الدفعتين الأولى والثانية: الكتابة، الصوت، الصور، التنقل، ومتابعة النيّات. يبقى تدقيق التطبيق العام في الصف 12 عملًا منفصلًا.
@@ -349,6 +356,58 @@ M7 still needs owner-device/system acceptance, measured real-device Release perf
 
 # Handovers
 
+## Handover — تصميم ختامي للمذكرات (الأرشيف الثلاثي، كل السنين، الصورة الناقصة، حذف النيّة) — 2026-12-10 — Claude
+
+**Works now.**
+- الأرشيف: شريط «السنين / الخط / الصور» مع زر «الرسائل» بجانب العنوان. التبويب الأخير يُحفظ في `diary.archive.view`، وهي حالة عرض فقط.
+  - «السنين»: شرائح السنوات، ثم ١٢ شهرًا، ثم ورقة الشهر مع «كل شهور السنة».
+  - «الخط»: كل الأيام تحت عناوين سنين ثابتة، ومزلاج سنين على الحافة (`DiaryYearRail`).
+  - «الصور»: جدار مربعات مقسّم بالشهور، مع قفز للسنة.
+- البيت (اختيار المالك ١: الحالي محسّن):
+  - «في مثل هذا اليوم» في الأعلى بكل السنين: ثلاث سنوات ثم «كل السنين (ن)».
+  - بعده الأيام الماضية.
+  - بعده «التقويم» (`DiaryHomeMonthBrowser`) بأسهم لأي شهر وأي سنة. اسم الشهر يفتح الأرشيف عند ذلك الشهر.
+- صفحة اليوم:
+  - عنوان الفترة صار «بعد الظهر» ثم «الأذان ١١:٤٦ ص»، وعمود الأوقات تحته فارغ.
+  - القيد الذي فيه صورة بلا نص يعرض وقته على الصورة نفسها.
+- المرفق الناقص:
+  - النص صار «صورة لم تصل مع الاستيراد».
+  - زر «ابحث عنها في صورك» يعرض صور المكتبة في حدود ١٢ ساعة من وقت القيد، الأقرب أولًا.
+  - الاختيار يملأ الصف نفسه بالأمر `diary.fillMissingMedia` (١٢٨٠ نقطة، JPEG بجودة ٠٫٦٠) ويبقي مفتاح داي ون، فلا تتكرر الصورة عند استيراد جديد.
+  - الاستيراد السابق لم يُلمس.
+- النيّة:
+  - أُزيلت من كل واجهات المذكرات ومن الودجات والإشعارات والبحث والتصدير والإعدادات.
+  - `diary.wipeIntentions` يعمل مرة واحدة لكل جهاز، محروسًا بالمفتاح `sys.niyyaWipe.2026-12-10`: يحوّل كل صف `Niyya` إلى محذوف ويمسح كلماته. لا يرسل الأمر أصلًا إن لم يوجد ما يُمسح.
+  - النموذج باقٍ لأن مخطط CloudKit في Production لا يقبل حذفه.
+
+**Verified.**
+- `swift test`: MadarCore ٣٤٣ نجحت؛ MadarCommands ٣٦٢ نجحت، منها `DiaryMissingMediaFillTests` (٣) و`DiaryIntentionWipeTests`.
+- بناء التطبيق على iPhone 17 (iOS 27.2) نجح، وكذلك بناء `MadarMac`.
+- اختبارات الواجهة:
+  - الجولة الأولى: ٦٥ اختبارًا في ١١ مجموعة (`Artifacts/diary-redesign-2122.xcresult`)، فشل منها ٤.
+  - أُصلحت الأربعة:
+    - رسالة الصورة الناقصة.
+    - اليوم المستقبلي في التقويم صار أسفل الصفحة.
+    - أمر مسح النيّة الفارغ كان يعيد تحميل الغرف عند الإقلاع، فكسر اختبار فشل القراءة.
+    - زر «الرسائل» يبقى ظاهرًا وهو مختار.
+  - الإعادة على المجموعات المتأثرة (Front وToday وWindow وLetters): ٣١ من ٣١ نجحت (`Artifacts/diary-redesign-rerun-2146.xcresult`).
+- مراجعة مركّزة لمسح النيّة، لأنه يحذف بيانات: يمر مرة واحدة، ولا يلمس جداول أخرى، وتكراره لا يغيّر شيئًا.
+
+**Differences left.**
+- `DiaryHubUITests` لم تُعَد بعد تغيير زر «الرسائل» الأخير. اختبارات الرسائل التي تستخدمه نجحت.
+- `DayOneImportHandler.swift:461` ما زال يقرأ `Niyya`، وهذا غير ضار بعد المسح.
+
+**Not verified.**
+- لا لقطات جديدة غير لقطات الاختبارات.
+- لا تجربة على جهاز المالك لاقتراح الصور من مكتبته الحقيقية: في المحاكي لا توجد صور قريبة من التواريخ.
+
+**Next.**
+- رأي المالك في البيت والأرشيف على البناء ٩٨.
+
+**Model/effort.** claude-opus-5-5، effort: not exposed. وكيل مساعد أزال النيّة، ثم راجعتُ عمله وأعدتُ التحقق.
+
+**Usage.** not exposed.
+
 ## Handover — iCloud sync: schema deployed to Production — 2026-12-10 — Claude
 
 **Works now.** The iCloud quota is freed (38 GB). The Development schema is created (`MADAR_SCHEMA_OK`). A debug two-store trial (`MADAR_CLOUDKIT_SYNC_TRIAL=1`, `MadarCloudSyncTrial`) wrote a sample record in one store; a fresh empty store pulled it from CloudKit in 33 s and the deletion in 16 s, with real import/export events. **Owner confirmed (10 Dec) and the schema was deployed to Production** (CloudKit Console, 61 record types, only Create/Modify, no deletes; Production lists all 61). Builds 95 (iPhone + Mac, uploaded 7 Dec) already carry CloudKit/iCloud entitlements; no new upload was needed.
@@ -370,50 +429,3 @@ M7 still needs owner-device/system acceptance, measured real-device Release perf
 **Next.** استخدم الزوج المعتمد في التحقق المعتاد. حسم حذف الأجهزة التي تحمل مخازن يحتاج قرارًا مستقلًا بشأن بياناتها.
 
 **Model/effort.** غير معروض. **Usage.** المتبقي ٦٥٪ من حد الخمس ساعات و٨٣٪ من الأسبوعي وقت التحقق.
-
-## Handover — مزامنة الوسائط (طبقة iCloud Drive) وتسليم لكوديكس — 2026-12-06 — Claude
-
-**Works now.** `MediaCloudTier` (`Packages/MadarData/.../MediaCloudTier.swift`): مجلد `MediaFiles/<aa>/<sha256>` في حاوية iCloud Drive بنفس تخطيط المخزن المحلي. كل ملف يتبنّاه الجهاز يُرفع إليه (طابور واحد)، والملف المفقود محليًا الموجود هناك يُنزَّل عند فتحه (`Media.fileURL` يطلب التنزيل ثم يرسل `MediaFileStore.didReceiveFile`، و`AppSyncService` يحدّث الواجهة بعد ١٫٥ ث)، و`Media.isWaitingForCloud` لعرض «يُنزَّل من iCloud» بدل «مفقود» (الواجهة لم تُربَط به بعد). لا جهاز يحذف من المجلد المشترك أبدًا. النسخة الاحتياطية v3 تكتب صفًا ملفّيًا موجودًا في iCloud فقط كما هو بلا كائن (بدل كتابته «مفقودًا»)، والتحقق يقبل صفًا بلا كائن، والتصدير المفتوح ينزّل الملف قبل الاستسلام. `AppMediaCloud` يشغّل الطبقة عند التشغيل وعند تفعيل المزامنة ويوقفها عند إيقافها. صلاحيات `CloudDocuments` والحاوية أُضيفت لـ`MadarMac-CloudKit.entitlements`. أُصلح كسر قديم في بناء الماك (`ImageRenderer.uiImage` في `QuranHomeSessionFlow` ← `cgImage`).
-
-**Verified.** `swift test --filter "MediaCloudTierTests|MediaFileBackupTests"` في MadarData: ٢٢ اختبارًا نجحت (٦ جديدة: الرفع عند التبنّي، مرحلة اللحاق، جلب جهاز آخر، رفض ملف لا يطابق تجزئته، الكنس لا يمس المشترك، نسخة احتياطية لصف سحابي فقط واسترجاعه). بناء iOS Simulator عام نجح (قبل إصلاح `cgImage`)، وبناء macOS عام نجح بعده، كلاهما `CODE_SIGNING_ALLOWED=NO`.
-
-**تحديث لاحق في اليوم نفسه (Claude).** سُجّل الماك في بوابة المطورين بمنصة macOS (كان مسجّلًا خطأً كـ«iPod» لأن النموذج بقي على المنصة الافتراضية؛ الجهاز الثاني في القائمة ما زال بالنوع الخطأ ولا يمكن تعديله أو حذفه، يمكن تعطيله فقط). بعدها نجحت أرشفة الماك بصلاحيات CloudKit وCloudDocuments وiCloud (`Artifacts/OWNER-TestFlight-Mac-94/MadarMac.xcarchive`)، ورفضها التصدير أولًا بسبب أيقونة ناقصة؛ أُضيفت مقاسات `mac` إلى `AppIcon.appiconset` (من الأيقونة نفسها، مربعة بلا تدوير ماك) و`ASSETCATALOG_COMPILER_APPICON_NAME` لهدف الماك. **رُفع Mac 0.1.0 (94) إلى TestFlight الداخلي في ٦ ديسمبر ٢٣:٤٤ بتوقيت الرياض** (`upload.log`: «Upload succeeded»؛ المعالجة لم تُنتظر ولم يتأكد توفره في TestFlight). **بقي:** (أ) بناء الآيفون الذي يحمل CloudKit (`make cloud-device` أو أرشفة بـ`MADAR_CLOUDKIT_CONTAINER` و`App/Madar-CloudKit.entitlements`) لأن بناء الآيفون ٩٣ بلا CloudKit، وحتى يُرفع لا تعمل المزامنة من جهة الآيفون؛ (ب) نشر مخطط CloudKit للإنتاج (بتأكيد المالك) لأن TestFlight يتصل بالإنتاج؛ (ج) لم تُجرَّب مزامنة فعلية بين جهازين، ولا يُزعم أنها تعمل؛ (د) فقرة التسجيل التالية قديمة الآن. **السبب الحقيقي وُجد لاحقًا: مساحة iCloud ممتلئة.** تشغيل المخطط عبر `open -n --env … --stdout` (لا الملف التنفيذي مباشرة) أظهر خطأ CloudKit صريحًا `Quota Exceeded (25/2035)` على كل سجل، و`brctl quota` يقول «0 bytes of quota remaining in personal account». أي أن حساب iCloud ليس فيه مساحة: لا تعمل المزامنة ولا نسخ iCloud Drive الاحتياطية ولا طبقة الوسائط (٩٢ جيجا مضغوطة تحتاج عشرات الجيجات). على المالك تفريغ مساحة أو رفع الخطة قبل أي خطوة أخرى، ثم يعاد تشغيل المخطط (`open -W -n --env MADAR_CLOUDKIT_SCHEMA_INIT=1 --stdout <file> DerivedData/Build/Products/Debug/Madar.app` بعد بناء الماك بصلاحيات CloudKit). الفقرة التالية (المهلة) كانت أول عَرَض لهذا السبب.
-**مخطط التطوير لم يُنشأ:** بُني الماك (تصحيح التوقيع بعد تسجيل الجهاز) وشُغّل بـ`MADAR_CLOUDKIT_SCHEMA_INIT=1` مرتين فكان الجواب نفسه `MADAR_SCHEMA_FAILED … Failed to initialize CloudKit schema because the requests timed out (a 30s wait failed)`، والماك فيه iCloud Drive يعمل. فُحص في المتصفح (بدخول المالك): حاوية `iCloud.com.alqzan.madar2` موجودة في Identifiers وفي CloudKit Console (Development)، ولم أتحقق من خلو أنواع السجلات. المحاولتان المسموحتان استُنفدتا؛ الخطوة التالية: تجربة التشغيل من Xcode (زر Run مع المتغير) أو من الآيفون (`MadarApp.swift` فيه المسار نفسه)، وقراءة `Logs` في CloudKit Console، وفحص أن حساب iCloud في إعدادات الماك يسمح لـ«مدار» بـiCloud (System Settings ← Apple Account ← iCloud ← Apps Using iCloud)، ثم نشر المخطط للإنتاج بتأكيد المالك.
-
-**Differences left / blockers (فُحصت حيًا، حالة الصباح).** (١) `make cloud-mac` يفشل: «Your team has no devices… No profiles for com.alqzan.madar2 … Mac App Development». التسجيل التلقائي من سطر الأوامر مرفوض («Device MacBook Air isn't registered»). أرشفة الماك بتوقيع iCloud مرفوضة بلا ملف: مع `CODE_SIGN_IDENTITY=-` («requires a provisioning profile») ومع `Apple Distribution` («conflicting provisioning settings»). المحاولتان المسموحتان استُنفدتا. **الحل: يسجّل المالك هذا الماك** (UDID أعلاه) في بوابة المطورين ← Devices، ثم يعاد `make cloud-mac` ثم الأرشفة والرفع بملف `Artifacts/OWNER-TestFlight-Mac-94/ExportOptions.plist`. (٢) لم تُرفع نسخة ماك ولا آيفون؛ رقم البناء ٩٤ محجوز في `project.yml` ولم يُستعمل. (٣) سكربت `verify-and-upload.sh` للآيفون يرفض `CloudKit`/`aps-environment` في التوقيع: يلزم نسخة منه للماك (والآيفون عند تفعيل المزامنة). (٤) لا مزامنة صفوف حقيقية بعد: مخطط CloudKit غير منشور للإنتاج (يؤكّده المالك قبل النقر)، ومرآة الصفوف لم تعمل على iCloud حقيقي.
-
-**Not verified.** سلوك `ubiquitousItemDownloadingStatus` والتنزيل عند الطلب على iCloud Drive حقيقي (الاختبارات تستعمل مجلدًا عاديًا)؛ مراجعة مركّزة لمسارات الحذف (مطلوبة بالبروتوكول ولم تُجرَ؛ التصميم لا يحذف من المشترك)؛ ربط واجهة الصور بـ`isWaitingForCloud`؛ ضغط الصور والفيديو لاستيراد الـ٩٢ جيجا لم يُجرَّب على الملف.
-
-**أضيف ٧ ديسمبر:** ضغط المقاطع صار ٧٢٠ (انظر صف القرارات ٢٠٢٦-١٢-٠٧) والتعديل غير مرفوع: الماك ٩٤ على TestFlight ما زال بقاعدة ١٠٨٠، فيلزم بناء ٩٥ (ماك، وآيفون عند تفعيل المزامنة) قبل استيراد Day One؛ وقياس حجم وجودة ٧٢٠ على فيديو حقيقي لم يُجرَ.
-
-**Next (Codex).** ١) بعد تسجيل الماك: `make cloud-mac CLOUDKIT_OWNER_AUTHORIZED=YES TEAM=V8YZL4R65K`، ثم أرشفة الماك بالصلاحيات نفسها ورفع بناء ٩٤ (نسخة من `verify-and-upload.sh` تسمح بـCloudKit). ٢) مراجعة مركّزة (Opus) لمسارات الحذف في `MediaFileStore.sweep` والنسخ الاحتياطي. ٣) ربط عرض «يُنزَّل من iCloud» في معرض صور المذكرات وصفحة اليوم. ٤) تجربة مخزنين تجريبيين على بيئة التطوير مع أحداث رفع واستقبال حقيقية في السجل. ٥) نشر المخطط للإنتاج بتأكيد المالك، ثم الآيفون أولًا ثم استيراد الـ٩٢ جيجا على الماك (لا يستورد المالك قبل ذلك).
-
-**Model/effort.** claude-sonnet-5-5، المجهود غير معروض. **Usage.** الأسبوعي ٩٤٪ عند الفحص الأخير (٦ ديسمبر)، ويتجدد ٨ ديسمبر ٠٣:٠٠ UTC.
-
-## Handover — «تعذّر فتح مدار» (خمس مخالفات في ترحيل V20، إصلاح عاجل) — 2026-12-05 — Claude
-
-### Works now
-
-- **السبب:** أول فتح لمخزن V20 يرحّل V19 ويتحقق من **كل** صف (حتى المحذوف) مقابل القاموس، ويتوقف عند أول مخالف. وجدنا ثلاثة قيم كتبها التطبيق نفسه ولا يسردها القاموس: `ImportLink.source="goodreads"` و`ImportBatch.status="applied"` (استيراد Goodreads، بناء ٩٢) ثم **`PrayerLog.source="system"`** (دالة حذف سجلات الصلاة `scrubContent` تختم به كل سجل صلاة محذوف، فكل سجلات صلاتك المحذوفة تحمله). ظهر الثالث في بناء ٩٢ بنص «`invalidValue("source")`» من زر النسخ. المخزن لم يتغيّر في أي محاولة لأن المؤشر لا ينتقل إلا بعد النجاح: بياناتك سليمة.
-- **الإصلاح (بناء ٩٣):** القاموس (نسختاه المتطابقتان) يقبل `goodreads`، و`applied` قديمة للدفعة، و`system` و`shortcut` و`spotlight` لمصدر سجل الصلاة (الأخيران يختمهما معالج السجل من `CommandSource`). استيراد Goodreads يكتب `done`.
-- **مخالفتان أخريان وجدهما تدقيق Opus (بقراءة الكود وأكدتُهما بتجربة):** خلل في المدقّق نفسه: كل مصفوفة `HabitPolicy.weekdays`/`restWeekdays` (حتى الفارغة) كانت تُرفض لأن قائمة الكلمات تُطبَّق على الحقل كله، فكل عادة أسبوعية تمنع الفتح والنسخ الاحتياطي؛ والقيمة `abstain` («عادة تركتها») لـ `HabitPolicy.measure` غير مسرودة. المدقّق صار يفحص عناصر المصفوفة، والقاموس يسرد `abstain`.
-- **تشخيص كامل:** ترحيل V20 يجمع **كل** المخالفات ويذكرها مجمّعة (`PrayerLog.source=system ×٣٢٠; …`: النموذج والحقل والكلمة المخالفة، بلا نصوص حرة) في الخطأ الذي ينسخه زر «انسخ تفاصيل الخطأ»، فلو بقيت مخالفة أخرى نعرفها كلها بجولة واحدة.
-- لا تحذف التطبيق ولا تعيد تثبيته.
-
-### Verified
-
-- `PrayerSourceMigrationTests` (٤) و`GoodreadsRowsMigrationTests` (٢): مخازن V19 فيها صفوف Goodreads وقبور صلاة مصدرها system/shortcut/spotlight تُفتح عبر `ManagedDataStore`؛ **تفشل بدون إصلاح القاموس بالخطأ نفسه** (`3 rows: PrayerLog.source=system ×1; …`) وتمر معه؛ اختبار يشغّل الكاتب الحقيقي `removeAllPrayerRecords` ثم يتحقق من الناتج بالقاموس. MadarData ١٨٦/١٨٦ (اختبارات `HabitPolicyValidationTests` الثلاثة تفشل دون الإصلاح بـ `HabitPolicy.weekdays=? ×2; measure=abstain ×1`)، MadarCommands ٣٦٠/٣٦٠، بناء التطبيق، ودخان `verify-smoke.sh`.
-- فحص ثابت يترجم أنواع `enum` النصية في الكود ويقارنها بقيم القاموس (لا كتابات حرفية فقط): لا مخالفة أخرى مخزّنة غير المذكورة.
-
-### Differences left / Not verified
-
-- لم أفتح مخزن جوالك الحقيقي (لا وصول لحاوية TestFlight). إن بقيت الشاشة فانسخ «تفاصيل الخطأ»: ستسرد كل المخالفات.
-- التحقق يبقى صارمًا (أي قيمة خارج القاموس تمنع الفتح)، وتصدير النسخة الاحتياطية يتحقق من الصفوف نفسها. لم أخفّفه؛ تخفيفه (فتح التطبيق مع إبقاء الصف) قرار للمالك ويحتاج مراجعة مركّزة.
-
-### Next
-
-- بعد وصول بناء ٩٣: افتح التطبيق وأخبرني.
-
-### Model/effort
-
-- claude-sonnet-5-5، المستوى غير مكشوف. Usage: not exposed.

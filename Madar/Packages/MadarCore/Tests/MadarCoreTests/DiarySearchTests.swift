@@ -26,7 +26,7 @@ struct DiarySearchTests {
         #expect(p.parse("⌗البيت").map(\.rule)==[.project(id)])
         #expect(p.parse("مشروع البيت في جدة").map(\.rule).contains(.place("جدة")))
         #expect(p.parse("في الجمعات صور").map(\.rule)==[.weekday(6),.kind("photo")])
-        #expect(p.parse("تسجيلات هوامش نيّات لِغد رسائل").count==5)
+        #expect(p.parse("تسجيلات هوامش لِغد رسائل").count==4)
     }
     @Test func hashtagsFilterTagsIndependentlyFromProjects() throws {
         let p=try parser(tags:["سفر","سفر حول العالم","عائلة"]), document=DiarySearchDocument(id:"day-one",day:try GregorianDay("2025-10-15"),text:"مساء في لندن",tags:["سَفَر","عائلة","سفر حول العالم"])

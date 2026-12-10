@@ -69,7 +69,6 @@ extension AppDiaryService {
         var keys = Set(try context.fetch(FetchDescriptor<Entry>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil })).map(\.dayKey))
         keys.formUnion(try context.fetch(FetchDescriptor<DayPage>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil })).filter { $0.photoMediaID != nil || $0.questionAnswer != nil }.map(\.dayKey))
         keys.formUnion(try context.fetch(FetchDescriptor<MarginNote>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil })).map(\.writtenDayKey))
-        keys.formUnion(try context.fetch(FetchDescriptor<Niyya>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil })).map(\.dayKey))
         keys.formUnion(try context.fetch(FetchDescriptor<DeviceSetting>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil })).filter { $0.key.hasPrefix("sys.diaryAutoLines.") }.map { String($0.key.dropFirst("sys.diaryAutoLines.".count)) })
         // An opened letter is exported on the day it was opened, so that day counts too (its date only, never its text).
         keys.formUnion(try context.fetch(FetchDescriptor<Letter>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil && $0.state == "opened" })).map { GregorianDay.containing($0.openedAt ?? $0.createdAt, in: zone).description })
@@ -103,14 +102,10 @@ extension AppDiaryService {
                 ($0.targetDayKey >= first && $0.targetDayKey <= last) ||
                 ($0.writtenDayKey >= first && $0.writtenDayKey <= last))
         }))
-        let intentions = try context.fetch(FetchDescriptor<Niyya>(predicate: #Predicate {
-            $0.deletedAt == nil && $0.mergedInto == nil && $0.dayKey >= first && $0.dayKey <= last
-        }))
         // Fetch only opened letters: sealed and eligible letters never enter an export.
         let letters = try context.fetch(FetchDescriptor<Letter>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil && $0.state == "opened" }))
         let entriesByDay = Dictionary(grouping: entries, by: \.dayKey)
         let pagesByDay = Dictionary(grouping: pages, by: \.dayKey)
-        let intentionsByDay = Dictionary(grouping: intentions, by: \.dayKey)
         let lettersByDay = Dictionary(grouping: letters) { GregorianDay.containing($0.openedAt ?? $0.createdAt, in: zone).description }
         var marginsByDay: [String: [MarginNote]] = [:]
         for margin in margins {
@@ -128,7 +123,6 @@ extension AppDiaryService {
         var keys = Set(entriesByDay.keys)
         keys.formUnion(pages.filter { $0.photoMediaID != nil || $0.questionAnswer != nil }.map(\.dayKey))
         keys.formUnion(margins.map(\.writtenDayKey))
-        keys.formUnion(intentionsByDay.keys)
         keys.formUnion(lettersByDay.keys)
         keys.formUnion(frozen.keys)
         if options.sources {
@@ -176,7 +170,6 @@ extension AppDiaryService {
             // source selection is independent of the home screen's auto-line toggles.
             if options.sources { lines += frozen[key] ?? live[key] ?? [] }
             let at = date.date(in: zone)
-            for row in intentionsByDay[key] ?? [] { lines.append(.init(id: row.id.uuidString, at: at, text: row.text, kind: "intention")) }
             for row in lettersByDay[key] ?? [] { lines.append(.init(id: row.id.uuidString, at: at, text: row.text, kind: "letter")) }
             for row in pagesByDay[key] ?? [] {
                 if let answer = row.questionAnswer, !answer.isEmpty { lines.append(.init(id: row.id.uuidString + "answer", at: at, text: answer, kind: "writing")) }
@@ -304,7 +297,7 @@ extension AppDiaryService {
     static func sealedLetters(_ count:Int,digits:MadarNumberFormatter)->String {
         switch count {case 1:"رسالة مختومة واحدة";case 2:"رسالتين مختومتين";case 3...10:digits.string(count)+" رسائل مختومة";default:digits.string(count)+" رسالة مختومة"}
     }
-    nonisolated static func exportLabel(_ kind:String)->String {switch kind{case "margin":"هامش: ";case "salah":"الصلاة: ";case "quran":"القرآن: ";case "intention":"نيّة: ";case "letter":"رسالة مفتوحة: ";case "ghad":"لِغد: ";case "late":"كُتبت لاحقًا: ";default:""}}
+    nonisolated static func exportLabel(_ kind:String)->String {switch kind{case "margin":"هامش: ";case "salah":"الصلاة: ";case "quran":"القرآن: ";case "letter":"رسالة مفتوحة: ";case "ghad":"لِغد: ";case "late":"كُتبت لاحقًا: ";default:""}}
     func shareDiary(_ artifact:DiaryExportArtifact) async throws {
         try authorizeRead()
         try MadarSharePresenter.present(file:artifact.url)

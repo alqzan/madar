@@ -8,6 +8,9 @@ struct DiaryHubView: View {
     var initialTab: String? = nil
     var initialLetterID: UUID? = nil
     var initialLetterRequestID: UUID? = nil
+    /// The home's month calendar opens the archive at the month it shows (owner, 10 Dec 2026).
+    var initialYear: Int? = nil
+    var initialMonth: Int? = nil
     var onReturnToToday: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.roomTheme) private var theme
@@ -17,7 +20,10 @@ struct DiaryHubView: View {
     @State private var contentPosition = ScrollPosition(edge: .top)
     @State private var year: Int?
     @State private var month: Int?
-    @State private var tab = "timeline"
+    @State private var tab = "calendar"
+    /// The archive's way of looking (owner, 10 Dec 2026: «الثلاثة معًا»), remembered between visits. A view state, never data.
+    @AppStorage("diary.archive.view") private var savedView = "calendar"
+    @State private var railYear: Int?
     @State private var reader: GregorianDay?
     @State private var returnToRoomAfterReaderDismiss = false
     @State private var travelDays: Set<GregorianDay> = []
@@ -46,69 +52,43 @@ struct DiaryHubView: View {
             GregorianDay.containing(.now, in: app.activePlace.timeZone)
         ).year ?? Calendar.current.component(.year, from: .now)
     }
-    private static let mainTabs = [("timeline", "الأيام"), ("index", "السنوات"), ("letters", "الرسائل")]
-    private static let dayViews: Set<String> = ["timeline", "calendar", "photos"]
-    private static let dayViewOptions = [("timeline", "الأيام"), ("calendar", "التقويم"), ("photos", "الصور")]
+    /// The three ways of looking at the archive (owner, 10 Dec 2026). Letters keep their own route from the home's menu.
+    private static let views = [("calendar", "السنين"), ("timeline", "الخط"), ("photos", "الصور")]
     private let tabs = [
         ("timeline", "الأيام"), ("calendar", "التقويم"), ("letters", "الرسائل"), ("photos", "الصور"),
         ("index", "السنوات"),
     ]
-    private var dayViewTitle: String { Self.dayViewOptions.first { $0.0 == tab }?.1 ?? "الأيام" }
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("ذكرياتك").font(DiaryType.title);
-                }.padding(.horizontal, 18).padding(.bottom, 12)
-                ScrollView(.horizontal) {
-                    HStack(spacing: 16) {
-                        ForEach(Self.mainTabs, id: \.0) { id, title in
-                            let selected = id == "timeline" ? Self.dayViews.contains(tab) : tab == id
-                            Button {
-                                tabChosenByPerson = true
-                                tab = id
-                            } label: {
-                                Text(title).font(MadarTypography.caption()).frame(minHeight: 44).foregroundStyle(
-                                    selected ? theme.ink : theme.color("ink3Text")
-                                ).overlay(alignment: .bottom) {
-                                    if selected { Rectangle().fill(theme.accent).frame(height: 2) }
-                                }
-                            }.buttonStyle(.madarPlain).accessibilityIdentifier("diary-hub-" + id)
-                        }
-                    }
-                }.scrollIndicators(.hidden).padding(.horizontal, 18)
-                if Self.dayViews.contains(tab) {
-                    HStack {
-                        Menu {
-                            ForEach(Self.dayViewOptions, id: \.0) { id, title in
-                                Button { tabChosenByPerson = true; tab = id } label: {
-                                    if tab == id { Label(title, systemImage: "checkmark") } else { Text(title) }
-                                }.accessibilityIdentifier("diary-hub-view-" + id)
-                            }
-                        } label: {
-                            Label("طريقة العرض: " + dayViewTitle, systemImage: "square.grid.2x2")
-                                .font(DiaryType.label).foregroundStyle(theme.ink)
-                                .padding(.horizontal, 12).frame(minHeight: 40)
-                                .background(theme.surface, in: Capsule()).overlay { Capsule().stroke(theme.line) }
-                        }.accessibilityIdentifier("diary-hub-view-menu")
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(tab == "letters" ? "الرسائل" : "الأرشيف").font(DiaryType.title).accessibilityAddTraits(.isHeader)
                         Spacer()
-                    }.padding(.horizontal, 18).padding(.vertical, 4)
-                }
+                        Button { tabChosenByPerson = true; withAnimation(.snappy) { tab = "letters" } } label: {
+                            Label("الرسائل", systemImage: "envelope").font(DiaryType.label)
+                                .foregroundStyle(tab == "letters" ? theme.secondaryInk : theme.accent)
+                                .frame(minHeight: 44).contentShape(Rectangle())
+                        }.buttonStyle(.madarPlain).accessibilityAddTraits(tab == "letters" ? .isSelected : [])
+                            .accessibilityIdentifier("diary-hub-letters")
+                    }
+                    archiveSegments
+                }.padding(.horizontal, 18).padding(.bottom, 10)
                 Divider().overlay(theme.line)
+                ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
                         if !canReadDiary {
                             Text("تُتاح المذكرات عند فتح الجهاز.").font(DiaryType.writing)
                         } else if let archive {
                             switch tab {
-                            case "calendar": calendar(archive)
-                            case "photos": photos(archive)
-                            case "index": index(archive)
+                            case "calendar", "index": calendar(archive)
+                            case "photos": photoWall(archive, proxy: proxy)
                             case "letters":
                                 DiaryLettersPanel(
                                     app: app, initialLetterID: initialLetterID,
                                     initialLetterRequestID: initialLetterRequestID, handledRouteID: $handledLetterRoute)
-                            case "timeline": timeline(archive.days.filter { $0.day < archive.today }, empty: "لا أيام سابقة بعد؛ ما تكتبه اليوم يظهر هنا من الغد.")
+                            case "timeline": lineView(archive)
                             default: EmptyView()
                             }
                         } else if let failure {
@@ -124,9 +104,18 @@ struct DiaryHubView: View {
                     }.padding(18).frame(maxWidth: 720).frame(maxWidth: .infinity)
                 }
                 .scrollPosition($contentPosition)
+                .overlay(alignment: .trailing) {
+                    if tab == "timeline", let archive, !typeSize.isAccessibilitySize { yearRail(archive, proxy: proxy) }
+                }
+                }
                 .onChange(of: month) { contentPosition.scrollTo(edge: .top) }
                 .onChange(of: selectedYear) { contentPosition.scrollTo(edge: .top) }
-                .onChange(of: tab) { contentPosition.scrollTo(edge: .top) }
+                .onChange(of: tab) { _, new in
+                    contentPosition.scrollTo(edge: .top)
+                    if ["calendar", "timeline", "photos"].contains(new) { savedView = new }
+                }
+                // UI tests share one app's defaults across fresh stores: they always start on «السنين».
+                .onAppear { if initialTab == nil, !tabChosenByPerson, ProcessInfo.processInfo.environment["MADAR_UI_STORE_ID"] == nil { tab = savedView } }
             }.background(theme.background).foregroundStyle(theme.ink)
                 .fullScreenCover(isPresented: $bookOpen) { DiaryYearbookView(app: app).environment(\.roomTheme, theme) }
                 .fullScreenCover(isPresented: $exportOpen) { DiaryExportView(app: app).environment(\.roomTheme, theme) }
@@ -228,8 +217,11 @@ struct DiaryHubView: View {
                         archive = loaded
                         travelDays = (try? service.travelDays()) ?? []
                         failure = nil
-                        if !initialRouteApplied, let initialTab, tabs.contains(where: { $0.0 == initialTab }) {
-                            if !tabChosenByPerson { tab = initialTab }
+                        if !initialRouteApplied, let initialYear {
+                            tab = "calendar"; year = initialYear; month = initialMonth
+                            initialRouteApplied = true
+                        } else if !initialRouteApplied, let initialTab, tabs.contains(where: { $0.0 == initialTab }) {
+                            if !tabChosenByPerson { tab = initialTab == "index" ? "calendar" : initialTab }
                             initialRouteApplied = true
                         }
                     } catch is CancellationError {
@@ -245,61 +237,23 @@ struct DiaryHubView: View {
     }
     private func calendar(_ archive: DiaryArchiveSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                Button {
-                    year = selectedYear - 1
-                } label: {
-                    Image(systemName: "chevron.forward").frame(width: 44, height: 44).glassEffect(.regular.interactive(), in: .circle)
-                }.accessibilityLabel("السنة السابقة").accessibilityIdentifier("diary-year-previous")
+            yearChips(archive)
+            HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(service.digits.string(selectedYear)).font(DiaryType.title).accessibilityIdentifier(
-                        "diary-hub-year");
+                    Text(service.digits.string(selectedYear)).font(DiaryType.title).accessibilityIdentifier("diary-hub-year")
                     Text(alternateYearTitle).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
                 }
-                Button {
-                    year = selectedYear + 1
-                } label: {
-                    Image(systemName: "chevron.backward").frame(width: 44, height: 44).glassEffect(.regular.interactive(), in: .circle)
-                }.accessibilityLabel("السنة التالية")
                 Spacer()
-                HStack(spacing: 0) {
-                    scaleButton(
-                        title: "السنة", accessibilityLabel: "السنة على الجدار", selected: month == nil,
-                        identifier: "diary-calendar-scale-year"
-                    ) {
-                        month = nil
-                    }
-                    scaleButton(
-                        title: "الشهر", accessibilityLabel: "ورقة الشهر", selected: month != nil,
-                        identifier: "diary-calendar-scale"
-                    ) {
-                        if month == nil {
-                            let todayParts = grid.parts(archive.today)
-                            if selectedYear == (todayParts.year ?? archive.today.year) {
-                                month = todayParts.month
-                            } else if let latestSavedDay = archive.days.first(where: {
-                                grid.parts($0.day).year == selectedYear && $0.hasSavedContent
-                            }) {
-                                month = grid.parts(latestSavedDay.day).month
-                            } else {
-                                month = 1
-                            }
-                        }
-                    }
+                if month != nil {
+                    Button { withAnimation(.snappy) { month = nil } } label: {
+                        Label("كل شهور " + service.digits.string(selectedYear), systemImage: "square.grid.3x3")
+                            .font(DiaryType.label).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(Rectangle())
+                    }.buttonStyle(.madarPlain).accessibilityIdentifier("diary-calendar-scale-year")
+                } else {
+                    Text(savedDaysLabel(writtenDays.filter { grid.parts($0).year == selectedYear }.count))
+                        .font(DiaryType.label).foregroundStyle(theme.accent)
                 }
-                .padding(2)
-                .glassEffect(.regular.interactive(), in: .capsule)
-                if year != nil {
-                    Button {
-                        tab = "index"
-                        year = nil
-                        month = nil
-                    } label: {
-                        Text("كل السنوات").font(DiaryType.label).foregroundStyle(theme.accent)
-                            .frame(minHeight: 40).contentShape(Rectangle())
-                    }.buttonStyle(.madarPlain).accessibilityIdentifier("diary-calendar-all-years")
-                }
-            }.buttonStyle(.madarPlain)
+            }
             if let month {
                 monthPage(archive, month: month)
             } else if typeSize.isAccessibilitySize {
@@ -313,8 +267,8 @@ struct DiaryHubView: View {
                     ForEach(1...12, id: \.self) { month in miniMonth(archive, month: month) }
                 }
             }
-            Text("الأغمق كتابة أكثر، والملوّن يوم فيه صورة. افتح أي شهر لترى ورقته.").font(DiaryType.label).foregroundStyle(
-                theme.color("ink3Text"))
+            if month == nil { Text("الأغمق كتابة أكثر، والملوّن يوم فيه صورة. المس شهرًا لترى أيامه.").font(DiaryType.label).foregroundStyle(
+                theme.color("ink3Text")) }
             if travelDays.contains(where: { grid.parts($0).year == selectedYear }) {
                 HStack(spacing: 8) {
                     DiaryAirmailFrame(lineWidth: 1.4, dash: 3).frame(width: 16, height: 16);
@@ -336,24 +290,6 @@ struct DiaryHubView: View {
             }
         }
     }
-    private func scaleButton(
-        title: String, accessibilityLabel: String, selected: Bool, identifier: String, action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(DiaryType.label)
-                .foregroundStyle(selected ? theme.onAccent : theme.secondaryInk)
-                .padding(.horizontal, 10)
-                .frame(minWidth: 54, minHeight: 40)
-                .background { if selected { Capsule().fill(theme.accent) } }
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.madarPlain)
-        .accessibilityLabel(accessibilityLabel)
-        .accessibilityValue(selected ? "محدد" : "غير محدد")
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier(identifier)
-    }
     private var alternateYearTitle: String {
         alternateYearTitle(for: selectedYear)
     }
@@ -364,7 +300,7 @@ struct DiaryHubView: View {
         let days = grid.days(year: selectedYear, month: month), counts = dayCounts
         let current = grid.parts(archive.today)
         return Button {
-            self.month = month
+            withAnimation(.snappy) { self.month = month }
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 Text(grid.monthName(year: selectedYear, month: month)).font(
@@ -501,101 +437,186 @@ struct DiaryHubView: View {
             }
         }.background(theme.surface, in: .rect(cornerRadius: 18))
     }
-    private func photos(_ archive: DiaryArchiveSnapshot) -> some View {
-        let days = archive.days.filter { !$0.photoIDs.isEmpty }
-        return VStack(alignment: .leading, spacing: 14) {
+    // MARK: The three views (owner, 10 Dec 2026)
+
+    private var archiveSegments: some View {
+        HStack(spacing: 0) {
+            ForEach(Self.views, id: \.0) { id, title in
+                let selected = tab == id || (id == "calendar" && tab == "index")
+                Button {
+                    tabChosenByPerson = true
+                    withAnimation(.snappy) { tab = id }
+                } label: {
+                    Text(title).font(MadarTypography.caption()).frame(maxWidth: .infinity, minHeight: 38)
+                        .foregroundStyle(selected ? theme.onAccent : theme.secondaryInk)
+                        .background { if selected { Capsule().fill(theme.accent) } }
+                        .contentShape(Capsule())
+                }.buttonStyle(.madarPlain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("diary-hub-view-" + id)
+            }
+        }
+        .padding(3).background(theme.surface, in: Capsule()).overlay { Capsule().stroke(theme.line) }
+        .sensoryFeedback(.selection, trigger: tab)
+    }
+
+    /// Every year with a saved day (and the current one), newest first, in the diary calendar.
+    private func archiveYears(_ archive: DiaryArchiveSnapshot) -> [Int] {
+        let current = grid.parts(archive.today).year ?? archive.today.year
+        return Array(Set(writtenDays.compactMap { grid.parts($0).year }).union([current])).sorted(by: >)
+    }
+
+    private func yearChips(_ archive: DiaryArchiveSnapshot) -> some View {
+        let years = archiveYears(archive)
+        return ScrollViewReader { chips in
+            ScrollView(.horizontal) {
+                HStack(spacing: 6) {
+                    ForEach(years, id: \.self) { value in
+                        let selected = value == selectedYear
+                        Button {
+                            withAnimation(.snappy) { year = value; month = nil }
+                        } label: {
+                            Text(service.digits.string(value)).font(MadarTypography.caption())
+                                .padding(.horizontal, 14).frame(minHeight: 38)
+                                .foregroundStyle(selected ? theme.onAccent : theme.secondaryInk)
+                                .background { Capsule().fill(selected ? theme.accent : .clear) }
+                                .overlay { Capsule().stroke(selected ? theme.accent : theme.line) }
+                                .contentShape(Capsule())
+                        }.buttonStyle(.madarPlain).id(value)
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                            .accessibilityIdentifier("diary-hub-index-year-" + String(value))
+                    }
+                }.padding(.vertical, 2)
+            }.scrollIndicators(.hidden)
+                .onAppear { chips.scrollTo(selectedYear, anchor: .center) }
+                .onChange(of: selectedYear) { _, value in withAnimation { chips.scrollTo(value, anchor: .center) } }
+        }
+    }
+
+    /// «الخط»: every past day, newest first, under its year; the year stays at the top while its days pass.
+    private func lineView(_ archive: DiaryArchiveSnapshot) -> some View {
+        let days = archive.days.filter { $0.day < archive.today }.sorted { $0.day > $1.day }
+        var groups: [(year: Int, days: [DiaryDaySummary])] = []
+        for day in days {
+            let value = grid.parts(day.day).year ?? day.day.year
+            if groups.last?.year == value { groups[groups.count - 1].days.append(day) } else { groups.append((value, [day])) }
+        }
+        return LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+            if days.isEmpty { Text("لا أيام سابقة بعد؛ ما تكتبه اليوم يظهر هنا من الغد.").font(DiaryType.writing).padding(.vertical, 24) }
+            ForEach(groups, id: \.year) { group in
+                Section {
+                    ForEach(group.days) { day in
+                        dayRow(day)
+                        Divider().overlay(theme.line)
+                    }
+                } header: {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(service.digits.string(group.year)).font(DiaryType.heading).foregroundStyle(theme.accent)
+                        Text(alternateYearTitle(for: group.year)).font(DiaryType.label).foregroundStyle(theme.color("ink3Text"))
+                        Spacer()
+                        Text(savedDaysLabel(group.days.filter(\.hasSavedContent).count)).font(DiaryType.label).foregroundStyle(theme.color("ink3Text"))
+                    }
+                    .padding(.vertical, 8).padding(.trailing, typeSize.isAccessibilitySize ? 0 : 40)
+                    .background(theme.background)
+                    .id("line-year-" + String(group.year))
+                    .accessibilityAddTraits(.isHeader)
+                }
+            }
+        }.padding(.trailing, typeSize.isAccessibilitySize ? 0 : 30)
+    }
+
+    private func dayRow(_ day: DiaryDaySummary) -> some View {
+        Button {
+            reader = day.day
+        } label: {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(service.weekday(day.day) + "، " + service.bothDates(day.day, calendar: grid.first)).font(DiaryType.label)
+                        .foregroundStyle(theme.color("ink3Text"))
+                    Text(day.excerpt).font(DiaryType.writing).lineLimit(3).multilineTextAlignment(.leading)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                if let id = day.photoIDs.first, !typeSize.isAccessibilitySize {
+                    DiaryArchiveThumbnail(service: service, id: id, maxPixel: 200, placeholderHeight: 60) { photo in
+                        photo.resizable().scaledToFill().frame(width: 60, height: 60).clipShape(.rect(cornerRadius: 10)).accessibilityHidden(true)
+                    }.frame(width: 60, height: 60)
+                }
+            }.padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        }.buttonStyle(.madarPlain).accessibilityIdentifier("diary-hub-day-" + day.id)
+    }
+
+    /// The edge slider of «الخط»: drag (or tap) a year to fly to it, like the Photos app.
+    @ViewBuilder private func yearRail(_ archive: DiaryArchiveSnapshot, proxy: ScrollViewProxy) -> some View {
+        let years = Array(Set(archive.days.filter { $0.day < archive.today }.compactMap { grid.parts($0.day).year })).sorted(by: >)
+        if years.count >= 2 {
+            DiaryYearRail(years: years, digits: service.digits, selected: $railYear) { value in
+                proxy.scrollTo("line-year-" + String(value), anchor: .top)
+            }
+        }
+    }
+
+    /// «الصور»: every photo as a square, grouped by month, newest first; a tap opens its day.
+    private func photoWall(_ archive: DiaryArchiveSnapshot, proxy: ScrollViewProxy) -> some View {
+        let days = archive.days.filter { !$0.photoIDs.isEmpty && $0.day <= archive.today }.sorted { $0.day > $1.day }
+        var groups: [(key: String, year: Int, month: Int, items: [(day: GregorianDay, id: UUID)])] = []
+        for day in days {
+            let parts = grid.parts(day.day), y = parts.year ?? day.day.year, m = parts.month ?? day.day.month
+            let items = day.photoIDs.map { (day: day.day, id: $0) }
+            if groups.last?.year == y && groups.last?.month == m { groups[groups.count - 1].items += items }
+            else { groups.append((key: "\(y)-\(m)", year: y, month: m, items: items)) }
+        }
+        let years = groups.map(\.year).reduce(into: [Int]()) { if $0.last != $1 { $0.append($1) } }
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 3), count: isPadWide(sizeClass) ? 6 : 4)
+        return VStack(alignment: .leading, spacing: 10) {
             if days.isEmpty {
                 Text("لا صور بعد. أضف صورة إلى صفحة يومك لتظهر هنا.").font(DiaryType.writing).padding(.vertical, 24)
-            }
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
-                ForEach(days) { day in
-                    ForEach(day.photoIDs, id: \.self) { id in
-                        DiaryArchiveThumbnail(service: service, id: id, fallback: AnyView(
-                            Button {
-                                reader = day.day
-                            } label: {
-                                VStack(spacing: 8) {
-                                    RoundedRectangle(cornerRadius: 6).fill(theme.surface).frame(height: 135)
-                                        .overlay { Image(systemName: "photo").font(.title2).foregroundStyle(theme.secondaryInk) }
-                                    MadarDateLabel(service.dateLabels(day.day, first: grid.first))
-                                }.padding(7).background(theme.surface).rotationEffect(.degrees(-1))
-                            }.buttonStyle(.madarPlain).accessibilityLabel(
-                                "افتح يوم الصورة " + service.bothDates(day.day, calendar: grid.first))
-                        )) { photo in
-                            Button {
-                                reader = day.day
-                            } label: {
-                                VStack(spacing: 8) {
-                                    photo.resizable().scaledToFill().frame(height: 135).clipped();
-                                    MadarDateLabel(service.dateLabels(day.day, first: grid.first))
-                                }.padding(7).background(theme.surface).rotationEffect(.degrees(-1))
-                            }.buttonStyle(.madarPlain).accessibilityLabel(
-                                "افتح يوم الصورة " + service.bothDates(day.day, calendar: grid.first))
+            } else if years.count >= 2 {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 6) {
+                        ForEach(years, id: \.self) { value in
+                            Button { withAnimation(.snappy) { proxy.scrollTo("photo-year-" + String(value), anchor: .top) } } label: {
+                                Text(service.digits.string(value)).font(MadarTypography.caption()).padding(.horizontal, 14).frame(minHeight: 38)
+                                    .foregroundStyle(theme.secondaryInk).overlay { Capsule().stroke(theme.line) }.contentShape(Capsule())
+                            }.buttonStyle(.madarPlain).accessibilityIdentifier("diary-photos-year-" + String(value))
                         }
+                    }.padding(.vertical, 2)
+                }.scrollIndicators(.hidden)
+            }
+            LazyVStack(alignment: .leading, spacing: 6, pinnedViews: [.sectionHeaders]) {
+                ForEach(Array(groups.enumerated()), id: \.element.key) { index, group in
+                    Section {
+                        LazyVGrid(columns: columns, spacing: 3) {
+                            ForEach(group.items, id: \.id) { item in
+                                Button { reader = item.day } label: {
+                                    Color.clear.aspectRatio(1, contentMode: .fit).overlay {
+                                        DiaryArchiveThumbnail(service: service, id: item.id, maxPixel: 240, placeholderHeight: 0, fallback: AnyView(theme.surface)) { photo in
+                                            photo.resizable().scaledToFill()
+                                        }
+                                    }
+                                    .clipShape(.rect(cornerRadius: 4))
+                                    .overlay(alignment: .bottomTrailing) {
+                                        Text(service.digits.string(grid.parts(item.day).day ?? item.day.day)).font(.custom("thmanyahsans-Bold", size: 11, relativeTo: .caption2))
+                                            .foregroundStyle(.white).shadow(color: .black.opacity(0.7), radius: 2).padding(4)
+                                    }
+                                }.buttonStyle(.madarPlain)
+                                    .accessibilityLabel("افتح يوم الصورة " + service.bothDates(item.day, calendar: grid.first))
+                                    .accessibilityIdentifier("diary-photo-" + item.id.uuidString)
+                            }
+                        }
+                    } header: {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(grid.monthName(year: group.year, month: group.month) + " " + service.digits.string(group.year)).font(DiaryType.heading)
+                            Text(service.alternateMonthTitle(year: group.year, month: group.month, includeYear: true)).font(DiaryType.label)
+                                .foregroundStyle(theme.color("ink3Text")).lineLimit(1)
+                            Spacer()
+                        }
+                        .padding(.vertical, 6).background(theme.background)
+                        .id(index == 0 || groups[index - 1].year != group.year ? "photo-year-" + String(group.year) : group.key)
                     }
                 }
             }
         }
     }
-    private func index(_ archive: DiaryArchiveSnapshot) -> some View {
-        let savedDays = archive.days.filter { $0.day <= archive.today && $0.hasSavedContent }
-        let daysByYear = Dictionary(grouping: savedDays) { grid.parts($0.day).year ?? $0.day.year }
-        let years = daysByYear.keys.sorted(by: >)
-        let columns = isPadWide(sizeClass) && !typeSize.isAccessibilitySize
-            ? [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
-            : [GridItem(.flexible())]
-        return VStack(alignment: .leading, spacing: 12) {
-            Text("ذكرياتك عبر السنين").font(DiaryType.heading)
-            Text("اختر سنة لتصل إلى أيامها وشهورها.").font(DiaryType.label).foregroundStyle(theme.color("ink3Text"))
-            if years.isEmpty {
-                Text("ستظهر السنوات هنا بعد تدوين أول يوم.").font(DiaryType.writing).padding(.vertical, 20)
-            } else {
-                LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
-                    ForEach(years, id: \.self) { year in
-                        let days = (daysByYear[year] ?? []).sorted { $0.day > $1.day }
-                        yearCard(year, days: days)
-                    }
-                }
-            }
-        }
-    }
-    private func yearCard(_ year: Int, days: [DiaryDaySummary]) -> some View {
-        let labels = indexYearLabels(year)
-        let latest = days.first
-        let photoID = days.first(where: { !$0.photoIDs.isEmpty })?.photoIDs.first
-        return Button {
-            self.year = year
-            month = nil
-            tab = "calendar"
-        } label: {
-            VStack(alignment: .leading, spacing: 10) {
-                MadarDateLabel(labels, primaryFont: DiaryType.title, secondaryFont: DiaryType.label)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text(savedDaysLabel(days.count)).font(DiaryType.label).foregroundStyle(theme.accent)
-                HStack(alignment: .top, spacing: 10) {
-                    Text(latest?.excerpt ?? "").font(DiaryType.writing).lineLimit(2).multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if let photoID, !typeSize.isAccessibilitySize {
-                        DiaryArchiveThumbnail(service: service, id: photoID, maxPixel: 128, placeholderHeight: 56) { image in
-                            image.resizable().scaledToFill().frame(width: 56, height: 56).clipShape(.rect(cornerRadius: 10))
-                                .accessibilityHidden(true)
-                        }.frame(width: 56, height: 56).accessibilityHidden(true)
-                    }
-                }
-                HStack {
-                    Text("افتح السنة").font(DiaryType.label).foregroundStyle(theme.color("ink3Text"))
-                    Spacer()
-                    Image(systemName: "chevron.backward").font(.caption).foregroundStyle(theme.accent)
-                }.padding(.top, 2)
-            }
-            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-            .background(theme.surface, in: .rect(cornerRadius: 20))
-            .overlay { RoundedRectangle(cornerRadius: 20).stroke(theme.line) }
-            .contentShape(.rect(cornerRadius: 20))
-        }.buttonStyle(.madarPlain)
-            .accessibilityLabel(labels.combined + "، " + savedDaysLabel(days.count) + (latest.map { "، " + $0.excerpt } ?? ""))
-            .accessibilityIdentifier("diary-hub-index-year-" + String(year))
-    }
+
     private func savedDaysLabel(_ count: Int) -> String {
         if count == 1 { return "يوم واحد محفوظ" }
         if count == 2 { return "يومان محفوظان" }
@@ -603,10 +624,6 @@ struct DiaryHubView: View {
         if (3...10).contains(remainder) { return service.digits.string(count) + " أيام محفوظة" }
         if count >= 100 && remainder <= 2 { return service.digits.string(count) + " يوم محفوظ" }
         return service.digits.string(count) + " يومًا محفوظًا"
-    }
-    private func indexYearLabels(_ year: Int) -> MadarDateLabels {
-        let primary = service.digits.string(year) + (grid.first == .gregorian ? " م" : " هـ")
-        return .init(primary: primary, secondary: alternateYearTitle(for: year))
     }
     private func alternateYearTitle(for year: Int) -> String {
         guard let first = grid.days(year: year, month: 1).first, let last = grid.days(year: year, month: 12).last else {
@@ -643,6 +660,81 @@ private struct DiaryArchiveThumbnail<Content: View>: View {
                 guard let source = CGImageSourceCreateWithData(data as CFData, nil), let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return UIImage(data: data) }
                 return UIImage(cgImage: cg)
             }.value
+        }
+    }
+}
+
+
+/// The rail of years on the edge of «الخط» (owner, 10 Dec 2026). Dragging picks the year under the finger; the shown year floats beside it.
+private struct DiaryYearRail: View {
+    let years: [Int]
+    let digits: MadarNumberFormatter
+    @Binding var selected: Int?
+    let jump: (Int) -> Void
+    @Environment(\.roomTheme) private var theme
+
+    var body: some View {
+        GeometryReader { geometry in
+            rail(height: geometry.size.height)
+        }
+        .frame(width: 34).padding(.vertical, 20).padding(.trailing, 6)
+        .sensoryFeedback(.selection, trigger: selected)
+        .accessibilityElement().accessibilityLabel("السنين")
+        .accessibilityValue(selected.map { digits.string($0) } ?? "")
+        .accessibilityAdjustableAction { direction in
+            let current = selected.flatMap { years.firstIndex(of: $0) } ?? 0
+            let next = direction == .increment ? max(0, current - 1) : min(years.count - 1, current + 1)
+            pick(years[next])
+        }
+        .accessibilityIdentifier("diary-hub-year-rail")
+    }
+
+    private func rail(height: CGFloat) -> some View {
+        ZStack(alignment: .top) {
+            Capsule().fill(theme.line).frame(width: 2).frame(maxHeight: .infinity)
+            VStack(spacing: 0) {
+                ForEach(years, id: \.self) { value in label(value) }
+            }
+        }
+        .frame(width: 34).contentShape(Rectangle())
+        .gesture(drag(height: height))
+        .overlay(alignment: .topLeading) { bubble(height: height) }
+    }
+
+    private func label(_ value: Int) -> some View {
+        let on = value == selected
+        return Text(digits.string(value % 100))
+            .font(.custom("thmanyahsans-Regular", size: 11, relativeTo: .caption2))
+            .foregroundStyle(on ? theme.onAccent : theme.color("ink3Text"))
+            .frame(width: 30, height: 22)
+            .background { if on { Capsule().fill(theme.accent) } }
+            .frame(maxHeight: .infinity)
+    }
+
+    private func drag(height: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                let ratio = Double(value.location.y) / Double(max(1, height))
+                let index = min(years.count - 1, max(0, Int(ratio * Double(years.count))))
+                if selected != years[index] { pick(years[index]) }
+            }
+            .onEnded { _ in withAnimation(.easeOut(duration: 0.6).delay(0.6)) { selected = nil } }
+    }
+
+    private func pick(_ value: Int) {
+        selected = value
+        jump(value)
+    }
+
+    @ViewBuilder private func bubble(height: CGFloat) -> some View {
+        if let selected, let index = years.firstIndex(of: selected) {
+            let y = (Double(index) + 0.5) / Double(years.count) * Double(height) - 20
+            Text(digits.string(selected)).font(DiaryType.heading)
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(theme.surface, in: .rect(cornerRadius: 12))
+                .overlay { RoundedRectangle(cornerRadius: 12).stroke(theme.line) }
+                .fixedSize().offset(x: -78, y: y)
+                .transition(.opacity).allowsHitTesting(false)
         }
     }
 }

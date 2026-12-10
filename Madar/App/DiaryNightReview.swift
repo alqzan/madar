@@ -10,7 +10,7 @@ struct DiaryReviewFact: Identifiable, Equatable {
 
 enum DiaryNightReviewFacts {
     /// The page's automatic lines are the owning rooms' own records (prayers, Quran, habits), so they are summarised, not recounted.
-    static func facts(page: DiaryDisplayDay, intention: DiaryIntention?, spentToday: String?, digits: MadarNumberFormatter) -> [DiaryReviewFact] {
+    static func facts(page: DiaryDisplayDay, spentToday: String?, digits: MadarNumberFormatter) -> [DiaryReviewFact] {
         var result: [DiaryReviewFact] = []
         // Owner 17 Nov 2026 (decision 4): prayers are no longer recorded, so the review has no prayer line.
         for (kind, prefix) in [("quran", ""), ("habits", "")] {
@@ -18,11 +18,6 @@ enum DiaryNightReviewFacts {
             if !texts.isEmpty { result.append(.init(id: kind, text: prefix + MadarInlineText.joined(texts))) }
         }
         if let spentToday { result.append(.init(id: "mal", text: "صرفت اليوم " + spentToday)) }
-        if let intention {
-            var text = "نيّتك: " + intention.text
-            if let r = intention.result?.trimmingCharacters(in: .whitespacesAndNewlines), !r.isEmpty { text += "، وكانت نتيجتها: " + r }
-            result.append(.init(id: "niyya", text: text))
-        }
         return result
     }
 }
@@ -32,7 +27,6 @@ struct DiaryNightReviewView: View {
     @Bindable var app: AppSession
     let day: GregorianDay
     let page: DiaryDisplayDay?
-    let intention: DiaryIntention?
     let saved: () -> Void
     @Environment(\.roomTheme) private var theme
     @Environment(\.dismiss) private var dismiss
@@ -96,7 +90,7 @@ struct DiaryNightReviewView: View {
                 spent = money.amount(cycle.headline.todaySpentMinor)
             }
             let digits = MadarNumberFormatter(style: app.string("core.numerals") == "western" ? .western : .hindi)
-            if let page { facts = DiaryNightReviewFacts.facts(page: page, intention: intention, spentToday: spent, digits: digits) }
+            if let page { facts = DiaryNightReviewFacts.facts(page: page, spentToday: spent, digits: digits) }
         }
     }
 

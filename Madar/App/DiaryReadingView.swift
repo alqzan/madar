@@ -138,7 +138,7 @@ private struct DiaryReadingPage: View {
                 if !app.protectedDataAuthorized {
                     Text("تُتاح المذكرات عند فتح الجهاز.").font(DiaryType.writing)
                 } else if let page {
-                    let flow = page.lines.filter { $0.kind != "intention" }
+                    let flow = page.lines
                     let media = Dictionary(grouping: page.media, by: \.entryID)
                     if let photo = page.photo, !page.media.contains(where: { $0.kind == "photo" && $0.id == page.photoID }) {
                         readingPhoto(photo)

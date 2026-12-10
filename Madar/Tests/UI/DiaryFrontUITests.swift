@@ -52,7 +52,10 @@ import XCTest
         capture(app, "OWNER-diary-home-month-L")
         let day = app.buttons["diary-front-day-2026-10-03"]
         XCTAssertTrue(day.waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertTrue(app.buttons["diary-front-day-2026-10-20"].exists && !app.buttons["diary-front-day-2026-10-20"].isEnabled, "A future day cannot be opened")
+        // The calendar sits last on the home since 10 Dec 2026: its lower weeks appear once scrolled to.
+        let future = app.buttons["diary-front-day-2026-10-20"]
+        for _ in 0..<3 where !future.exists { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(future.exists && !future.isEnabled, "A future day cannot be opened")
         day.tapCentre()
         XCTAssertTrue(app.buttons["diary-day-more"].waitForExistence(timeout: 10), app.debugDescription)
     }
@@ -101,7 +104,7 @@ import XCTest
             XCTAssertTrue(app.buttons[id].waitForExistence(timeout: 5), id + " " + app.debugDescription)
         }
         app.buttons["diary-days"].tap()
-        XCTAssertTrue(app.buttons["diary-hub-view-menu"].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.buttons["diary-hub-view-calendar"].waitForExistence(timeout: 15), app.debugDescription)
     }
 
     func testWriteRoutesPushTodayAndYesterday() throws {

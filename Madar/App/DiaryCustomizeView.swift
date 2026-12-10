@@ -248,5 +248,5 @@ struct DiaryCustomizeView: View {
     }
     private func label(_ key: String) -> String { app.schema.settings.first { $0.key == key }?.options.first { $0.value == app.values[key] }?.label ?? "" }
     private func matches(_ text: String) -> Bool { query.isEmpty || normalized(text).contains(normalized(query)) }
-    private func summary(_ id: String) -> String { switch id { case "calendar": label("notes.calendarFirst") + " أولًا"; case "memory": "المطابقة " + label("notes.match"); case "ink": label("notes.secondInk"); case "seasons": label("notes.fridayStyle") + "، " + label("notes.ramadanStyle"); case "outside": app.bool("notes.widgetContent") ? "الودجات تعرض النيّة والذكرى وآخر سطر" : "الودجات بلا نص من مذكراتك"; default: app.bool("notes.showPhoto") ? "الصورة والمكان وسطـور مدار" : "سطور الذكرى" } }
+    private func summary(_ id: String) -> String { switch id { case "calendar": label("notes.calendarFirst") + " أولًا"; case "memory": "المطابقة " + label("notes.match"); case "ink": label("notes.secondInk"); case "seasons": label("notes.fridayStyle") + "، " + label("notes.ramadanStyle"); case "outside": app.bool("notes.widgetContent") ? "الودجات تعرض الذكرى وآخر سطر" : "الودجات بلا نص من مذكراتك"; default: app.bool("notes.showPhoto") ? "الصورة والمكان وسطـور مدار" : "سطور الذكرى" } }
 }

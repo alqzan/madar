@@ -5,7 +5,7 @@ import Foundation
 /// so a rescheduled request keeps its wording and a test can name the expected sentence from the rule.
 public enum NudgeWording {
     public enum Moment: String, CaseIterable, Sendable {
-        case habitFirstStep, habitKeepStreak, quranWird, quranReview, diaryNiyya, diaryLine
+        case habitFirstStep, habitKeepStreak, quranWird, quranReview, diaryLine
     }
 
     public static func variants(_ moment: Moment) -> [String] {
@@ -18,8 +18,6 @@ public enum NudgeWording {
             ["دقائق مع القرآن تكفي، تابع من حيث توقفت", "وردك جاهز من الموضع الذي وقفت عنده", "صفحة هادئة اليوم تكفي لتبقى معه", "افتح من حيث توقفت؛ لا تحتاج أكثر من وقت قصير"]
         case .quranReview:
             ["أوجه تنتظر مراجعتك قبل أن تبعد عنك", "مراجعة قصيرة اليوم تُبقي ما حفظته قريبًا", "بضع صفحات من مراجعتك تنتظرك متى تيسّر", "مراجعة خفيفة الآن أيسر من مراجعتها لاحقًا"]
-        case .diaryNiyya:
-            ["ما نيّتك لهذا اليوم؟ سطر واحد يكفي", "بماذا تبدأ يومك؟ اكتب نيّته في سطر", "سطر عن نيّتك يضبط بوصلة اليوم", "قبل أن ينشغل اليوم: ما الذي تقصده منه؟"]
         case .diaryLine:
             ["كيف كان يومك؟ سطر واحد يكفي", "ما الذي تودّ أن تتذكره من اليوم؟ سطر واحد", "قبل أن ينتهي اليوم: لحظة واحدة تستحق سطرًا؟", "ماذا بقي في قلبك من اليوم؟ اكتبه في سطر"]
         }

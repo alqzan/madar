@@ -125,6 +125,7 @@ struct MadarLaunchPlaceholder: View {
             await opened.runLegacyPersonalTrialIfRequested()
 #endif
             session = opened; startupError = nil; startupDiagnostic = nil
+            await opened.wipeDiaryIntentionsOnce()
             await backgroundBackups?.reschedule(using: backup)
             await opened.reconcileSpotlightIndex()
             do { try await opened.drainInbox() }

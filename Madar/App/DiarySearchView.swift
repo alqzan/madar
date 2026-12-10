@@ -241,5 +241,5 @@ struct DiarySearchView: View {
             } catch { app.errorMessage=madarUserMessage(error) }
         } else { readerEntryID=nil; readerEntryRouteID=nil; reader=row.day }
     }
-    private func source(_ kind:String)->String {switch kind{case "photo":"صورة";case "audio":"تسجيل";case "margin":"هامش";case "intention":"نيّة";case "tomorrow":"لِغد";case "letter":"رسالة مفتوحة";default:"كتابتك"}}
+    private func source(_ kind:String)->String {switch kind{case "photo":"صورة";case "audio":"تسجيل";case "margin":"هامش";case "tomorrow":"لِغد";case "letter":"رسالة مفتوحة";default:"كتابتك"}}
 }

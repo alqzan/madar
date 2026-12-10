@@ -154,9 +154,7 @@ struct RoomWidgetContent:View {
     @ViewBuilder private func diaryContent(_ row:RoomWidgetSnapshot.Row)->some View {
         Text(figure: row.value).font(.custom("thmanyahseriftext-Regular",size:family == .systemSmall ? 17 : 19,relativeTo:.body)).lineLimit(extraLargePortrait ? 12 : largeHome ? 8 : 4).lineSpacing(3).privacySensitive()
         Spacer(minLength:0)
-        if row.id == "intention" {
-            Link(destination:URL(string:room.route)!) {Text("اكتب").font(.custom("thmanyahsans-Bold",size:15,relativeTo:.body)).frame(maxWidth:.infinity,minHeight:40).foregroundStyle(theme.surface).background(theme.ink,in:.capsule)}.buttonStyle(.plain)
-        } else if !row.detail.isEmpty {
+        if !row.detail.isEmpty {
             HStack(spacing:6){Text(row.detail);Text(row.secondDate)}.font(.custom("thmanyahsans-Regular",size:11,relativeTo:.caption2)).foregroundStyle(theme.secondaryInk).lineLimit(1).privacySensitive()
         }
     }

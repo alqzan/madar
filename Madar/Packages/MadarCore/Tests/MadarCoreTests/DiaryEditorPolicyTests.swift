@@ -19,7 +19,7 @@ struct DiaryEditorPolicyTests {
         #expect(DiaryEditorCommand.parse("diary.saveDraft", valid.merging(["writingDayKey": .string("2026-02-30")]) { _, new in new }) == nil)
         #expect(DiaryEditorCommand.parse("diary.appendMedia", ["fileID": .string("../../store"), "kind": .string("audio")]) == nil)
     }
-    @Test func audioInsightsAndIntentionReviewsHaveStrictBoundedPayloads() {
+    @Test func audioInsightsHaveStrictBoundedPayloadsAndIntentionCommandsAreGone() {
         let id = UUID()
         let levels: [JSONValue] = [.number(0), .number(0.43), .number(1)]
         let audio: [String: JSONValue] = ["mediaID": .string(id.uuidString), "title": .string("لحظة هادئة"),
@@ -31,11 +31,12 @@ struct DiaryEditorPolicyTests {
         #expect(DiaryEditorCommand.parse("diary.setAudioInsights", legacyAudio.merging(["voiceTone": .string("loud")]) { _, next in next }) == nil)
         #expect(DiaryEditorCommand.parse("diary.setAudioInsights", audio.merging(["unexpected": .bool(true)]) { _, next in next }) == nil)
 
+        // Owner, 10 Dec 2026: diary intentions are removed, so their commands are unknown and rejected.
         let review: [String: JSONValue] = ["id": .string(id.uuidString), "period": .string("weekly"), "text": .string("تعلمت أن أبدأ بخطوة أصغر.")]
-        #expect(DiaryEditorCommand.parse("diary.setIntentionReview", review) != nil)
-        #expect(DiaryEditorCommand.parse("diary.setIntentionReview", review.merging(["period": .string("daily")]) { _, next in next }) == nil)
-        #expect(DiaryEditorCommand.parse("diary.setIntentionReview", review.merging(["text": .string("  ")]) { _, next in next }) == nil)
-        #expect(DiaryEditorCommand.parse("diary.setIntentionReview", review.merging(["text": .string(String(repeating: "ا", count: 2001))]) { _, next in next }) == nil)
+        #expect(DiaryEditorCommand.parse("diary.setIntentionReview", review) == nil)
+        #expect(!DiaryEditorCommand.names.contains("diary.setIntention") && !DiaryEditorCommand.names.contains("diary.setIntentionResult"))
+        #expect(DiaryEditorCommand.parse("diary.wipeIntentions", [:]) == .wipeIntentions)
+        #expect(DiaryEditorCommand.parse("diary.wipeIntentions", ["x": .bool(true)]) == nil)
     }
     @Test func elapsedVoiceDurationSwitchesFromSecondsToMinutesAndHours() {
         #expect(DiaryDurationFormat.elapsed(0) == "٠ ثانية")
