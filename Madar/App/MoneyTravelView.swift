@@ -89,9 +89,12 @@ struct MoneyTravelView: View {
                 header
                 if let r = reading {
                     HStack {
-                        Text(r.mode == "manual" ? "وضع السفر، يدوي" : "وضع السفر، تلقائي").font(MadarTypography.fine()).foregroundStyle(theme.color("accentText")).padding(8).overlay { Rectangle().stroke(theme.color("accentText"), style: .init(lineWidth: 1, dash: [3,2])) }.rotationEffect(.degrees(-3))
+                        // Owner (Qatar trip): a trip city has its own currency; the switch appears only between two different ones, with full names.
+                        if let foreign = reading?.currency, foreign != home {
+                            Picker("عملة العرض", selection: $homeUnits) { Text(currencyLabel(foreign)).tag(false); Text(currencyLabel(home)).tag(true) }
+                                .pickerStyle(.segmented).frame(maxWidth: 260).accessibilityIdentifier("money-travel-units")
+                        }
                         Spacer(minLength: 6)
-                        Picker("عملة العرض", selection: $homeUnits) { Text(shortCurrency(reading?.currency ?? home)).tag(false); Text(shortCurrency(home)).tag(true) }.pickerStyle(.segmented).frame(width: 115).accessibilityIdentifier("money-travel-units")
                         Button { editor = true } label: { Image(systemName: "arrow.left.arrow.right").frame(width: 36, height: 44) }.accessibilityLabel("سعر الصرف").accessibilityIdentifier("money-travel-rate")
                     }
                     if let distance = r.distanceKm { Text(service.digits.string(distance) + " كم من مدينتك").font(.system(size: 11)).foregroundStyle(theme.secondaryInk) }
@@ -217,7 +220,11 @@ struct MoneyTravelView: View {
         let h = service.digits.string(date.hijri.day) + "هـ", g = service.digits.string(date.gregorian.day) + "م"
         return app.string("core.firstCalendar") == "gregorian" ? .init(primary: g, secondary: h) : .init(primary: h, secondary: g)
     }
-    private func shortCurrency(_ code: String) -> String { let name = service.currencyName(code); return name.split(separator: " ").first.map(String.init) ?? code }
+    /// Full name and code, so «ريال قطري» and «ريال سعودي» never look the same.
+    private func currencyLabel(_ code: String) -> String {
+        let name = service.currencyName(code)
+        return name == code ? code : name + " (" + code + ")"
+    }
     private func load() {
         do {
             #if DEBUG

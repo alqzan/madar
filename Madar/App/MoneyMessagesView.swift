@@ -30,6 +30,15 @@ struct MoneyMessagesView: View {
     @State private var salary: SalaryRoute?
     private struct SalaryRoute: Identifiable, Hashable { var id: UUID }
     @State private var bigExpense: MoneyBigExpenseRoute?
+    /// Ready rows picked for one batch approval («اعتمد المحدد»); empty means «اعتمد الواضح».
+    @State private var selection: Set<UUID> = []
+    @State private var saving = false
+    /// Unreadable messages stay hidden until the user asks for one (never in an accessibility label while hidden).
+    @State private var looksRevealed = false
+    @State private var detailsOpen = false
+    @State private var rateDraft: MoneyMessageDraft?
+    @State private var pickingInstalment: MoneyMessageDraft?
+    @Environment(\.scenePhase) private var scenePhase
     private var theme: RoomTheme { .init(room: "mal", dark: colorScheme == .dark) }
     private var service: AppMoneyService { .init(app: app) }
     private var visible: Bool { revealed || !app.bool("core.hideMoneyUntilTouch") }
@@ -38,15 +47,8 @@ struct MoneyMessagesView: View {
             LazyVStack(alignment: .leading, spacing: 14) {
                 header
                 if let reading {
-                    HStack(alignment: .firstTextBaseline) {
-                        Label(service.counted(reading.shortcutToday, ("رسالة واحدة", "رسالتان", "رسائل", "رسالةً")) + " وصلت اليوم عبر الاختصار", systemImage: "checkmark.square")
-                            .font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk).accessibilityIdentifier("money-messages-shortcut")
-                        Spacer(minLength: 8)
-                        MadarDateLabel(app.dateLabels(reading.today, compact: true, weekday: true), primaryFont: MadarTypography.fine(), secondaryFont: MadarTypography.fine())
-                            .foregroundStyle(theme.color("reserveText"))
-                    }
-                    arches(reading)
-                    if !visible { Button { revealed = true } label: { Text("أظهر الأرقام").font(MadarTypography.caption()).frame(minHeight: 44).contentShape(Rectangle()) }.accessibilityIdentifier("money-messages-reveal") }
+                    inboxSummary(reading)
+                    clearButton(reading)
                     ForEach(tailQuestions) { question in
                         MoneyTailQuestionCard(question: question, digits: service.digits, answer: { candidate, kind in
                             run("money.attachTail", MoneyBankInsightsCopy.attachPayload(question, candidate: candidate, kind: kind))
@@ -54,7 +56,6 @@ struct MoneyMessagesView: View {
                     }
                     ForEach(reading.statements) { statementCard($0) }
                     ForEach(reading.drafts) { draftRow($0) }
-                    clearButton(reading)
                     if !reading.looks.isEmpty { looks(reading.looks) }
                     if reading.drafts.isEmpty && reading.statements.isEmpty && reading.looks.isEmpty && tailQuestions.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
@@ -62,8 +63,7 @@ struct MoneyMessagesView: View {
                             Text("كل رسالة وصلت حُسمت. ما يصل عبر الاختصار يظهر هنا للمراجعة.").font(MadarTypography.body()).foregroundStyle(theme.secondaryInk)
                         }.padding(.vertical, 24).accessibilityIdentifier("money-messages-empty")
                     }
-                    Button { guideOpen = true } label: { Text("دليل إعداد الاختصار وفحص الوصول").font(MadarTypography.caption()).frame(minHeight: 44).contentShape(Rectangle()) }.accessibilityIdentifier("money-guide-open")
-                    footer(reading)
+                    details(reading)
                 } else if let failure {
                     Text(failure).font(MadarTypography.body()); Button("أعِد المحاولة", action: load).frame(minHeight: 44)
                 } else { ProgressView().frame(maxWidth: .infinity, minHeight: 240) }
@@ -71,10 +71,14 @@ struct MoneyMessagesView: View {
         }.clipped().background(theme.background.ignoresSafeArea()).foregroundStyle(theme.ink)
             .environment(\.roomTheme, theme).toolbarVisibility(.hidden, for: .navigationBar)
             .task { load() }.onChange(of: app.moneyRevision) { load() }
+            .onChange(of: scenePhase) { _, phase in if phase != .active { looksRevealed = false } }
+            .onDisappear { looksRevealed = false }
+            .sheet(item: $rateDraft) { draft in MoneyRateSheet(app: app, draft: draft, done: { rateDraft = nil; load() }).environment(\.roomTheme, theme) }
+            .sheet(item: $pickingInstalment) { draft in MoneyInstalmentPickerSheet(app: app, draft: draft, done: { pickingInstalment = nil; note = nil; load() }).environment(\.roomTheme, theme) }
             .sheet(item: $categorizing) { draft in
                 // Owner, 10 Dec 2026 («ضغطة زر»): one tap on a category also approves a plain draft; salaries, big expenses,
                 // incoming, refunds and possible duplicates keep their own step.
-                let plain = !draft.isSalary && !draft.isBigExpense && !draft.isIncomingBankDraft && draft.refund == nil && !draft.possibleDuplicate
+                let plain = !draft.isSalary && !draft.isBigExpense && !draft.isIncomingBankDraft && draft.refund == nil && !draft.possibleDuplicate && !draft.needsRate
                 MoneyCategorizeSheet(app: app, draft: draft, confirmPayload: plain ? MoneyPhase3Reader.confirmPayload(draft, choice: nil) : nil).environment(\.roomTheme, theme)
             }
             .fullScreenCover(item: $bigExpense) { route in MoneyBigExpenseView(app: app, route: route, revealed: $revealed) { bigExpense = nil; load() } }
@@ -105,14 +109,14 @@ struct MoneyMessagesView: View {
         return Group {
             if dynamicType.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 8) {
-                    ForEach(items, id: \.0) { item in
+                    ForEach(items.filter { $0.0 != "review" }, id: \.0) { item in
                         HStack { Text(item.1).foregroundStyle(item.4); Spacer(); Text(service.digits.string(item.2)) }.font(MadarTypography.cardTitle())
                             .accessibilityIdentifier("money-messages-" + item.0)
                     }
                 }
             } else {
                 HStack(spacing: 10) {
-                    ForEach(items, id: \.0) { item in
+                    ForEach(items.filter { $0.0 != "review" }, id: \.0) { item in
                         VStack(spacing: 2) {
                             Text(item.1).font(.custom("thmanyahsans-Bold", size: 13, relativeTo: .subheadline)).foregroundStyle(item.4)
                             Text(service.digits.string(item.2)).font(.custom("thmanyahserifdisplay-Black", size: 26, relativeTo: .title))
@@ -167,7 +171,11 @@ struct MoneyMessagesView: View {
                     statementMiniature(s)
                 }
             }
-            if let difference = s.differenceMinor, s.cardName != nil {
+            if s.currencyMismatch {
+                Text("العملة تختلف عن عملة بطاقتك؛ لن يُطبَّق هذا الكشف على البطاقة.").font(MadarTypography.caption()).foregroundStyle(theme.color("dueText"))
+                    .accessibilityIdentifier("money-statement-currency")
+            }
+            if let difference = s.differenceMinor, s.cardName != nil, !s.currencyMismatch {
                 Text(figure: (difference > 0 ? "يزيد " : "ينقص ") + amount(abs(difference)) + " عن المسجّل على البطاقة منذ الكشف السابق")
                     .font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk).accessibilityIdentifier("money-statement-difference")
             }
@@ -175,7 +183,7 @@ struct MoneyMessagesView: View {
                 Text("لا بطاقة معروفة تنتهي بهذه الأرقام؛ لن تُنشأ بطاقة دون علمك.").font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk)
             }
             HStack(spacing: 12) {
-                if s.cardName != nil {
+                if s.cardName != nil, !s.currencyMismatch {
                     Button { run("money.applyStatement", ["id": .string(s.id.uuidString)]) } label: {
                         Text("حدّث البطاقة بالأرقام").font(.custom("thmanyahsans-Bold", size: 17, relativeTo: .headline)).foregroundStyle(theme.background)
                             .frame(maxWidth: .infinity, minHeight: 56).background(theme.ink)
@@ -191,8 +199,8 @@ struct MoneyMessagesView: View {
     }
     private func statementFigures(_ s: MoneyMessageStatement) -> some View {
         HStack(alignment: .top, spacing: 10) {
-                figure("المستحق", amount(s.statementMinor), tint: theme.ink)
-                figure("الحد الأدنى", s.minimumMinor.map { amount($0) } ?? "—", tint: theme.ink)
+                figure("المستحق", amount(s.statementMinor, currency: s.currency), tint: theme.ink)
+                figure("الحد الأدنى", s.minimumMinor.map { amount($0, currency: s.currency) } ?? "—", tint: theme.ink)
                 VStack(alignment: .leading, spacing: 4) {
                     Rectangle().fill(theme.color("accent")).frame(height: 2)
                     Text("الاستحقاق").font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
@@ -232,54 +240,133 @@ struct MoneyMessagesView: View {
     private func draftRow(_ d: MoneyMessageDraft) -> some View {
         let sign = d.direction == .out ? "−" : d.direction == .incoming ? "+" : "⇄"
         let tint = d.direction == .neutral ? theme.color("accent") : d.direction == .incoming ? theme.color("surplusText") : theme.ink
-        return HStack(alignment: .top, spacing: 12) {
-            avatar(d.sender)
-            VStack(alignment: .leading, spacing: 5) {
-                Text(d.title).font(MadarTypography.cardTitle()).lineLimit(1)
-                if d.possibleDuplicate {
-                    Text("قد يكون مكرّرًا").font(MadarTypography.fine()).foregroundStyle(theme.color("dueText")).padding(.horizontal, 6).padding(.vertical, 2)
-                        .overlay { Rectangle().stroke(theme.color("dueText"), style: .init(lineWidth: 1, dash: [3, 2])) }.accessibilityIdentifier("money-draft-duplicate")
+        let picked = selection.contains(d.id)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                if d.clear { selectMark(d, picked: picked) }
+                avatar(d.sender)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(d.title).font(MadarTypography.cardTitle()).lineLimit(1)
+                    Text(joined([d.kindLabel, d.payment ?? "", service.time(d.at)])).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk).lineLimit(1)
+                    if d.possibleDuplicate {
+                        Text("قد يكون مكرّرًا").font(MadarTypography.fine()).foregroundStyle(theme.color("dueText")).padding(.horizontal, 6).padding(.vertical, 2)
+                            .overlay { Rectangle().stroke(theme.color("dueText"), style: .init(lineWidth: 1, dash: [3, 2])) }.accessibilityIdentifier("money-draft-duplicate")
+                    }
+                    if d.needsRate { needsRateLine(d) }
+                    if let disagreement = d.disagreement {
+                        // Nothing is rewritten automatically: the stored figure and the fresh reading are both shown, and the draft waits.
+                        Text("المبلغ المقروء يختلف عن نص الرسالة: المحفوظ " + amount(disagreement.storedMinor, currency: disagreement.storedCurrency)
+                             + "، والمقروء " + (disagreement.readMinor.map { amount($0, currency: disagreement.readCurrency) } ?? "غير واضح"))
+                            .font(MadarTypography.fine()).foregroundStyle(theme.color("dueText")).accessibilityIdentifier("money-draft-disagreement")
+                    }
+                    if let note = d.note {
+                        Text(note).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
+                    }
+                    if let refund = d.refund { refundOrigin(d, refund) }
                 }
-                Text("\(Text(d.kindLabel).bold().foregroundStyle(theme.color("accent")))\(Text(d.payment.map { (d.kindLabel.last?.isNumber == true || $0.first?.isNumber == true ? "، " : " · ") + $0 } ?? "").foregroundStyle(theme.secondaryInk))")
-                    .font(MadarTypography.caption())
-                if d.canCategorize {
-                    Button { categorizing = d } label: {
-                        Label(d.categoryName ?? "صنّفها", systemImage: d.categoryName == nil ? "tag" : "arrow.triangle.2.circlepath").font(MadarTypography.fine()).padding(.horizontal, 8).padding(.vertical, 4)
-                            .overlay { Rectangle().stroke(theme.color("reserveText"), style: .init(lineWidth: 1, dash: [3, 2])) }
-                    }.buttonStyle(.madarPlain).frame(minHeight: 32).accessibilityIdentifier("money-draft-category")
-                }
-                if let note = d.note {
-                    Text(note).font(MadarTypography.fine()).padding(.horizontal, 8).padding(.vertical, 4)
-                        .overlay { Rectangle().stroke(theme.color("reserveText"), style: .init(lineWidth: 1, dash: [3, 2])) }
-                }
-                if let refund = d.refund { refundOrigin(d, refund) }
-            }
-            Spacer(minLength: 6)
-            VStack(alignment: .trailing, spacing: 6) {
+                Spacer(minLength: 6)
                 Text(figure: visible ? sign + amount(d.amountMinor, currency: d.currency) : "•••").font(.custom("thmanyahserifdisplay-Bold", size: 20, relativeTo: .title3))
                     .foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.6)
-                HStack(spacing: 8) {
-                    if d.isIncomingBankDraft {
-                        Menu {
-                            Button("اعتمده كدخل") { run("money.confirmTransaction", ["id": .string(d.id.uuidString)]) }
-                            Button(d.isSalarySuggestion ? "راجع الراتب المقترح" : "اعتبره راتبًا") { salary = .init(id: d.id) }
-                        } label: { draftConfirmGlyph }
-                            .accessibilityLabel("خيارات اعتماد " + d.title).accessibilityIdentifier("money-draft-confirm")
-                    } else {
-                        Button { if d.isSalary { salary = .init(id: d.id) } else if d.isBigExpense { bigExpense = .init(transactionID: d.id) } else { run("money.confirmTransaction", MoneyPhase3Reader.confirmPayload(d, choice: refundChoice[d.id])) } } label: { draftConfirmGlyph }
-                            .buttonStyle(.madarPlain).accessibilityLabel("اعتمد " + d.title).accessibilityIdentifier("money-draft-confirm")
-                    }
-                    Button { run("money.deleteTransaction", ["id": .string(d.id.uuidString)]) } label: {
-                        Image(systemName: "xmark").font(.body).foregroundStyle(theme.secondaryInk).frame(width: 44, height: 44).glassEffect(.regular.interactive(), in: .circle)
-                    }.buttonStyle(.madarPlain).accessibilityLabel("احذف " + d.title).accessibilityIdentifier("money-draft-delete")
-                }.environment(\.layoutDirection, .leftToRight)
-                if deleteFailureID == d.id {
-                    Text("تعذّر حذف الحركة.").font(MadarTypography.fine()).foregroundStyle(theme.color("dueText"))
-                        .accessibilityIdentifier("money-draft-delete-error")
-                }
             }
-        }.padding(.horizontal, 12).padding(.vertical, 10).background(theme.surface).overlay { TicketEdge().stroke(theme.line, lineWidth: 1) }
+            HStack(spacing: 8) {
+                primaryAction(d)
+                if d.canCategorize, d.categoryName != nil, !d.isSalary, !d.isBigExpense, !d.isIncomingBankDraft {
+                    Button { categorizing = d } label: {
+                        Text("غيّر").font(MadarTypography.caption()).foregroundStyle(theme.color("reserveText"))
+                            .padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
+                    }.buttonStyle(.madarPlain).accessibilityIdentifier("money-draft-category")
+                }
+                if d.needsInstalmentLink {
+                    Button { pickingInstalment = d } label: {
+                        Text("اختر القسط").font(MadarTypography.caption()).foregroundStyle(theme.color("reserveText"))
+                            .padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
+                    }.buttonStyle(.madarPlain).accessibilityIdentifier("money-draft-instalment")
+                }
+                Spacer(minLength: 0)
+                Menu {
+                    Button("احذف الحركة", role: .destructive) { run("money.deleteTransaction", ["id": .string(d.id.uuidString)]) }
+                        .accessibilityIdentifier("money-draft-delete")
+                } label: {
+                    Image(systemName: "ellipsis").font(.body).foregroundStyle(theme.secondaryInk).frame(width: 44, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel("خيارات أخرى لـ" + d.title).accessibilityIdentifier("money-draft-more")
+            }.environment(\.layoutDirection, .leftToRight)
+            if deleteFailureID == d.id {
+                Text("تعذّر حذف الحركة.").font(MadarTypography.fine()).foregroundStyle(theme.color("dueText"))
+                    .accessibilityIdentifier("money-draft-delete-error")
+            }
+        }.padding(12).background(theme.surface).overlay { TicketEdge().stroke(theme.line, lineWidth: 1) }
             .accessibilityElement(children: .contain).accessibilityIdentifier("money-draft-" + d.title)
+    }
+    /// One primary action per row: approve (with the category already chosen), pick a category, or open the special flow.
+    @ViewBuilder private func primaryAction(_ d: MoneyMessageDraft) -> some View {
+        if d.isIncomingBankDraft {
+            Menu {
+                Button("اعتمده كدخل") { run("money.confirmTransaction", ["id": .string(d.id.uuidString)]) }
+                Button(d.isSalarySuggestion ? "راجع الراتب المقترح" : "اعتبره راتبًا") { salary = .init(id: d.id) }
+            } label: { actionLabel("اعتمده كدخل", filled: true) }
+                .accessibilityLabel("خيارات اعتماد " + d.title).accessibilityIdentifier("money-draft-confirm")
+        } else if d.isSalary || d.isBigExpense {
+            Button { if d.isSalary { salary = .init(id: d.id) } else { bigExpense = .init(transactionID: d.id) } } label: {
+                actionLabel(d.isSalary ? "نزّل الراتب" : "راجِعه", filled: true)
+            }.buttonStyle(.madarPlain).accessibilityIdentifier("money-draft-confirm")
+        } else if d.needsRate || d.disagreement != nil {
+            // Waits for its one reason: the rate, or a figure the stored draft no longer matches (nothing approves it).
+            EmptyView()
+        } else if d.canCategorize && d.categoryName == nil, let usual = d.suggestedCategoryName {
+            Button { approveWithUsual(d) } label: { actionLabel("اعتمد كـ" + usual, filled: true) }
+                .buttonStyle(.madarPlain).accessibilityIdentifier("money-draft-confirm")
+        } else if d.canCategorize && d.categoryName == nil {
+            Button { categorizing = d } label: { actionLabel("اختر فئة", filled: true) }
+                .buttonStyle(.madarPlain).accessibilityIdentifier("money-draft-category")
+        } else {
+            Button { run("money.confirmTransaction", MoneyPhase3Reader.confirmPayload(d, choice: refundChoice[d.id])) } label: {
+                actionLabel(d.categoryName.map { "اعتمد كـ" + $0 } ?? "اعتمد", filled: true)
+            }.buttonStyle(.madarPlain).accessibilityIdentifier("money-draft-confirm")
+        }
+    }
+    /// The merchant's usual category, then the approval. A failed approval keeps the category: the row then offers only «اعتمد كـ…».
+    private func approveWithUsual(_ d: MoneyMessageDraft) {
+        guard let categoryID = d.suggestedCategoryID, !saving else { return }
+        saving = true
+        Task { @MainActor in
+            do {
+                try await app.executeMoneyCommand("money.categorize", payload: ["id": .string(d.id.uuidString), "categoryID": .string(categoryID.uuidString)])
+                do { try await app.executeMoneyCommand("money.confirmTransaction", payload: MoneyPhase3Reader.confirmPayload(d, choice: refundChoice[d.id])); note = nil }
+                catch { note = "صُنّفت الحركة لكن لم تُعتمد: " + madarUserMessage(error) }
+            } catch {
+                note = "لم يُحفظ التصنيف: " + madarUserMessage(error)
+            }
+            saving = false
+            load()
+        }
+    }
+    private func actionLabel(_ title: String, filled: Bool) -> some View {
+        Text(title).font(.custom("thmanyahsans-Bold", size: 16, relativeTo: .subheadline))
+            .foregroundStyle(filled ? theme.background : theme.ink)
+            .padding(.horizontal, 16).frame(minHeight: 44)
+            .background(filled ? theme.ink : .clear, in: .capsule)
+            .overlay { Capsule().stroke(theme.line, lineWidth: filled ? 0 : 1) }
+    }
+    private func selectMark(_ d: MoneyMessageDraft, picked: Bool) -> some View {
+        Button {
+            if picked { selection.remove(d.id) } else { selection.insert(d.id) }
+        } label: {
+            Image(systemName: picked ? "checkmark.circle.fill" : "circle").font(.title3)
+                .foregroundStyle(picked ? theme.color("surplusText") : theme.secondaryInk)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.madarPlain).accessibilityLabel("حدّد " + d.title).accessibilityValue(picked ? "محدّدة" : "")
+        .accessibilityIdentifier("money-draft-select")
+    }
+    /// The one reason a movement waits, with its one action: the rate for a foreign amount (the engine's own FX gap).
+    private func needsRateLine(_ d: MoneyMessageDraft) -> some View {
+        HStack(spacing: 8) {
+            Text("يحتاج سعر الصرف").font(MadarTypography.fine()).foregroundStyle(theme.color("dueText"))
+            Button { rateDraft = d } label: {
+                Text("أكمل سعر الصرف").font(MadarTypography.fine()).foregroundStyle(theme.color("accent"))
+                    .padding(.horizontal, 8).frame(minHeight: 44).contentShape(Rectangle())
+            }.buttonStyle(.madarPlain).accessibilityIdentifier("money-draft-rate")
+        }
     }
     /// «مرتجع من: متجر، ٢٣٠ ر.س، التاريخ بالتقويمين»; several candidates offer a small chooser.
     private func originalText(_ o: MoneyRefundOriginal) -> String { o.name + "، " + amount(o.amountMinor, currency: o.currency) }
@@ -314,35 +401,83 @@ struct MoneyMessagesView: View {
             HStack { Text("تحتاج نظرة").font(MadarTypography.cardTitle()).foregroundStyle(theme.color("reserveText")); DoubleRule().stroke(theme.color("reserveText"), lineWidth: 0.7).frame(height: 3) }
             Text("رسائل لم يفهمها مدار؛ لا تُحسب حتى تحسمها.").font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
             ForEach(items) { item in
-                HStack(alignment: .top, spacing: 12) {
-                    avatar(item.sender)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(item.excerpt).font(MadarTypography.body()).lineLimit(3)
-                        Text(service.time(item.at)).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .top, spacing: 12) {
+                        avatar(item.sender)
+                        VStack(alignment: .leading, spacing: 3) {
+                            // Hidden until the user reveals it: the text is not in the accessibility tree while hidden either.
+                            Text(looksRevealed ? item.excerpt : "رسالة مخفية").font(MadarTypography.body()).lineLimit(3)
+                                .accessibilityLabel(looksRevealed ? item.excerpt : "رسالة مخفية")
+                            Text(service.time(item.at)).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
+                        }
                     }
-                    Spacer(minLength: 6)
-                    Button { run("money.ignoreMessage", ["id": .string(item.id.uuidString)]) } label: {
-                        Text("تجاهل").font(MadarTypography.caption()).padding(.horizontal, 14).frame(minHeight: 44).glassEffect(.regular.interactive(), in: .capsule)
-                    }.buttonStyle(.madarPlain).accessibilityIdentifier("money-look-ignore")
+                    HStack(spacing: 10) {
+                        Button { looksRevealed.toggle() } label: {
+                            Text(looksRevealed ? "أخفِها" : "أظهرها").font(MadarTypography.caption()).foregroundStyle(theme.color("reserveText"))
+                                .padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
+                        }.buttonStyle(.madarPlain).accessibilityIdentifier("money-look-reveal")
+                        Spacer(minLength: 0)
+                        Button { run("money.ignoreMessage", ["id": .string(item.id.uuidString)]) } label: {
+                            Text("تجاهل").font(MadarTypography.caption()).padding(.horizontal, 14).frame(minHeight: 44).contentShape(Rectangle())
+                        }.buttonStyle(.madarPlain).accessibilityIdentifier("money-look-ignore")
+                    }
                 }.padding(12).background(theme.surface.opacity(0.6))
             }
         }.padding(.top, 6).accessibilityElement(children: .contain).accessibilityIdentifier("money-looks")
     }
-    /// OR-23 (owner: lighter, smoother): the one-tap approval sits right under the messages it approves, not below the guide.
+    /// OR-23 (owner: lighter, smoother): one batch approval under the summary. Ticked ready rows go together; without a
+    /// tick it approves every ready row («اعتمد الواضح»). Exceptions are never in the batch.
     @ViewBuilder private func clearButton(_ reading: MoneyMessagesReading) -> some View {
-        let clear = reading.clearIDs, left = reading.drafts.count - reading.drafts.filter(\.clear).count
-        if !clear.isEmpty {
-            Button { run("money.confirmClear", ["ids": .array(clear.map { .string($0.uuidString) })]) } label: {
+        let ready = reading.clearIDs
+        let ids = selection.isEmpty ? ready : ready.filter { selection.contains($0) }
+        let left = reading.drafts.count - reading.drafts.filter(\.clear).count
+        if !ready.isEmpty {
+            Button { run("money.confirmClear", ["ids": .array(ids.map { .string($0.uuidString) })]) } label: {
                 VStack(spacing: 2) {
-                    Text("اعتمد الواضح (" + service.digits.string(clear.count) + ")").font(.custom("thmanyahsans-Bold", size: 17, relativeTo: .headline))
-                    if left > 0 { Text("ويبقى " + service.counted(left, ("قرار واحد", "قراران", "قرارات", "قرارًا")) + " لقرارك").font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk) }
+                    Text((selection.isEmpty ? "اعتمد الواضح (" : "اعتمد المحدد (") + service.digits.string(ids.count) + ")")
+                        .font(.custom("thmanyahsans-Bold", size: 17, relativeTo: .headline))
+                    if selection.isEmpty, left > 0 { Text("ويبقى " + service.counted(left, ("قرار واحد", "قراران", "قرارات", "قرارًا")) + " لقرارك").font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk) }
                 }.frame(maxWidth: .infinity, minHeight: 60).overlay { Rectangle().stroke(theme.color("reserveText"), lineWidth: 1.2) }
-            }.buttonStyle(.madarPlain).accessibilityIdentifier("money-confirm-clear")
+            }.buttonStyle(.madarPlain).disabled(ids.isEmpty).accessibilityIdentifier("money-confirm-clear")
         }
+    }
+    /// The summary under the header: what waits, and the note of the last action (kept out of the collapsed area).
+    private func inboxSummary(_ reading: MoneyMessagesReading) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(service.digits.string(reading.pending)).font(.custom("thmanyahserifdisplay-Black", size: 34, relativeTo: .title))
+                Text(reading.pending == 0 ? "لا شيء ينتظر" : "ينتظر قرارك").font(MadarTypography.cardTitle()).foregroundStyle(theme.secondaryInk)
+                Spacer(minLength: 8)
+                if !visible { Button { revealed = true } label: { Text("أظهر الأرقام").font(MadarTypography.caption()).frame(minHeight: 44).contentShape(Rectangle()) }.buttonStyle(.madarPlain).accessibilityIdentifier("money-messages-reveal") }
+            }
+            .accessibilityElement(children: .ignore).accessibilityLabel("للمراجعة، " + service.digits.string(reading.pending) + "، ينتظر قرارك")
+            .accessibilityIdentifier("money-messages-review")
+            if let note { Text(note).font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk).accessibilityIdentifier("money-messages-note") }
+        }
+    }
+    /// The statistics, the shortcut check, the guide and the fallback paste sit in a collapsed area under the list.
+    private func details(_ reading: MoneyMessagesReading) -> some View {
+        DisclosureGroup(isExpanded: $detailsOpen) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .firstTextBaseline) {
+                    Label(service.counted(reading.shortcutToday, ("رسالة واحدة", "رسالتان", "رسائل", "رسالةً")) + " وصلت اليوم عبر الاختصار", systemImage: "checkmark.square")
+                        .font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk).accessibilityIdentifier("money-messages-shortcut")
+                    Spacer(minLength: 8)
+                    MadarDateLabel(app.dateLabels(reading.today, compact: true, weekday: true), primaryFont: MadarTypography.fine(), secondaryFont: MadarTypography.fine())
+                        .foregroundStyle(theme.color("reserveText"))
+                }
+                arches(reading)
+                Button { guideOpen = true } label: { Text("دليل إعداد الاختصار وفحص الوصول").font(MadarTypography.caption()).frame(minHeight: 44).contentShape(Rectangle()) }.buttonStyle(.madarPlain).accessibilityIdentifier("money-guide-open")
+                footer(reading)
+            }.padding(.top, 8)
+        } label: {
+            Text("التفاصيل").font(MadarTypography.cardTitle()).frame(minHeight: 44).accessibilityIdentifier("money-messages-details")
+        }
+        // The identifier sits on the label: on the group it would replace every child's own identifier.
+        .tint(theme.color("reserveText"))
     }
     private func footer(_ reading: MoneyMessagesReading) -> some View {
         VStack(spacing: 10) {
-            if let note { Text(note).font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk).accessibilityIdentifier("money-messages-note") }
             PasteButton(payloadType: String.self) { strings in
                 let parsed = strings.map(AppMoneyService.pastedMessages)
                 let messages = parsed.flatMap(\.messages), oversizedCount = parsed.reduce(0) { $0 + $1.oversizedCount }
@@ -385,6 +520,7 @@ struct MoneyMessagesView: View {
                 #endif
                 try await app.executeMoneyCommand(name, payload: payload)
                 if name == "money.deleteTransaction" { deleteFailureID = nil }
+                if name == "money.confirmClear" { selection = [] }
                 note = successNote
             } catch {
                 if name == "money.deleteTransaction" {
@@ -392,6 +528,13 @@ struct MoneyMessagesView: View {
                     note = nil
                 }
                 else if name == "money.applyStatement" { note = "المبلغ يختلف عن كشف قريب لهذه البطاقة؛ راجع البطاقة أو تجاهل الرسالة" }
+                else if case MoneyCommandError.invalidReference = error {
+                    // A Tamara/Tabby instalment links only to its one obligation and a fitting item; otherwise the user chooses.
+                    if name == "money.confirmTransaction", case .string(let raw)? = payload["id"], let id = UUID(uuidString: raw),
+                       let draft = reading?.drafts.first(where: { $0.id == id && $0.needsInstalmentLink }) {
+                        pickingInstalment = draft; note = nil
+                    } else { note = "اربط القسط بالتزامه قبل الاعتماد؛ لم يُعتمد شيء." }
+                }
                 else { note = "لم يُحفظ: " + madarUserMessage(error) }
             }
             inFlight.remove(key)
@@ -400,8 +543,143 @@ struct MoneyMessagesView: View {
     }
     private func load() {
         Task { if let found = try? await service.loadTailQuestionsOffMain() { tailQuestions = found } }
-        do { reading = try service.loadMessages(); failure = nil }
+        do {
+            let found = try service.loadMessages(); reading = found; failure = nil
+            // A ticked row that is no longer ready (or gone) leaves the batch.
+            selection = selection.intersection(Set(found.clearIDs))
+        }
         catch { reading = nil; failure = "تعذّرت قراءة الرسائل. يمكنك إعادة المحاولة." }
+    }
+}
+
+/// «اختر القسط»: the owner's unpaid instalments that can take this payment, the message's provider first. One tap links the
+/// payment to that item and approves it (`obligationID` + `installmentID` in `money.confirmTransaction`); nothing is guessed.
+private struct MoneyInstalmentPickerSheet: View {
+    let app: AppSession
+    let draft: MoneyMessageDraft
+    var done: () -> Void
+    @Environment(\.roomTheme) private var theme
+    @Environment(\.dismiss) private var dismiss
+    @State private var options: [MoneyInstalmentOption]?
+    @State private var failure: String?
+    @State private var saving = false
+    private var service: AppMoneyService { .init(app: app) }
+    private var obligations: [(id: UUID, name: String, match: Bool, items: [MoneyInstalmentOption])] {
+        var order: [UUID] = []
+        for option in options ?? [] where !order.contains(option.obligationID) { order.append(option.obligationID) }
+        return order.map { id in
+            let items = (options ?? []).filter { $0.obligationID == id }
+            return (id, items[0].obligationName, items[0].providerMatch, items)
+        }
+    }
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Button { dismiss() } label: { Label("إلغاء", systemImage: "xmark").font(MadarTypography.caption()).frame(minHeight: 44) }.disabled(saving)
+                        .accessibilityIdentifier("money-instalment-cancel")
+                    Spacer()
+                    Text("اربط القسط").font(MadarTypography.section()).accessibilityAddTraits(.isHeader)
+                }
+                Text(figure: "دفعة " + draft.title + " بـ" + service.amount(draft.amountMinor, currency: draft.currency) + ". اختر القسط الذي تسدّده؛ يُعتمد فور اللمس.")
+                    .font(MadarTypography.body()).foregroundStyle(theme.secondaryInk)
+                if let failure { Text(failure).font(MadarTypography.caption()).foregroundStyle(theme.color("dueText")).accessibilityIdentifier("money-instalment-failure") }
+                if let options {
+                    if options.isEmpty {
+                        Text("لا قسط غير مدفوع يتّسع لهذا المبلغ. أضف الالتزام من «الالتزامات»، أو احذف الحركة إن لم تكن قسطًا.")
+                            .font(MadarTypography.body()).accessibilityIdentifier("money-instalment-empty")
+                    }
+                    ForEach(obligations, id: \.id) { group in
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 8) {
+                                Text(group.name).font(MadarTypography.cardTitle())
+                                if group.match { Text("نفس المزوّد").font(MadarTypography.fine()).foregroundStyle(theme.color("surplusText")) }
+                            }
+                            ForEach(group.items) { option in row(option) }
+                        }
+                    }
+                } else { ProgressView().frame(maxWidth: .infinity, minHeight: 120) }
+            }.padding(20)
+        }
+        .foregroundStyle(theme.ink).background(theme.background.ignoresSafeArea())
+        .environment(\.layoutDirection, .rightToLeft).presentationDetents([.medium, .large])
+        .task {
+            do { options = try service.loadInstalmentOptions(draftID: draft.id) }
+            catch { options = []; failure = "تعذّرت قراءة الأقساط." }
+        }
+        .accessibilityIdentifier("money-instalment-sheet")
+    }
+    private func row(_ option: MoneyInstalmentOption) -> some View {
+        let day = GregorianDay.containing(option.due, in: app.activePlace.timeZone)
+        return Button { link(option) } label: {
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("القسط " + service.digits.string(option.seq)).font(MadarTypography.body().weight(.semibold))
+                    MadarDateLabel(app.dateLabels(day, compact: true), primaryFont: MadarTypography.fine(), secondaryFont: MadarTypography.fine())
+                }
+                Spacer(minLength: 6)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(figure: service.amount(option.remainingMinor, currency: option.currency)).font(MadarTypography.body().weight(.semibold))
+                    Text("المتبقي").font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
+                }
+            }.padding(12).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).background(theme.surface).contentShape(Rectangle())
+        }.buttonStyle(.madarPlain).disabled(saving).accessibilityIdentifier("money-instalment-option-" + option.itemID.uuidString)
+    }
+    private func link(_ option: MoneyInstalmentOption) {
+        guard !saving else { return }
+        saving = true; failure = nil
+        var payload = MoneyPhase3Reader.confirmPayload(draft, choice: nil)
+        payload["obligationID"] = .string(option.obligationID.uuidString)
+        payload["installmentID"] = .string(option.itemID.uuidString)
+        Task { @MainActor in
+            do { try await app.executeMoneyCommand("money.confirmTransaction", payload: payload); done() }
+            catch { failure = "لم يُعتمد: " + madarUserMessage(error) }
+            saving = false
+        }
+    }
+}
+
+/// «أكمل سعر الصرف»: one rate for the currency, saved as history; the movement becomes ready on the next read.
+private struct MoneyRateSheet: View {
+    let app: AppSession
+    let draft: MoneyMessageDraft
+    var done: () -> Void
+    @Environment(\.roomTheme) private var theme
+    @Environment(\.dismiss) private var dismiss
+    @State private var rate = ""
+    @State private var failure: String?
+    @State private var saving = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Button { dismiss() } label: { Label("إلغاء", systemImage: "xmark").font(MadarTypography.caption()).frame(minHeight: 44) }.disabled(saving)
+                Spacer()
+                Text("سعر الصرف").font(MadarTypography.section()).accessibilityAddTraits(.isHeader)
+            }
+            Text("كم يساوي ١ " + draft.currency + " بالعملة الأساسية؟").font(MadarTypography.body())
+            TextField("السعر", text: $rate)
+                .keyboardType(.decimalPad).multilineTextAlignment(.leading).font(.custom("thmanyahserifdisplay-Bold", size: 24, relativeTo: .title2))
+                .padding(14).background(theme.surface, in: .rect(cornerRadius: 14)).accessibilityIdentifier("money-rate-field")
+            if let failure { Text(failure).font(MadarTypography.caption()).foregroundStyle(theme.color("dueText")) }
+            Button { save() } label: {
+                Text("احفظ السعر").font(.custom("thmanyahsans-Bold", size: 17, relativeTo: .headline)).foregroundStyle(theme.background)
+                    .frame(maxWidth: .infinity, minHeight: 56).background(theme.ink)
+            }.buttonStyle(.madarPlain).disabled(saving || rate.trimmingCharacters(in: .whitespaces).isEmpty).accessibilityIdentifier("money-rate-save")
+        }
+        .padding(20).foregroundStyle(theme.ink).background(theme.background.ignoresSafeArea())
+        .environment(\.layoutDirection, .rightToLeft).presentationDetents([.medium])
+    }
+    private func save() {
+        saving = true; failure = nil
+        Task { @MainActor in
+            do {
+                try await app.executeMoneyCommand("money.setCurrencyRate", payload: ["currency": .string(draft.currency), "rate": .string(rate.trimmingCharacters(in: .whitespaces))])
+                done()
+            } catch {
+                failure = "لم يُحفظ السعر: " + madarUserMessage(error)
+            }
+            saving = false
+        }
     }
 }
 

@@ -19,6 +19,12 @@ struct DiaryDisplayMedia: Identifiable, Sendable {
     var assetID: String? = nil
     var title: String? = nil
     var levelSamples: [Double] = []
+    /// The entry's own recording (`Entry.mediaID`): its text is the transcript. An imported audio file sits beside the owner's words instead.
+    var ownsLine: Bool = false
+    /// Why a `kind == "unavailable"` attachment has no bytes: «ready», «waitingCloud» (in the shared copy, not on this device yet) or «unreadable».
+    var availability: String = "ready"
+    /// A file-backed video is played from its store file; its bytes are never read into the page (`data` stays empty).
+    var fileURL: URL? = nil
 }
 extension AppDiaryService {
     func draft(margin: GregorianDay?) throws -> DiaryTextDraft? {

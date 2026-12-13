@@ -22,6 +22,8 @@ struct BackupUIStatus: Sendable {
     let keyConfigured: Bool
     var estimatedBytes: Int? = nil
     var excludedBooks: [BackupUIExcludedBook] = []
+    var mediaLost: Int? = nil
+    var mediaCloudOnly: Int? = nil
     var folderName: String? = nil
     var folderCopiedAt: Date? = nil
     var folderUploadConfirmed: Bool? = nil
@@ -167,6 +169,16 @@ struct BackupSettingsView: View {
                 } else {
                     Text(status == nil ? "يقرأ حالة النسخ…" : "لا نسخة بعد").font(MadarTypography.section())
                     if status != nil { Text("اضغط «انسخ الآن» لتحفظ أول نسخة.").font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk) }
+                }
+                if let lost = status?.mediaLost, lost > 0 {
+                    Text("ينقص النسخة " + counted(lost, "مرفق", "مرفقان", "مرفقات", "مرفقًا") + " لم يعد ملفه على هذا الجهاز.")
+                        .font(MadarTypography.fine()).foregroundStyle(theme.color("dueText")).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("backup-media-lost")
+                }
+                if let cloud = status?.mediaCloudOnly, cloud > 0 {
+                    Text(counted(cloud, "مرفق", "مرفقان", "مرفقات", "مرفقًا") + " في iCloud لم يُنزَّل بعد؛ النسخة تحتاج ذلك المجلد كاملًا.")
+                        .font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("backup-media-cloud-only")
                 }
                 if let books = status?.excludedBooks, !books.isEmpty {
                     Text(books.count == 1 ? "ملف كتاب كبير لم يدخل النسخة؛ يُعاد تنزيله من مصدره." : "ملفات كتب كبيرة (" + counted(books.count, "كتاب", "كتابان", "كتب", "كتابًا") + ") لم تدخل النسخة؛ تُعاد من مصدرها.")

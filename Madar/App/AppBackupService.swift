@@ -65,6 +65,7 @@ import WidgetKit
             manualCount: catalog.filter { $0.kind == .manual }.count, keyConfigured: try coordinator.hasConfiguredKey(),
             estimatedBytes: try? coordinator.estimatedBytes(),
             excludedBooks: (actual.excludedBooks ?? []).map { BackupUIExcludedBook(title: $0.title, bytes: $0.bytes, fromTurath: $0.fromTurath) },
+            mediaLost: actual.mediaLost, mediaCloudOnly: actual.mediaCloudOnly,
             folderName: folder?.folderName, folderCopiedAt: folder?.lastCopiedAt,
             folderUploadConfirmed: uploaded, folderMessage: folderMessage, canUndoFolderChange: folderUndo != nil)
     }

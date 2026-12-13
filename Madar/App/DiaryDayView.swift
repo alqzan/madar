@@ -220,14 +220,19 @@ struct DiaryDayView: View {
                                     let mediaByEntry = Dictionary(grouping: page.media, by: \.entryID)
                                     let runs = autoRuns(flow, mediaByEntry: mediaByEntry)
                                     // Owner, 30 Nov 2026: two or more photos on the day are one gallery, placed at the first line that carries a photo.
-                                    let pagerLine = page.photos.count >= 2 ? flow.first(where: { line in (mediaByEntry[line.id] ?? []).contains { media in media.kind == "photo" } })?.id : nil
+                                    // Each photo keeps its own entry's actions (the pager asks for them by media id), and an unreadable one stays a card.
+                                    // Owner, 13 Dec 2026: a photo added later to a past day stays its own card so the «أُضيف في» line can sit under it.
+                                    let lateMedia = Set(page.media.filter { page.added[$0.entryID] != nil }.map(\.id))
+                                    let pagerPhotos = page.photos.filter { !lateMedia.contains($0.id) }
+                                    let pagerLine = pagerPhotos.count >= 2 ? flow.first(where: { line in (mediaByEntry[line.id] ?? []).contains { media in media.kind == "photo" && !lateMedia.contains(media.id) } })?.id : nil
                                     ForEach(flow, id: \.id) { line in
                                         let attached = mediaByEntry[line.id] ?? []
-                                        let hasAudio = attached.contains { $0.kind == "audio" }
+                                        // Only the entry's own recording is its transcript; an imported audio file beside the words keeps the words visible.
+                                        let hasAudio = attached.contains { $0.kind == "audio" && $0.ownsLine }
                                         // Owner, 10 Dec 2026: an entry that is only a photo (Day One brings many) shows its time on the photo
                                         // itself, not as a time over an empty line.
                                         let silent = !attached.isEmpty && line.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                        let cards = attached.filter { $0.kind != "missing" && !(pagerLine != nil && $0.kind == "photo") }
+                                        let cards = attached.filter { $0.kind != "missing" && !(pagerLine != nil && $0.kind == "photo" && !lateMedia.contains($0.id)) }
                                         let timedCard = silent ? (cards.first?.id ?? (cards.isEmpty && line.id != pagerLine ? attached.first(where: { $0.kind == "missing" })?.id : nil)) : nil
                                         // A recording's text is its transcript: the card below shows it whole and editable, so the line itself is not repeated.
                                         if let label = periodLabels[line.id] { DiaryPeriodHeadingRow(label: label) }
@@ -239,7 +244,7 @@ struct DiaryDayView: View {
                                             if let run = runs[line.id], run.texts.count >= 2, run.last == line.id { collapseRunButton(run) }
                                         }
                                         if line.id == pagerLine {
-                                            DiaryPhotoPager(photos: page.photos, open: { photoViewer = .init(id: $0.uuidString) }) { id in
+                                            DiaryPhotoPager(photos: pagerPhotos, open: { photoViewer = .init(id: $0.uuidString) }) { id in
                                                 if let entry = page.media.first(where: { $0.id == id })?.entryID,
                                                    let photoLine = flow.first(where: { $0.id == entry }) {
                                                     lineActions(photoLine, page: page)
@@ -249,7 +254,7 @@ struct DiaryDayView: View {
                                                 .id("diary-photos-" + line.id)
                                         }
                                         ForEach(cards) { media in
-                                            DiaryMediaCard(app: app, media: media, transcript: line.text, openPhoto: { photoViewer = .init(id: $0.id.uuidString) })
+                                            DiaryMediaCard(app: app, media: media, transcript: media.ownsLine ? line.text : "", openPhoto: { photoViewer = .init(id: $0.id.uuidString) }, onRetry: { retry += 1 })
                                                 .overlay(alignment: .topLeading) {
                                                     if media.kind == "audio" || media.id == timedCard { Text(service.time(line.at, zone: line.tzID)).font(DiaryType.label).lineLimit(1).minimumScaleFactor(0.92).foregroundStyle(theme.color("ink3Text")).frame(width: DiaryDayMetrics.timeColumn).padding(.leading, 6).padding(.top, 20) }
                                                 }
@@ -257,6 +262,8 @@ struct DiaryDayView: View {
                                                 // 10 Nov owner: a photo or recording is as free as a line — hold it to delete, copy or write after it.
                                                 .contextMenu { lineActions(line, page: page) }
                                         }
+                                        // A line with words shows «أُضيف في» inside its own row; a recording or a photo-only entry shows it under its card.
+                                        if page.added[line.id] != nil, silent || hasAudio { addedLine(line, page: page).padding(.leading, DiaryDayMetrics.contentLeading).padding(.trailing, 18).padding(.bottom, 6) }
                                         // Owner real-data trial, 24 Oct 2026: one line for the entry's missing files, not one per file.
                                         if let first = attached.first(where: { $0.kind == "missing" }) {
                                             DiaryMediaCard(
@@ -334,7 +341,7 @@ struct DiaryDayView: View {
                                 // Margin notes on a past page scroll too; a silent photo entry has no line row, its card carries the id.
                                 if let added = page?.lines.first(where: {
                                     !previous.contains($0.id) && !Self.autoKinds.contains($0.kind)
-                                }), inlineWriting || added.kind == "margin" {
+                                }), inlineWriting || added.kind == "margin" || added.kind == "late" {
                                     let attached = page?.media.filter { $0.entryID == added.id } ?? []
                                     let silent = !attached.isEmpty && added.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                                     let target = silent && !attached.contains { $0.kind == "audio" }
@@ -820,11 +827,12 @@ struct DiaryDayView: View {
                     }.buttonStyle(.madarPlain).foregroundStyle(theme.color("ink3Text")).accessibilityIdentifier(
                         "diary-line-edited")
                 }
-                if line.kind == "late" { Text("كُتبت لاحقًا").font(DiaryType.label) }
+                if page.added[line.id] != nil { addedLine(line, page: page) }
+                else if line.kind == "late" { Text("كُتبت لاحقًا").font(DiaryType.label) }
                 if line.kind == "margin" {
                     Text(
                         MadarInlineText.joined([
-                            "هامش", page.marginDays[line.id].map { service.diaryDates($0) } ?? "تاريخ الكتابة غير متاح",
+                            "هامش", page.marginDays[line.id].map { "أُضيف في " + service.diaryDates($0) } ?? "تاريخ الكتابة غير متاح",
                         ])
                     ).font(DiaryType.label)
                 }
@@ -843,6 +851,15 @@ struct DiaryDayView: View {
             .contextMenu { lineActions(line, page: page) }.padding(.leading, 6).padding(.trailing, travel == nil || typeSize.isAccessibilitySize ? 18 : 92).padding(
                 .vertical, 10
             ).frame(minHeight: 34).overlay(alignment: .bottom) { Rectangle().fill(theme.line).frame(height: 0.7) }
+    }
+    /// Owner, 13 Dec 2026: what was added later to a day that had passed keeps the day it belongs to and says when it was really added (both calendars).
+    @ViewBuilder private func addedLine(_ line: DiaryDisplayLine, page: DiaryDisplayDay) -> some View {
+        if let at = page.added[line.id] {
+            let zone = line.tzID.flatMap(TimeZone.init(identifier:)) ?? app.activePlace.timeZone
+            Text(MadarInlineText.joined(["أُضيف في " + service.diaryDates(GregorianDay.containing(at, in: zone)), service.time(at, zone: line.tzID)]))
+                .font(DiaryType.label).foregroundStyle(theme.color("ink3Text")).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("diary-line-added")
+        }
     }
     @ViewBuilder private func lineActions(_ line: DiaryDisplayLine, page: DiaryDisplayDay) -> some View {
         if inlineWriting {

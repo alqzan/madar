@@ -21,14 +21,15 @@ struct IngestBankMessageIntent: AppIntent {
     init() {}
     init(text: String, sender: String? = nil, receivedAt: Date? = nil) { self.text = text; self.sender = sender; self.receivedAt = receivedAt }
     static var parameterSummary: some ParameterSummary { Summary("سجّل رسالة البنك \(\.$text)") }
-    func perform() async throws -> some IntentResult & ProvidesDialog {
+    /// Dec 2026 (owner stopped the automation because every run spoke): success is silent (a message that is not a movement, such as a
+    /// code or an offer, is also dropped without a word). Only a failure speaks, through `MoneyIntentError`'s own text. What the system
+    /// itself shows around an automation is not Madar's to control and was not tested here.
+    func perform() async throws -> some IntentResult {
         do {
-            guard try MoneyInboxCommandWriter.ingest(inbox: Self.inbox(), text: text, sender: sender, receivedAt: receivedAt) != nil else {
-                return .result(dialog: "لم تُضَف للمراجعة.")
-            }
+            guard try MoneyInboxCommandWriter.ingest(inbox: Self.inbox(), text: text, sender: sender, receivedAt: receivedAt) != nil else { return .result() }
         } catch MoneyInboxError.invalidPayload { throw MoneyIntentError.invalidMessage }
         await MainActor.run { NotificationCenter.default.post(name: .madarInboxChanged, object: nil) }
-        return .result(dialog: "استُلمت.")
+        return .result()
     }
     static func inbox() throws -> PendingInbox {
         guard let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.alqzan.madar2") else { throw MoneyIntentError.openMadar }
@@ -56,10 +57,10 @@ struct LogExpenseIntent: AppIntent {
         self.amount = amount; self.currency = currency; self.merchant = merchant; self.method = method
     }
     static var parameterSummary: some ParameterSummary { Summary("سجّل مصروف \(\.$amount) \(\.$currency)") }
-    func perform() async throws -> some IntentResult & ProvidesDialog {
+    func perform() async throws -> some IntentResult {
         try enqueue(in: IngestBankMessageIntent.inbox(), defaultCurrency: Self.homeCurrency())
         await MainActor.run { NotificationCenter.default.post(name: .madarInboxChanged, object: nil) }
-        return .result(dialog: "حُفظ للمراجعة.")
+        return .result()
     }
 
     func enqueue(in inbox: PendingInbox, defaultCurrency: String) throws {

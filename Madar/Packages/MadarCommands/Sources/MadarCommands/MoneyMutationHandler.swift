@@ -880,12 +880,18 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
         let stillLive = linked.isEmpty ? [] : Set(try context.fetch(FetchDescriptor<MoneyTransaction>(predicate: #Predicate {
             $0.deletedAt == nil && $0.mergedInto == nil })).map(\.id).filter(linked.contains))
         let open = dues.filter { $0.closedByTransactionID.map { !liveIDs.contains($0) && !stillLive.contains($0) } ?? true }
-        guard !open.isEmpty, !payments.isEmpty else { return }
-        let messageIDs = Array(Set(payments.compactMap(\.messageID) + open.compactMap(\.sourceMessageID)))
+        // Dec 2026: a payment that already closes a due is spent. Without this, running the pass again let the same payment
+        // close a second identical due (same payee, amount and currency, another date).
+        // A due the owner dismissed after it was closed still holds its payment: only a payment no due uses is free to close another.
+        let dismissed = try context.fetch(FetchDescriptor<UpcomingDue>(predicate: #Predicate { $0.deletedAt != nil && $0.mergedInto == nil && $0.closedByTransactionID != nil }))
+        let spent = Set(dues.filter { due in !open.contains { $0.id == due.id } }.compactMap(\.closedByTransactionID) + dismissed.compactMap(\.closedByTransactionID))
+        let unspent = payments.filter { !spent.contains($0.id) }
+        guard !open.isEmpty, !unspent.isEmpty else { return }
+        let messageIDs = Array(Set(unspent.compactMap(\.messageID) + open.compactMap(\.sourceMessageID)))
         let messages = Dictionary(try context.fetch(FetchDescriptor<BankMessage>(predicate: #Predicate {
             $0.deletedAt == nil && $0.mergedInto == nil && messageIDs.contains($0.id) })).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var states: [UpcomingDues.Payment] = []
-        for row in payments {
+        for row in unspent {
             guard let message = row.messageID.flatMap({ messages[$0] }) else { continue }
             let parsed = message.parsedJSON.flatMap { try? JSONDecoder().decode(MoneyParsedFields.self, from: $0) }
             let names = [parsed?.biller, parsed?.provider, row.merchant, row.counterparty, message.sender].compactMap { $0 }
@@ -938,6 +944,12 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
         let cards = try context.fetch(FetchDescriptor<Card>()).filter { live($0) && $0.kind == "credit" }
         guard case .known(let raw) = CardStatements.identify(sender: message.sender, last4: last4, cards: cards.map { .init(id: $0.id.uuidString, bank: $0.bank, last4: $0.last4, aliases: $0.aliases) }),
               let cardID = UUID(uuidString: raw) else { throw MoneyCommandError.invalidReference }
+        // Dec 2026: a statement printed in another currency than the card's account is never written as that account's debt.
+        // «100 USD» on a SAR card would otherwise become 100.00 SAR owed. It stays in review until the currency matches.
+        let card = cards.first { $0.id == cardID }
+        let accountCurrency = try card?.accountID.flatMap { accountID in try context.fetch(FetchDescriptor<Account>()).first { $0.id == accountID && live($0) }?.currency }
+        let cardCurrency = try accountCurrency ?? SettingsStore(context: context).value(for: "core.currency").string ?? "SAR"
+        guard let statementCurrency = parsed.currency, statementCurrency == cardCurrency else { throw MoneyCommandError.invalidCurrency }
         let zone = try PrayerRepository(context: context).place(at: message.receivedAt).timeZone
         var calendar = Calendar(identifier: .gregorian); calendar.timeZone = zone
         let close = calendar.startOfDay(for: message.receivedAt)
@@ -1300,6 +1312,7 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
             }
         }
         try writeAllocations(allocations, context: context, now: now, writer: writer, checkpoint: checkpoint)
+        if row.kind == "repayment" { try linkInstalment(row, context: context) }
         if row.kind == "repayment" {
             guard let itemID = row.installmentID, let item = try context.fetch(FetchDescriptor<InstallmentItem>()).first(where: { $0.id == itemID && live($0) }),
                   item.obligationID == row.obligationID else { throw MoneyCommandError.invalidReference }
@@ -1509,6 +1522,28 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
             guard cash.count == 1 else { throw MoneyCommandError.ambiguousAccount }; row.toAccountID = cash.first?.id
         }
         if row.fromAccountID != nil && row.fromAccountID == row.toAccountID { throw MoneyCommandError.invalidReference }
+    }
+
+    /// Dec 2026: the inbox's one-tap confirm sends no `installmentID`. Only an unambiguous match is linked for the owner: the message's own
+    /// provider (positive evidence in the parser: Tamara/Tabby brand, sender or layout) names exactly one instalment obligation, and exactly
+    /// one unpaid item there has precisely the payment's amount left (or the one the message numbers: «القسط ٢ من ٤»). A partial payment,
+    /// two providers' obligations, two equal items without a number or a missing provider leave the draft unlinked (the guard below refuses
+    /// it) so the owner picks the instalment explicitly, never a guess.
+    private static func linkInstalment(_ row: MoneyTransaction, context: ModelContext) throws {
+        guard row.installmentID == nil else { return }
+        let parsed = try row.messageID.flatMap { id in
+            try context.fetch(FetchDescriptor<BankMessage>()).first { $0.id == id }
+        }.flatMap { message in message.parsedJSON.flatMap { try? JSONDecoder().decode(MoneyParsedFields.self, from: $0) } }
+        guard let name = parsed?.provider?.lowercased(), !name.isEmpty else { return }
+        var obligations = try context.fetch(FetchDescriptor<Obligation>()).filter { live($0) && $0.kind == "installment" && ($0.provider ?? "").lowercased() == name }
+        if let chosen = row.obligationID { obligations = obligations.filter { $0.id == chosen } }
+        guard obligations.count == 1, let obligation = obligations.first else { return }
+        let amount = obligation.currency == row.currency ? row.amountMinor : obligation.currency == row.homeCurrency ? row.homeAmountMinor : 0
+        guard amount > 0 else { return }
+        var exact = try context.fetch(FetchDescriptor<InstallmentItem>()).filter { live($0) && $0.obligationID == obligation.id && $0.amountMinor - $0.paidMinor == amount }
+        if exact.count > 1, let number = parsed?.instalmentNumber { exact = exact.filter { $0.seq == number } }
+        guard exact.count == 1, let item = exact.first else { return }
+        row.obligationID = obligation.id; row.installmentID = item.id
     }
 
     private static func installmentAmount(_ row: MoneyTransaction, item: InstallmentItem, context: ModelContext) throws -> Int {

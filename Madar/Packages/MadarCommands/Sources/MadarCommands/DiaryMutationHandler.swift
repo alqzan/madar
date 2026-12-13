@@ -31,14 +31,23 @@ struct DiaryEntryDeletion: Codable {
         if let targetDay {
             guard let target = try? GregorianDay(targetDay), target < stored.date else { throw DataError.invalidValue("margin target") }
             let rows = try context.fetch(FetchDescriptor<MarginNote>())
-            if rows.contains(where: { $0.id == id }) { return nil }
+            // An id that already names a live note is a retry (nothing to do). An id that names a deleted note is refused: the text
+            // would otherwise be reported as saved while no note exists (report 13 Dec 2026, row 2).
+            if let existing = rows.first(where: { $0.id == id }) {
+                guard existing.deletedAt == nil, existing.mergedInto == nil else { throw DataError.invalidValue("diary id already used by a deleted note") }
+                return nil
+            }
             let row = MarginNote(); row.id = id; row.text = text; row.targetDayKey = targetDay
             row.writtenAt = now; row.writtenDayKey = stored.dayKey; row.tzID = place.timeZoneID; row.dayPolicy = boundary.rawValue + "@1"
             row.createdAt = now; row.updatedAt = now; row.writerID = writer; context.insert(row)
             return try JSONEncoder().encode(DiaryInverse(model: "MarginNote", after: row.record(), dayKey: stored.dayKey, previousOrigin: nil))
         }
         let entries = try context.fetch(FetchDescriptor<Entry>(predicate: #Predicate { $0.id == id }))
-        if !entries.isEmpty { return nil }
+        if let existing = entries.first {
+            // A live line with this id is a retry. A deleted one is refused, so the caller keeps its text (see the margin case above).
+            guard existing.deletedAt == nil, existing.mergedInto == nil else { throw DataError.invalidValue("diary id already used by a deleted line") }
+            return nil
+        }
         let selectedKey = key.description
         let keyedPages = try context.fetch(FetchDescriptor<DayPage>(predicate: #Predicate { $0.dayKey == selectedKey && $0.mergedInto == nil }))
         guard !keyedPages.contains(where: { $0.deletedAt != nil }) else { throw DataError.invalidValue("explicitRestoreRequired: diary day") }
@@ -97,7 +106,7 @@ struct DiaryEntryDeletion: Codable {
             return try JSONEncoder().encode(DiaryInverse(model: "Entry", after: row.record(), dayKey: row.dayKey, previousOrigin: nil, before: before))
         }
         let next = Entry(); next.id = revision; next.dayKey = row.dayKey; next.eventAt = row.eventAt; next.tzID = row.tzID; next.dayPolicy = row.dayPolicy
-        next.text = text; next.textFormat = row.textFormat; next.ink = row.ink; next.attachmentMediaIDs = row.attachmentMediaIDs; next.projectID = row.projectID
+        next.text = text; next.textFormat = row.textFormat; next.ink = row.ink; next.attachmentMediaIDs = row.attachmentMediaIDs; next.projectID = row.projectID; next.tags = row.tags
         next.place = row.place; next.lat = row.lat; next.lon = row.lon; next.source = "revision"; next.sourceID = row.id.uuidString
         next.createdAt = now; next.updatedAt = now; next.writerID = writer; context.insert(next)
         return try JSONEncoder().encode(DiaryInverse(model: "Entry", after: next.record(), dayKey: next.dayKey, previousOrigin: nil))

@@ -142,8 +142,9 @@ import Testing
             let found = BankMessageParser.amounts(text, exponents).first
             #expect(found?.minor == minor && found?.currency == code, "\(text)")
         }
+        // Dec 2026: «دولار كندي» is now a named currency (CAD) in the alias table; another unknown adjective stands in for the check.
         // An adjective the table does not know is never dropped to the bare word's currency.
-        for text in ["مبلغ: 50.00 ريال سوداني", "مبلغ: 5.00 درهم ليبي", "مبلغ: 5.00 دولار كندي", "مبلغ: 5.00 ريال   سوداني"] {
+        for text in ["مبلغ: 50.00 ريال سوداني", "مبلغ: 5.00 درهم ليبي", "مبلغ: 5.00 دولار نيوزيلندي", "مبلغ: 5.00 ريال   سوداني"] {
             #expect(BankMessageParser.amounts(text, exponents).isEmpty, "\(text)")
         }
     }

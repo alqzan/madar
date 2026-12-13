@@ -379,7 +379,7 @@ struct MadarRootView: View {
                 .onAppear { messagesPopupAppeared = true; session.messagesPopupShowing = true }
                 .onDisappear { messagesPopupAppeared = false; session.messagesPopupShowing = false }
         }
-        .onChange(of: session.messagesPopupRequest) { _, _ in presentPendingMessages(force: true) }
+        .onChange(of: session.messagesPopupRequest) { _, _ in presentPendingMessages() }
         .onChange(of: messagesPopup) { _, shown in
             guard shown else { return }
             // A room's own sheet or cover was up, so nothing appeared: let go, so the lobby and the next open are not blocked.
@@ -425,8 +425,6 @@ struct MadarRootView: View {
             } catch BackupOperationError.busy { }
             catch { session.errorMessage = "لم يكتمل تحديث البيانات. \(madarUserMessage(error))" }
             session.requestPrayerNotificationRefresh()
-            try? await Task.sleep(for: .seconds(1.2))
-            presentPendingMessages(force: false)
         }
         .overlay { AnchoredUndo(session: session) }
         .overlay(alignment: .top) { RecordingBadge(session: session) }
@@ -501,23 +499,18 @@ struct MadarRootView: View {
                     catch BackupOperationError.busy { }
                     catch { session.errorMessage = "لم تكتمل النسخة التلقائية. \(madarUserMessage(error))" }
                     session.requestPrayerNotificationRefresh()
-                    // After the inbox drain, so a message the Shortcut queued while Madar was closed is counted too.
-                    if opened { presentPendingMessages(force: false) }
+                    // Owner decision (14 Dec 2026): unsorted messages never open by themselves. They wait behind the quiet
+                    // counter in the money room and the lobby, and open with one tap (`messagesPopupRequest`).
                 }
             }
         }
     }
-    /// Shows the unsorted messages over whatever room is in front, each time Madar opens while any wait; never during first run,
-    /// the tour, a room's intro, the reader or a quick expense, and only once the device is unlocked.
-    private func presentPendingMessages(force: Bool) {
+    /// Opens the inbox over the current room, only when the owner asks for it (the counter's one tap). Never on launch,
+    /// foreground or a new message; closing it leaves the counter as it was.
+    private func presentPendingMessages() {
         guard scenePhase == .active, !messagesPopup, session.onboardingComplete, session.pendingIntro == nil,
               !session.madarTour.pending, session.madarTour.step == nil, !session.mihbaraOpen, session.moneyExpenseSeed == nil,
               session.protectedDataAuthorized, session.roomEnabled(.mal) else { return }
-        #if DEBUG
-        // UI tests run on fixed fixtures; the pop-up appears there only on request.
-        let environment = ProcessInfo.processInfo.environment
-        if !force, environment["MADAR_UI_STORE_ID"] != nil && environment["MADAR_UI_MESSAGES_POPUP"] != "1" { return }
-        #endif
         guard AppBahwService(session: session).pendingBankDecisions() > 0 else { return }
         messagesPopup = true
     }

@@ -69,5 +69,12 @@ public struct BackupStatus: Codable, Sendable {
     public let lastSuccessAt: Date?; public let lastResult: String; public let localOnly: Bool
     /// Book files the last successful backup left out to stay within its budget (RD4); nil in older status files.
     public let excludedBooks: [BackupBookExclusion]?
-    public init(lastSuccessAt: Date?, lastResult: String, localOnly: Bool, excludedBooks: [BackupBookExclusion]? = nil) { self.lastSuccessAt = lastSuccessAt; self.lastResult = lastResult; self.localOnly = localOnly; self.excludedBooks = excludedBooks }
+    /// Dec 2026: media rows the last pooled backup wrote without their bytes. `mediaLost`: the file is gone from this phone and from the pool;
+    /// `mediaCloudOnly`: it sits in the shared iCloud folder and is not downloaded here, so the copy needs that folder to be whole.
+    /// nil in older status files and in backups that do not use the pool.
+    public let mediaLost: Int?; public let mediaCloudOnly: Int?
+    public init(lastSuccessAt: Date?, lastResult: String, localOnly: Bool, excludedBooks: [BackupBookExclusion]? = nil, mediaLost: Int? = nil, mediaCloudOnly: Int? = nil) {
+        self.lastSuccessAt = lastSuccessAt; self.lastResult = lastResult; self.localOnly = localOnly; self.excludedBooks = excludedBooks
+        self.mediaLost = mediaLost; self.mediaCloudOnly = mediaCloudOnly
+    }
 }

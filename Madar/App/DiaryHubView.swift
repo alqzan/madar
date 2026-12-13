@@ -652,14 +652,18 @@ private struct DiaryArchiveThumbnail<Content: View>: View {
         Group {
             if let image { content(Image(uiImage: image)) } else if failed, let fallback { fallback } else { Color.clear.frame(height: placeholderHeight) }
         }.task(id: id) {
-            guard image == nil else { return }
+            // A new photo id clears the old cover at once (no stale image under a new key); a failed read is retried for the new id.
+            image = nil; failed = false
             guard let data = try? service.archivePhoto(id) else { failed = true; return }
             let maxPixel = maxPixel
-            image = await Task.detached(priority: .utility) { () -> UIImage? in
+            let decoded = await Task.detached(priority: .utility) { () -> UIImage? in
                 let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: maxPixel]
                 guard let source = CGImageSourceCreateWithData(data as CFData, nil), let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return UIImage(data: data) }
                 return UIImage(cgImage: cg)
             }.value
+            // A cancelled task (the cell scrolled away or the id changed) must not write a stale image.
+            guard !Task.isCancelled else { return }
+            if let decoded { image = decoded } else { failed = true }
         }
     }
 }

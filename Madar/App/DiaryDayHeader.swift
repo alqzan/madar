@@ -98,7 +98,8 @@ struct DiaryDayHeader: View {
         .buttonStyle(.madarPlain).foregroundStyle(theme.accent)
         .disabled(stepping || (forward && shownDay >= today))
         .opacity(forward && shownDay >= today ? 0.3 : 1)
-        .accessibilityLabel(forward ? "اليوم التالي" : "اليوم السابق")
+        // The arrows skip empty days, so they name the next written page, not the next calendar day.
+        .accessibilityLabel(forward ? "المذكرة التالية" : "المذكرة السابقة")
         .accessibilityIdentifier(forward ? "diary-day-next" : "diary-day-previous")
     }
     /// The nearest written day (a line or a photo) before or after the one shown; after the last one it lands on today.

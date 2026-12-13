@@ -60,6 +60,8 @@ struct MoneyExpenseReading {
     var defaultMethodID: String?
     var merchants: [MoneyExpenseMerchant]
     var categories: [MoneyExpenseCategory]
+    /// The categories of the owner's latest confirmed purchases, newest first and without repeats: one-tap chips (at most five).
+    var recentCategoryIDs: [UUID] = []
     var envelopes: [MoneyHomeEnvelope]
     var cashCountedAtWithdrawal: Bool
     var diaryOn: Bool
@@ -152,12 +154,14 @@ extension AppMoneyService {
                 return MoneyExpenseCategory(id: category.id, name: category.name, spentMinor: limit?.spentMinor, limitMinor: limit?.limitMinor,
                     preferredCardID: preferred?.id, preferredCardName: preferred?.name)
             }
+        var recentCategories: [UUID] = []
+        for row in used { if let id = row.categoryID, liveCategoryIDs.contains(id), !recentCategories.contains(id) { recentCategories.append(id); if recentCategories.count == 5 { break } } }
         let start = home.cycle?.startDay.date(in: zone) ?? now.addingTimeInterval(-60 * 86_400)
         let nearby = try context.fetch(FetchDescriptor<MoneyTransaction>()).filter { $0.deletedAt == nil && $0.mergedInto == nil && ["expense", "fee"].contains($0.kind) && abs($0.eventAt.timeIntervalSince(now)) < 2 * 86_400 }
             .map { MoneyExpenseNearby(methodID: methodID($0), amountMinor: $0.amountMinor, currency: $0.currency, at: $0.eventAt, merchant: $0.merchant ?? $0.counterparty, fromMessage: $0.messageID != nil) }
         return .init(currency: home.currency, cycle: home.cycle, today: today, earliest: start, methods: methods,
             defaultMethodID: recentMethod ?? methods.first(where: { $0.kind != .cash })?.id ?? methods.first?.id,
-            merchants: merchants, categories: categories, envelopes: home.envelopes,
+            merchants: merchants, categories: categories, recentCategoryIDs: recentCategories, envelopes: home.envelopes,
             cashCountedAtWithdrawal: try settingStore.value(for: "mal.cashWithdrawalAsSpend") == .bool(true),
             diaryOn: app.values["notes.autoLines"]?.object?["mal"] != .bool(false), nearby: nearby, tripCurrency: trip?.currency, tripRate: trip?.fxRateToHome, tripEnvelopeID: trip?.journeyKey,
             merchantLearningIndex: learningIndex, merchantLearningThreshold: learningThreshold)

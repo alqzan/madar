@@ -74,7 +74,10 @@ struct MoneyExpenseView: View {
         return ExpenseEntry.headlineAfter(elapsedDays: cycle.elapsedDays, cycle.input, dailySpentMinor: cycle.spent,
             expenseDay: MadarCalendarDays.distance(from: cycle.startDay, to: day) + 1, dailyChargeMinor: split.dailyMinor)
     }
-    private var duplicate: Bool { reading?.nearby.contains { $0.methodID == methodID && $0.currency == inputCurrency && $0.amountMinor == minor && abs($0.at.timeIntervalSince(date)) <= 600 && ($0.merchant ?? "").trimmingCharacters(in: .whitespacesAndNewlines) == merchant.trimmingCharacters(in: .whitespacesAndNewlines) } == true && minor > 0 }
+    private var duplicate: Bool {
+        ExpenseEntry.isPossibleDuplicate(amountMinor: minor, currency: inputCurrency, merchant: merchant, at: date,
+            recorded: (reading?.nearby ?? []).map { .init(amountMinor: $0.amountMinor, currency: $0.currency, merchant: $0.merchant, at: $0.at) })
+    }
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
@@ -262,6 +265,17 @@ struct MoneyExpenseView: View {
                     .accessibilityIdentifier("money-expense-category")
                 Spacer()
             }
+            if r.recentCategoryIDs.count > 1 {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 6) {
+                        ForEach(r.recentCategoryIDs.compactMap { id in r.categories.first { $0.id == id } }) { c in
+                            Button { categoryID = c.id; categorySource = "manual" } label: { chip(c.name, selected: categoryID == c.id) }
+                                .accessibilityAddTraits(categoryID == c.id ? .isSelected : [])
+                                .accessibilityIdentifier("money-expense-category-chip-" + c.name)
+                        }
+                    }
+                }.scrollIndicators(.hidden)
+            }
             if categorySource == "learned" {
                 Text("اقتراح من اختياراتك السابقة؛ تقدر تغيّره لهذه العملية.").font(MadarTypography.fine()).foregroundStyle(theme.color("surplusText"))
             }
@@ -431,6 +445,7 @@ struct MoneyExpenseView: View {
             TextField("المبلغ، مع الكسور إن احتجت", text: $raw).keyboardType(.decimalPad).focused($field, equals: .amount)
                 .font(MadarTypography.body()).frame(minHeight: 44).accessibilityIdentifier("money-expense-precise-amount")
             DatePicker("وقت المصروف", selection: $date, in: r.earliest...app.prayerNow(), displayedComponents: [.date, .hourAndMinute]).font(MadarTypography.caption())
+                .environment(\.timeZone, app.activePlace.timeZone)
             MadarDateLabel(app.dateLabels(.containing(date, in: app.activePlace.timeZone)), primaryFont: MadarTypography.caption(), secondaryFont: MadarTypography.fine())
         }.padding(12).background(theme.surface)
     }

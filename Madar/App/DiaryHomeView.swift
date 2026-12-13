@@ -398,15 +398,31 @@ struct DiaryHomeView: View {
                     }
                 }
                 ForEach(allMemoryYears ? pages : Array(pages.prefix(3)), id: \.id) { page in
-                    memoryCard(page, snapshot: snapshot)
+                    memoryCard(page, snapshot: snapshot, isHero: page.id == pages.first?.id)
                         .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             }
         }
     }
 
-    private func memoryCard(_ page: DiaryDisplayDay, snapshot: DiaryHomeSnapshot) -> some View {
+    /// The memory's hero: its first photo, else its first video (the poster and its duration). Days with only a video or a recording still have one.
+    private func heroMedia(_ page: DiaryDisplayDay) -> DiaryDisplayMedia? {
+        page.media.first { $0.kind == "photo" && !$0.data.isEmpty } ?? page.media.first { $0.kind == "video" && $0.fileURL != nil }
+    }
+    @ViewBuilder private func heroView(_ media: DiaryDisplayMedia, page: DiaryDisplayDay) -> some View {
+        if media.kind == "video" {
+            DiaryVideoTile(media: media) { open(page.day) }
+        } else {
+            Color.clear.aspectRatio(16 / 10, contentMode: .fit).frame(maxWidth: .infinity)
+                .overlay { DiaryDataThumbnail(data: media.data, maxPixel: 900) { image in image.resizable().scaledToFill() } }
+                .clipShape(.rect(cornerRadius: 16)).accessibilityHidden(true)
+        }
+    }
+    /// One memory: the first one (`isHero`) opens with its hero picture; the others stay the compact row.
+    private func memoryCard(_ page: DiaryDisplayDay, snapshot: DiaryHomeSnapshot, isHero: Bool = false) -> some View {
         Button { open(page.day) } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                if isHero, let media = heroMedia(page) { heroView(media, page: page) }
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(service.yearsAgo(page.day, from: snapshot.today, hijri: snapshot.selection.match == .hijri))
@@ -414,6 +430,9 @@ struct DiaryHomeView: View {
                     if let words = excerpt(page) {
                         Text(words).font(DiaryType.writing).lineSpacing(4).lineLimit(typeSize.isAccessibilitySize ? nil : 3)
                             .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                    } else if !page.media.isEmpty {
+                        // A media-only memory names what the day holds (a photo, a recording, a video) instead of an empty card.
+                        Text(service.attachmentSummary(page.media.filter { $0.kind != "missing" })).font(DiaryType.label).foregroundStyle(theme.color("ink3Text"))
                     }
                     if page.photo == nil, page.missingPhotos > 0 {
                         // A photo the import did not carry is named, never invented.
@@ -423,11 +442,12 @@ struct DiaryHomeView: View {
                     MadarDateLabel(app.dateLabels(page.day, first: app.diaryFirstCalendar), primaryFont: DiaryType.label, secondaryFont: MadarTypography.fine())
                         .foregroundStyle(theme.color("ink3Text"))
                 }.frame(maxWidth: .infinity, alignment: .leading)
-                if let data = page.photo, !typeSize.isAccessibilitySize {
+                if let data = page.photo, !typeSize.isAccessibilitySize, !(isHero && heroMedia(page) != nil) {
                     DiaryDataThumbnail(data: data, maxPixel: 240) { image in
                         image.resizable().scaledToFill().frame(width: 72, height: 72).clipShape(.rect(cornerRadius: 12))
                     }.id(page.photoID?.uuidString ?? page.id).frame(width: 72, height: 72).accessibilityHidden(true)
                 }
+            }
             }
             .padding(12).frame(maxWidth: .infinity, alignment: .leading)
             .background(theme.surface, in: .rect(cornerRadius: 16))
@@ -442,7 +462,7 @@ struct DiaryHomeView: View {
         let exact = snapshot.selection.match == .gregorian || snapshot.selection.match == .hijri
         return !exact ? [] : snapshot.selection.days.compactMap { day in snapshot.days.first { $0.day == day } }
             .filter { $0.day < snapshot.today }
-            .filter { page in page.photo != nil || page.lines.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
+            .filter { $0.hasSavedContent }
     }
     /// The owner's own words first; a room's line only when nothing was written that day.
     private func excerpt(_ page: DiaryDisplayDay) -> String? {
@@ -512,7 +532,9 @@ struct DiaryHomeView: View {
             // Today is written on today's page, with the composer already grown. «أمس» pushes yesterday's own page with the cursor in it
             // (owner, 4 Dec 2026); the root harness keeps the old shape: today's composer started on that day.
             if let today = try? service.currentDay() {
-                if day == "yesterday", !rootToday { readerPreset = nil; readerPrompt = nil; readerExpandComposer = true; focusReaderComposer = true; readerEntryID = nil; readerEntryRouteID = nil; reader = today.adding(days: -1) }
+                // Owner, 13 Dec: a past page takes no new photos or voice, and its writing dock is today-only, so «أمس» opens the page
+                // without asking for a cursor that the page cannot show.
+                if day == "yesterday", !rootToday { readerPreset = nil; readerPrompt = nil; readerExpandComposer = false; focusReaderComposer = false; readerEntryID = nil; readerEntryRouteID = nil; reader = today.adding(days: -1) }
                 else { writeToday(today, expand: true, preset: day == "today" ? nil : day) }
             }
         }

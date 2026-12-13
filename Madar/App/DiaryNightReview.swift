@@ -102,7 +102,8 @@ struct DiaryNightReviewView: View {
         do {
             let id = UUID(), writing = try service.currentDay()
             try await service.saveDraft(id: id, text: question + "\n" + words, day: "today", margin: nil, writingDay: writing)
-            try await app.executeDiaryCommand("diary.commitDraft", payload: ["id": .string(id.uuidString)], id: id)
+            // The approval has its own command id: the bus replays a stored result for an id it already applied (13 Dec 2026, row 2).
+            try await app.executeDiaryCommand("diary.commitDraft", payload: ["id": .string(id.uuidString)], id: UUID())
             saved(); dismiss()
         } catch { failure = madarUserMessage(error) }
     }

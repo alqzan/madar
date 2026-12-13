@@ -322,6 +322,7 @@ import Darwin
         let directory = backupDirectory; let id = UUID()
         let previous = incremental ? entries.first(where: { $0.fileURL.pathExtension == "madarbackupset" })?.fileURL : nil
         var receipt: BackupReceipt
+        let mediaOutcome = MediaOutcomeBox()
         if pooled {
             receipt = try await background(cancellation) {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -329,8 +330,9 @@ import Darwin
                 let destination = directory.appendingPathComponent("Madar-\(formatter.string(from: now))-\(id.uuidString).madarbackupset")
                 let partial = destination.appendingPathExtension("partial")
                 defer { try? FileManager.default.removeItem(at: partial) }
-                try BackupArtifact.writePackageV3(records: archived, to: partial, poolRoot: directory, mediaStore: mediaStore, credential: credential,
-                                                  prefix: prefix, now: now, cancellation: cancellation, progress: progress)
+                let written = try BackupArtifact.writePackageV3(records: archived, to: partial, poolRoot: directory, mediaStore: mediaStore, credential: credential,
+                                                                prefix: prefix, now: now, cancellation: cancellation, progress: progress)
+                mediaOutcome.set(lost: written.lostMedia, cloudOnly: written.cloudOnlyMedia)
                 let hash = try BackupArtifact.fingerprint(file: partial)
                 try cancellation.check()
                 guard rename(partial.path, destination.path) == 0 else { throw DataError.invalidBackup }
@@ -379,7 +381,7 @@ import Darwin
         entries.append(receipt)
         try DurableFiles.encode(entries,to:catalogURL)
         if kind != .safety {
-            try DurableFiles.encode(BackupStatus(lastSuccessAt:now,lastResult:"success",localOnly:localOnly,excludedBooks:excludedBooks),to:statusURL)
+            try DurableFiles.encode(BackupStatus(lastSuccessAt:now,lastResult:"success",localOnly:localOnly,excludedBooks:excludedBooks,mediaLost:mediaOutcome.lost,mediaCloudOnly:mediaOutcome.cloudOnly),to:statusURL)
             try persistDeviceBackupStatus(at:now,result:"success")
         }
         try prune(entries, after: receipt, retaining: sourceHash)
@@ -411,7 +413,7 @@ import Darwin
     }
     private func recordFailure(_ error: any Error) throws {
         let previous = try status(); let result = error is CancellationError || (error as? BackupOperationError) == .cancelled ? "cancelled" : "failed"
-        try DurableFiles.encode(BackupStatus(lastSuccessAt:previous.lastSuccessAt,lastResult:result,localOnly:localOnly,excludedBooks:previous.excludedBooks),to:statusURL)
+        try DurableFiles.encode(BackupStatus(lastSuccessAt:previous.lastSuccessAt,lastResult:result,localOnly:localOnly,excludedBooks:previous.excludedBooks,mediaLost:previous.mediaLost,mediaCloudOnly:previous.mediaCloudOnly),to:statusURL)
     }
     private func persistDeviceBackupStatus(at date: Date,result: String) throws {
         let context = ModelContext(store.container); context.autosaveEnabled = false; let writer = try SettingsStore(context:context).writerIDForWrite(now:date)
@@ -553,4 +555,12 @@ import Darwin
         }
         return try RowMerger.reconciled(rows)
     }
+}
+
+/// Carries the pooled writer's media counts out of its background closure to the status file.
+final class MediaOutcomeBox: @unchecked Sendable {
+    private let lock = NSLock(); private var lostValue: Int?; private var cloudValue: Int?
+    func set(lost: Int, cloudOnly: Int) { lock.lock(); lostValue = lost; cloudValue = cloudOnly; lock.unlock() }
+    var lost: Int? { lock.lock(); defer { lock.unlock() }; return lostValue }
+    var cloudOnly: Int? { lock.lock(); defer { lock.unlock() }; return cloudValue }
 }

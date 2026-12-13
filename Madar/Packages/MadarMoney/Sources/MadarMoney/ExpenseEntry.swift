@@ -119,4 +119,22 @@ public enum ExpenseEntry {
         default: return digits(n) + " ريال"
         }
     }
+
+    /// A movement already on the books, as far as the duplicate check needs it.
+    public struct Recorded: Equatable, Sendable {
+        public var amountMinor: Int, currency: String, merchant: String?, at: Date
+        public init(amountMinor: Int, currency: String, merchant: String?, at: Date) { self.amountMinor = amountMinor; self.currency = currency; self.merchant = merchant; self.at = at }
+    }
+
+    /// «تبدو مسجّلة من قبل»: the same amount, in the same currency, for the same merchant (spacing and letter case aside),
+    /// within ten minutes either side of the entered time. The way of paying is not compared: a bank message and a hand entry
+    /// of one purchase often name different sources. Nothing without an amount is ever a duplicate.
+    public static func isPossibleDuplicate(amountMinor: Int, currency: String, merchant: String, at: Date, recorded: [Recorded]) -> Bool {
+        guard amountMinor > 0 else { return false }
+        func key(_ value: String?) -> String {
+            (value ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
+        }
+        let wanted = key(merchant)
+        return recorded.contains { $0.amountMinor == amountMinor && $0.currency == currency && key($0.merchant) == wanted && abs($0.at.timeIntervalSince(at)) <= 600 }
+    }
 }

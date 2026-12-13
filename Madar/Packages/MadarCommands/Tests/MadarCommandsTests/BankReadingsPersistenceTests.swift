@@ -187,6 +187,25 @@ import MadarMoney
         #expect(try f.repo.pairedTransfers().isEmpty)
     }
 
+    /// Dec 2026 (recovery plan «ج»): two dues with the same payee, amount and currency but different dates are closed by one payment each.
+    /// A payment that already closed one due never closes the second when the closing pass runs again.
+    @Test func onePaymentClosesOnlyOneOfTwoIdenticalDuesEvenAfterReprocessing() async throws {
+        let f = try ReadingFixture(); defer { f.clean() }; try await f.setup()
+        func tamara(_ when: String) async throws {
+            #expect(try await f.run("money.ingestBankMessage", ["text": .string("دفعة قادمة بقيمة 90.00 SAR لطلبك من متجر وهمي مستحقة خلال يومين. سددها الحين: https://tmra.pe/abc"), "sender": .string("Tamara"), "receivedAt": .string(when)], source: .shortcut).status == .applied)
+        }
+        // Both reminders were announced before the payment, so a payment fits either of them.
+        try await tamara("2026-10-10T09:00:00+03:00")
+        try await tamara("2026-10-12T09:00:00+03:00")
+        #expect(try f.repo.upcomingDues().count == 2)
+        #expect(try await f.run("money.ingestBankMessage", ["text": .string("تأكيد الدفع\nمن: Example Store\nبقيمة: 90.00 SAR\nفي: 13/10/2026"), "sender": .string("Tamara"), "receivedAt": .string("2026-10-13T14:00:00+03:00")], source: .shortcut).status == .applied)
+        #expect(try f.repo.upcomingDues().count == 1, "one payment, one closed due")
+        // Another message reruns the closing pass: the payment that closed the first due must not close the second.
+        #expect(try await f.run("money.ingestBankMessage", ["text": .string("تأكيد الدفع\nمن: Another Store\nبقيمة: 12.00 SAR\nفي: 13/10/2026"), "sender": .string("Tamara"), "receivedAt": .string("2026-10-13T15:00:00+03:00")], source: .shortcut).status == .applied)
+        #expect(try f.repo.upcomingDues().count == 1, "reprocessing must not let the same payment close the second due")
+        #expect(try f.repo.upcomingDues(includeClosed: true).compactMap(\.closedByTransactionID).count == 1)
+    }
+
     @Test func billAndReminderNoticesBecomeDuesSortedByDateAndAPaymentClosesOne() async throws {
         let f = try ReadingFixture(); defer { f.clean() }; try await f.setup()
         func tamara(_ amount: String, _ when: String) async throws {

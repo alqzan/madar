@@ -79,11 +79,13 @@ enum BahwTravelSheet: Identifiable {
     case question(TravelFix, Double)
     case manual
     case trip(PrayerTrip)
+    case status
     var id: String {
         switch self {
         case .question(let fix, _): "q-" + fix.city
         case .manual: "manual"
         case .trip(let trip): "t-" + trip.id.uuidString
+        case .status: "status"
         }
     }
 }
@@ -190,6 +192,8 @@ struct BahwLobbyView: View {
                 case .manual:
                     BahwTravelCitySheet(session: session, finished: { travelSheet = nil }) { travelSheet = nil }
                         .presentationDetents([.medium, .large])
+                case .status:
+                    BahwTravelStatusSheet(session: session, travel: travel, finished: { travelSheet = nil }) { travelSheet = .manual }
                 case .trip(let trip):
                     BahwTripSheet(session: session, trip: trip, legs: travel.legs, fix: travel.detectedFix(session),
                                   thresholdKm: travel.thresholdKm(session), manual: travel.isManual(session)) { travelSheet = nil }
@@ -239,7 +243,7 @@ struct BahwLobbyView: View {
     private func openTravel() {
         if let trip = travel.trip { travelSheet = .trip(trip); return }
         if travel.isManual(session) { travelSheet = .manual; return }
-        guard let fix = travel.awayFix(session) else { return }
+        guard let fix = travel.awayFix(session) else { travelSheet = .status; return }
         travelSheet = .question(fix, max(0, TravelRule.distanceKm(from: session.activePlace, to: fix.place) - TravelRule.homeRadiusKm))
     }
 
@@ -253,8 +257,9 @@ struct BahwLobbyView: View {
         let environment = ProcessInfo.processInfo.environment
         if !force, environment["MADAR_UI_STORE_ID"] != nil && environment["MADAR_UI_ATTENTION"] != "1" { return }
         #endif
-        // Unsorted messages have their own pop-up over every room (MadarRootView) and go first; the lobby sheet keeps balance checks only.
-        guard !session.messagesPopupShowing, force || service.pendingBankDecisions() == 0 else { return }
+        // Unsorted messages are a quiet counter (owner, 13 Dec 2026: no pop-up on open), so they never hold the lobby sheet back;
+        // the sheet keeps balance checks only. Only an inbox the owner opened himself pauses it.
+        guard !session.messagesPopupShowing else { return }
         var value = service.attention(includeReconcile: true, ignoringThrottle: force)
         value.moneyCount = 0
         guard !value.isEmpty, force || BahwAttentionMemory.isNew(value) else { return }

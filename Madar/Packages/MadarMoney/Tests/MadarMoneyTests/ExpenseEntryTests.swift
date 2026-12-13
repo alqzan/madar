@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import MadarMoney
 
@@ -109,5 +110,22 @@ struct ExpenseEntryTests {
         #expect(ExpenseEntry.riyalsSpent(amountMinor: 10_500, digits: w, fractional: f) == "105 ريالات")
         #expect(ExpenseEntry.riyalsSpent(amountMinor: 11_200, digits: w, fractional: f) == "112 ريالًا")
         #expect(ExpenseEntry.riyalsSpent(amountMinor: 1_850, digits: w, fractional: f) == "18.50 ريال")
+    }
+
+    /// Dec 2026: same amount + merchant within ten minutes (worked by hand: 600 s is inside, 601 s is outside).
+    @Test func possibleDuplicateNeedsSameAmountCurrencyMerchantAndTenMinutes() {
+        let t = Date(timeIntervalSince1970: 1_800_000_000)
+        let seen = [ExpenseEntry.Recorded(amountMinor: 1_850, currency: "SAR", merchant: "  مقهى  الميناء ", at: t)]
+        func check(_ minor: Int = 1_850, _ currency: String = "SAR", merchant: String = "مقهى الميناء", offset: TimeInterval = 0) -> Bool {
+            ExpenseEntry.isPossibleDuplicate(amountMinor: minor, currency: currency, merchant: merchant, at: t.addingTimeInterval(offset), recorded: seen)
+        }
+        #expect(check())
+        #expect(check(offset: 600) && check(offset: -600))
+        #expect(!check(offset: 601))
+        #expect(!check(1_851))
+        #expect(!check(1_850, "QAR"))
+        #expect(!check(merchant: "بقالة"))
+        #expect(!ExpenseEntry.isPossibleDuplicate(amountMinor: 0, currency: "SAR", merchant: "", at: t, recorded: [.init(amountMinor: 0, currency: "SAR", merchant: nil, at: t)]))
+        #expect(ExpenseEntry.isPossibleDuplicate(amountMinor: 500, currency: "SAR", merchant: "", at: t, recorded: [.init(amountMinor: 500, currency: "SAR", merchant: nil, at: t)]), "no merchant on both sides still matches on amount")
     }
 }

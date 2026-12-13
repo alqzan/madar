@@ -87,9 +87,19 @@ extension MediaFileStore {
     public func materializeFromCloud(sha256: String, size: Int, timeout: TimeInterval = 600) -> Bool {
         if exists(sha256: sha256, size: size) { return true }
         guard let tier = cloud, tier.waitForDownload(sha256: sha256, size: size, timeout: timeout) else { return false }
-        guard let identity = try? ingest(fileAt: tier.url(sha256: sha256), move: false) else { return false }
-        guard identity.sha256 == sha256, identity.size == size else { remove(sha256: identity.sha256); return false }
-        return true
+        // The shared bytes are verified in a private copy first. A shared file whose bytes do not match its name must never reach the local
+        // store: its hash may name a healthy local file (another row's medium), and only the copy is ever removed here.
+        guard let candidate = try? newIncomingURL() else { return false }
+        do {
+            try FileManager.default.copyItem(at: tier.url(sha256: sha256), to: candidate)
+            let (hash, actual) = try Self.hashFile(at: candidate)
+            guard hash == sha256, actual == size else { try? FileManager.default.removeItem(at: candidate); return false }
+            try adopt(incoming: candidate, sha256: sha256, size: size)
+            return true
+        } catch {
+            try? FileManager.default.removeItem(at: candidate)
+            return false
+        }
     }
 
     /// Starts a download in the background for a medium a reader found missing, once at a time per file, and tells observers when it lands.

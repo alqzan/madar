@@ -32,8 +32,17 @@ struct MoneyMessageDraft: Identifiable, Equatable {
     /// Exact match against a counterparty learned from a previously confirmed salary.
     var isSalarySuggestion = false
     var isBigExpense = false
+    /// The engine's own FX gap: a foreign amount with no rate on the movement, the trip, or the entered rates (MoneyMutationHandler confirm).
+    var needsRate = false
+    /// The merchant's usual category, offered only while the movement has none (a chosen one is never overridden).
+    var suggestedCategoryID: UUID? = nil
+    var suggestedCategoryName: String? = nil
+    /// The stored figures disagree with a fresh read of the message (an old draft that read a card tail): never one-tap approvable.
+    var disagreement: MoneyDraftRecheck.Disagreement? = nil
     /// A refund names the purchase it undoes (Phase 3): the linked one and the others it could be.
     var refund: MoneyRefundLink? = nil
+    /// A Tamara/Tabby instalment payment not yet tied to one of the owner's instalments: the engine links it alone only on an exact match.
+    var needsInstalmentLink = false
 }
 
 struct MoneyMessageStatement: Identifiable, Equatable {
@@ -47,6 +56,9 @@ struct MoneyMessageStatement: Identifiable, Equatable {
     var at: Date
     /// Statement minus the card's recorded purchases since the previous close; nil without a previous close.
     var differenceMinor: Int?
+    /// The printed currency; a statement in another currency than the card's account is never applied.
+    var currency: String? = nil
+    var currencyMismatch = false
 }
 
 struct MoneyMessageLook: Identifiable, Equatable {
@@ -118,9 +130,18 @@ extension AppMoneyService {
         let bigFrom = bigExpenseThreshold(cycle: try repo.cycle(at: now))
         func cardName(_ id: UUID?) -> String? { cards.first { $0.id == id }?.name }
         func accountName(_ id: UUID?) -> String? { accounts.first { $0.id == id }?.name }
-        let confirmable = MoneyMutationHandler.confirmableAsRead(rows.filter { $0.reviewState == "needsLook" && $0.messageID != nil }.map(\.id), container: app.container, now: now)
+        let confirmable = MoneyMutationHandler.confirmableAsRead(rows.filter { $0.reviewState == "needsLook" }.map(\.id), container: app.container, now: now)
         var drafts: [MoneyMessageDraft] = []
-        for row in rows where open.contains(row.reviewState) && row.messageID != nil {
+        let disagreements = (try? MoneyDraftRecheck.disagreements(in: context, timeZone: zone, home: home)) ?? [:]
+        // The merchant learning index is built once per read, not once per row.
+        let learnAfter = Int((try? SettingsStore(context: context).value(for: "mal.merchantLearnAfter").number) ?? 3)
+        let learning = MerchantCategoryLearning.makeIndex(samples: try repo.confirmedTransactions().map { row in
+            MerchantCategoryLearning.Sample(transactionID: row.id, merchant: row.merchant ?? row.counterparty,
+                categoryID: row.categoryID, categorySource: row.categorySource, kind: row.kind,
+                reviewState: row.reviewState, isDeleted: row.deletedAt != nil, isMerged: row.mergedInto != nil)
+        }, liveCategoryIDs: Set(categories.filter { $0.deletedAt == nil && $0.mergedInto == nil }.map(\.id)))
+        // Every open movement is listed, with or without a bank message (a manual draft too): the counter reads the same set.
+        for row in rows where open.contains(row.reviewState) {
             let message = row.messageID.flatMap { messagesByID[$0] }
             let dir = direction(row, message: message)
             var note: String?
@@ -133,26 +154,43 @@ extension AppMoneyService {
             let incomingBankDraft = row.source == "bank" && row.reviewState == "needsLook" && dir == .incoming
                 && (message?.kind == BankMessageKind.transferIn.rawValue || message?.kind == BankMessageKind.income.rawValue)
             let refundLink = MoneyPhase3Reader.refundLink(for: row, repo: repo, zone: zone)
-            let clear = row.reviewState == "needsLook" && resolvable && !incomingBankDraft && !big
+            // Same order as the engine's confirm: the movement's own rate, then the trip's, then an entered rate.
+            var needsRate = false
+            if row.currency != row.homeCurrency && row.rateAtTime == nil {
+                let tripRate = (try? repo.trip(at: row.eventAt)).flatMap { $0.currency == row.currency ? $0.fxRateToHome : nil }
+                let entered = (try? repo.enteredRate(for: row.currency, at: row.eventAt, home: row.homeCurrency)) ?? (try? repo.enteredRate(for: row.currency, at: now, home: row.homeCurrency))
+                needsRate = tripRate == nil && entered == nil
+            }
+            let disagreement = disagreements[row.id]
+            let clear = row.reviewState == "needsLook" && resolvable && !incomingBankDraft && !big && !needsRate && disagreement == nil
                 && (row.kind != "expense" || bigFrom != nil) && row.currency == home
+            let usual = row.categoryID == nil ? learning.result(for: row.merchant ?? row.counterparty ?? "", threshold: learnAfter).suggestedCategoryID : nil
             let salarySuggestion = incomingBankDraft && SalarySourceMatcher.matches(row.counterparty, learnedKeys: learnedSalarySources)
-            drafts.append(.init(id: row.id, sender: message?.sender ?? "", title: row.merchant ?? row.counterparty ?? Self.kindLabels[row.kind] ?? "حركة",
-                kindLabel: salarySuggestion ? "راتب مقترح" : Self.kindLabels[row.kind] ?? "حركة", payment: cardName(row.cardID) ?? accountName(row.fromAccountID ?? row.toAccountID),
+            let titleText: String = row.merchant ?? row.counterparty ?? Self.kindLabels[row.kind] ?? "حركة"
+            let kindText: String = salarySuggestion ? "راتب مقترح" : (Self.kindLabels[row.kind] ?? "حركة")
+            let usualName: String? = usual.flatMap { id in categories.first { $0.id == id }?.name }
+            drafts.append(.init(id: row.id, sender: message?.sender ?? "", title: titleText,
+                kindLabel: kindText, payment: cardName(row.cardID) ?? accountName(row.fromAccountID ?? row.toAccountID),
                 amountMinor: row.amountMinor, currency: row.currency, direction: dir, possibleDuplicate: row.reviewState == "possibleDuplicate",
                 note: note, clear: clear, at: row.eventAt, categoryID: row.categoryID, categoryName: categories.first { $0.id == row.categoryID }?.name,
                 canCategorize: ["expense", "fee", "withdrawal"].contains(row.kind) && !categories.isEmpty, isSalary: row.kind == "salary",
                 isIncomingBankDraft: incomingBankDraft, isSalarySuggestion: salarySuggestion,
-                isBigExpense: big && row.kind == "expense" && !row.ignoredFromBudget && row.obligationID == nil, refund: refundLink))
+                isBigExpense: big && row.kind == "expense" && !row.ignoredFromBudget && row.obligationID == nil, needsRate: needsRate,
+                suggestedCategoryID: usual, suggestedCategoryName: usualName, disagreement: disagreement, refund: refundLink,
+                needsInstalmentLink: row.kind == "repayment" && row.installmentID == nil))
         }
         drafts.sort { $0.clear == $1.clear ? $0.at > $1.at : !$0.clear }
         var statementCards: [MoneyMessageStatement] = []
         var looks: [MoneyMessageLook] = []
-        for message in messages where open.contains(message.status) && byMessage[message.id] == nil {
+        // The counter counts every open bank message; one whose movement is already settled still needs a decision here.
+        for message in messages where open.contains(message.status) && byMessage[message.id].map({ !open.contains($0.reviewState) }) ?? true {
             let parsed = message.parsedJSON.flatMap { try? JSONDecoder().decode(MoneyParsedFields.self, from: $0) }
             if message.kind == BankMessageKind.statement.rawValue, let parsed, let amount = parsed.statementDueMinor, let last4 = parsed.last4 {
                 let identity = CardStatements.identify(sender: message.sender, last4: last4, cards: cards.filter { $0.kind == "credit" }.map { .init(id: $0.id.uuidString, bank: $0.bank, last4: $0.last4, aliases: $0.aliases) })
                 var card: Card?
                 if case .known(let raw) = identity { card = cards.first { $0.id.uuidString == raw } }
+                let cardCurrency = card.flatMap { c in accounts.first { $0.id == c.accountID }?.currency }
+                let mismatch = parsed.currency != nil && cardCurrency != nil && parsed.currency != cardCurrency
                 var difference: Int?
                 if let card, let previous = statements.filter({ $0.cardID == card.id && $0.closeDate < message.receivedAt }).max(by: { $0.closeDate < $1.closeDate }) {
                     let recorded = rows.filter { $0.cardID == card.id && $0.reviewState == "ok" && $0.eventAt >= previous.closeDate && $0.eventAt < message.receivedAt }
@@ -160,7 +198,8 @@ extension AppMoneyService {
                     if recorded != amount { difference = amount - recorded }
                 }
                 statementCards.append(.init(id: message.id, sender: message.sender, cardName: card?.name, last4: last4, statementMinor: amount,
-                    minimumMinor: parsed.minimumDueMinor, due: parsed.dueDate.map { .containing($0, in: zone) }, at: message.receivedAt, differenceMinor: difference))
+                    minimumMinor: parsed.minimumDueMinor, due: parsed.dueDate.map { .containing($0, in: zone) }, at: message.receivedAt, differenceMinor: difference,
+                    currency: parsed.currency, currencyMismatch: mismatch))
             } else {
                 let first = message.text.split(whereSeparator: \.isNewline).prefix(3).joined(separator: " ")
                 looks.append(.init(id: message.id, sender: message.sender, excerpt: String(first.prefix(140)), at: message.receivedAt))
@@ -170,6 +209,11 @@ extension AppMoneyService {
             spentCount: spent.count, spentMinor: spent.reduce(0) { $0 + $1.homeAmountMinor },
             incomingCount: incoming.count, incomingMinor: incoming.reduce(0) { $0 + $1.homeAmountMinor },
             statements: statementCards.sorted { $0.at > $1.at }, drafts: drafts, looks: looks.sorted { $0.at > $1.at })
+    }
+
+    /// The instalments a draft payment could be linked to, provider match first (read-only; the link is made by the confirm command).
+    func loadInstalmentOptions(draftID: UUID) throws -> [MoneyInstalmentOption] {
+        try MoneyInstalmentChoices.options(forTransaction: draftID, in: ModelContext(app.container))
     }
 
     struct PastedBankMessages: Equatable {

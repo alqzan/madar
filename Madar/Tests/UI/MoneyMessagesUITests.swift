@@ -8,6 +8,13 @@ import UIKit
 
     func shot(_ app: XCUIApplication, _ name: String) { let a = XCTAttachment(screenshot: app.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a) }
 
+    /// Owner decision (14 Dec 2026): the statistics, guide and paste sit in the collapsed «التفاصيل» area.
+    private func expandDetails(_ app: XCUIApplication) { expandMessageDetails(app) }
+    /// Waits until the element's label holds `part` (the inbox fills in from the store after the first render).
+    private func waitForLabel(_ element: XCUIElement, _ part: String, timeout: TimeInterval = 10) -> Bool {
+        XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", part), object: element)], timeout: timeout) == .completed
+    }
+
     private func localCorpusSamples() throws -> [LocalCorpusLine] {
         guard ProcessInfo.processInfo.environment["MADAR_TEST_OWNER_BANK_CORPUS"] == "1" else {
             throw XCTSkip("Owner bank corpus requires MADAR_TEST_OWNER_BANK_CORPUS=1.")
@@ -44,7 +51,7 @@ import UIKit
         let search = app.textFields["settings-search"]; XCTAssertTrue(search.waitForExistence(timeout: 10)); search.tap(); search.typeText("المال")
         let money = app.buttons["money-open"]; XCTAssertTrue(money.waitForExistence(timeout: 5)); money.tap()
         let tray = app.descendants(matching: .any)["money-pending"]; XCTAssertTrue(tray.waitForExistence(timeout: 10)); tray.tap()
-        let draft = app.otherElements["money-draft-مخبز الحي"].firstMatch
+        let draft = app.descendants(matching: .any)["money-draft-مخبز الحي"].firstMatch
         let chip = draft.buttons["money-draft-category"]
         XCTAssertTrue(chip.waitForExistence(timeout: 10), app.debugDescription)
         for _ in 0..<7 where !chip.isHittable { app.swipeUp(velocity: .slow) }
@@ -70,7 +77,7 @@ import UIKit
         app.buttons["money-open"].tap()
         let reopenedTray = app.descendants(matching: .any)["money-pending"]; XCTAssertTrue(reopenedTray.waitForExistence(timeout: 10)); reopenedTray.tap()
         XCTAssertTrue(app.descendants(matching: .any)["money-messages-review"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.otherElements["money-draft-مخبز الحي"].exists, "The approval persists")
+        XCTAssertFalse(app.descendants(matching: .any)["money-draft-مخبز الحي"].exists, "The approval persists")
     }
 
     func testDeleteFailureShowsDeleteMessageAndKeepsDraftForRetry() throws {
@@ -85,9 +92,10 @@ import UIKit
         let money = app.buttons["money-open"]; XCTAssertTrue(money.waitForExistence(timeout: 5)); money.tap()
         let tray = app.descendants(matching: .any)["money-pending"]; XCTAssertTrue(tray.waitForExistence(timeout: 10)); tray.tap()
         let draft = app.descendants(matching: .any)["money-draft-مخبز الحي"]
-        let delete = draft.buttons["money-draft-delete"]
-        XCTAssertTrue(delete.waitForExistence(timeout: 10), app.debugDescription)
-        delete.tap()
+        let more = draft.buttons["money-draft-more"]
+        XCTAssertTrue(more.waitForExistence(timeout: 10), app.debugDescription)
+        more.tap()
+        app.buttons["money-draft-delete"].tap()
         let note = app.staticTexts["money-draft-delete-error"]
         XCTAssertTrue(note.waitForExistence(timeout: 8), app.debugDescription)
         XCTAssertEqual(note.label, "تعذّر حذف الحركة.")
@@ -95,7 +103,8 @@ import UIKit
         XCTAssertTrue(note.isHittable, app.debugDescription)
         XCTAssertTrue(draft.exists, "A failed delete must leave the draft available")
         shot(app, "AU-73-draft-delete-failure-L")
-        draft.buttons["money-draft-delete"].tap()
+        draft.buttons["money-draft-more"].tap()
+        app.buttons["money-draft-delete"].tap()
         XCTAssertTrue(draft.waitForNonExistence(timeout: 10), app.debugDescription)
     }
 
@@ -113,6 +122,7 @@ import UIKit
         let tray = app.descendants(matching: .any)["money-pending"]; XCTAssertTrue(tray.waitForExistence(timeout: 10)); tray.tap()
         XCTAssertTrue(app.staticTexts["money-messages-title"].waitForExistence(timeout: 10))
 
+        expandDetails(app)
         let paste = app.descendants(matching: .any)["money-messages-paste"]
         for _ in 0..<8 where !paste.isHittable { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(paste.isHittable, app.debugDescription)
@@ -147,7 +157,7 @@ import UIKit
         XCTAssertTrue(app.staticTexts["money-messages-title"].waitForExistence(timeout: 10))
         let review = app.descendants(matching: .any)["money-messages-review"]
         let clear = app.buttons["money-confirm-clear"]
-        XCTAssertTrue(review.label.contains("٦"), review.label)
+        XCTAssertTrue(waitForLabel(review, "٦", timeout: 40), review.label)
         XCTAssertTrue(app.descendants(matching: .any)["money-statement"].exists)
         let statementCard = app.descendants(matching: .any)["money-statement-card-preview"]
         XCTAssertTrue(statementCard.exists)
@@ -165,10 +175,12 @@ import UIKit
         clear.tap()
         XCTAssertTrue(clear.waitForNonExistence(timeout: 10))
         for _ in 0..<5 where !app.buttons["money-messages-close"].isHittable { app.swipeDown(velocity: .fast) }
-        XCTAssertTrue(review.label.contains("٤"), review.label)
+        XCTAssertTrue(waitForLabel(review, "٤"), review.label)
+        expandDetails(app)
         let spent = app.descendants(matching: .any)["money-messages-spent"]
+        XCTAssertTrue(spent.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(spent.label.contains("٢") && spent.label.contains("٦٠٫٥٠"), spent.label)
-        let incoming = app.otherElements["money-draft-سالم"].buttons["money-draft-confirm"]
+        let incoming = app.descendants(matching: .any)["money-draft-سالم"].buttons["money-draft-confirm"]
         for _ in 0..<4 where !incoming.isHittable { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(incoming.isHittable); incoming.tap()
         let confirmIncome = app.buttons["اعتمده كدخل"]; XCTAssertTrue(confirmIncome.waitForExistence(timeout: 5)); confirmIncome.tap()
@@ -218,7 +230,7 @@ import UIKit
         XCTAssertTrue(suggestion.waitForExistence(timeout: 10), app.debugDescription)
         for _ in 0..<5 { app.swipeDown(velocity: .slow) }
         shot(app, "M5-V27-msg-salary-source-L")
-        let suggestionCard = app.otherElements["money-draft-شركة المدار"].firstMatch
+        let suggestionCard = app.descendants(matching: .any)["money-draft-شركة المدار"].firstMatch
         let suggestedMenu = suggestionCard.buttons["money-draft-confirm"]
         XCTAssertTrue(suggestedMenu.waitForExistence(timeout: 5)); suggestedMenu.tap()
         XCTAssertTrue(app.buttons["راجع الراتب المقترح"].waitForExistence(timeout: 5))
@@ -303,4 +315,48 @@ import UIKit
         XCTAssertTrue(tray.waitForExistence(timeout: 10), "The large inbox can return to the money room")
     }
 
+
+    /// Every tappable inbox control is at least 44 points and lies inside the window at the edges too (scrolled through).
+    func testInboxTargetsAreAtLeast44PointsInsideTheWindow() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_MONEY_FIXTURE": "messages",
+            "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-16T20:00:00+03:00"]
+        app.launch()
+        let tab = app.buttons["tab-customize"]; XCTAssertTrue(tab.waitForExistence(timeout: 20)); tab.tap()
+        let search = app.textFields["settings-search"]; XCTAssertTrue(search.waitForExistence(timeout: 10)); search.tap(); search.typeText("المال")
+        let money = app.buttons["money-open"]; XCTAssertTrue(money.waitForExistence(timeout: 5)); money.tap()
+        let tray = app.descendants(matching: .any)["money-pending"]; XCTAssertTrue(tray.waitForExistence(timeout: 10)); tray.tap()
+        XCTAssertTrue(app.staticTexts["money-messages-title"].waitForExistence(timeout: 10))
+        let window = app.windows.firstMatch.frame
+        let identifiers = ["money-draft-confirm", "money-draft-category", "money-draft-more", "money-draft-select",
+                           "money-confirm-clear", "money-look-ignore", "money-look-reveal", "money-messages-reveal", "money-messages-close"]
+        var checked = 0
+        for _ in 0..<8 {
+            for identifier in identifiers {
+                for element in app.descendants(matching: .any).matching(identifier: identifier).allElementsBoundByIndex where element.isHittable {
+                    let frame = element.frame
+                    XCTAssertGreaterThanOrEqual(frame.width, 44, identifier)
+                    XCTAssertGreaterThanOrEqual(frame.height, 44, identifier)
+                    XCTAssertGreaterThanOrEqual(frame.minX, window.minX, identifier)
+                    XCTAssertLessThanOrEqual(frame.maxX, window.maxX, identifier)
+                    XCTAssertGreaterThanOrEqual(frame.minY, window.minY, identifier)
+                    XCTAssertLessThanOrEqual(frame.maxY, window.maxY, identifier)
+                    checked += 1
+                }
+            }
+            app.swipeUp(velocity: .slow)
+        }
+        XCTAssertGreaterThan(checked, 0, "No inbox control was reachable to measure")
+    }
+}
+
+/// Opens the collapsed «التفاصيل» area of the inbox (shared by the inbox and money-rule tests).
+func expandMessageDetails(_ app: XCUIApplication) {
+    let button = app.buttons["التفاصيل"].firstMatch
+    let label = button.exists ? button : app.staticTexts["التفاصيل"].firstMatch
+    for _ in 0..<8 where !label.isHittable { app.swipeUp(velocity: .slow) }
+    label.tap()
+    // The area is open once its guide button exists; one tap only (a second tap would land on the guide link).
+    XCTAssertTrue(app.buttons["دليل إعداد الاختصار وفحص الوصول"].waitForExistence(timeout: 8), "The collapsed details area did not open")
 }

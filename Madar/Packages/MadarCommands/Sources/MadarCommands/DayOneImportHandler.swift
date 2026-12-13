@@ -69,6 +69,8 @@ public struct DayOneBatchSummary: Codable, Equatable, Sendable {
     var before: [DataRecord] = []
     var pageOrigins: [String: String] = [:]
     public var undoneAt: Date?
+    /// Lines an undo kept because the owner changed them (or revised them) after the import; they count as the owner's from then on.
+    public var keptLines: [UUID]? = nil
 }
 
 public struct DayOneReceipt: Equatable, Sendable {
@@ -117,13 +119,14 @@ public struct DayOneReceipt: Equatable, Sendable {
         let summaries = Dictionary(uniqueKeysWithValues: importedBatches.compactMap { batch in
             (try? JSONDecoder().decode(DayOneBatchSummary.self, from: batch.summaryJSON)).map { (batch.id, $0) }
         })
+        let keptLines = Set(summaries.values.flatMap { $0.keptLines ?? [] })
         var result: [String: (Entry, DayOneMerge.Existing)] = [:]
         for row in entries where row.sourceBranch.isEmpty {
             guard let id = row.sourceID else { continue }
             let batchID = row.importBatchID
             let importedAt = batchID.flatMap { summaries[$0]?.undoneAt } ?? batchID.flatMap { batches[$0]?.finishedAt } ?? row.createdAt
             let backfillEditState = batchID.flatMap { summaries[$0]?.tagBackfills?.first(where: { $0.entryID == row.id })?.editedInMadar }
-            let edited = revised.contains(row.id.uuidString) || backfillEditState == true || row.updatedAt > importedAt.addingTimeInterval(1)
+            let edited = revised.contains(row.id.uuidString) || backfillEditState == true || keptLines.contains(row.id) || row.updatedAt > importedAt.addingTimeInterval(1)
             result[id] = (row, .init(hash: row.sourceHash, editedInMadar: edited, tags: row.tags))
         }
         return result
@@ -149,7 +152,8 @@ public struct DayOneReceipt: Equatable, Sendable {
     static func complete(_ state: MediaState, store: MediaFileStore?) -> Bool {
         guard state.state == "ok" else { return false }
         guard state.storage == Media.fileStorage, let store else { return true }
-        return store.exists(sha256: state.sha256, size: state.size)
+        // A file the device evicted, but the shared copy holds, is complete too: a re-import must not read and convert it again.
+        return store.exists(sha256: state.sha256, size: state.size) || store.isInCloud(sha256: state.sha256, size: state.size)
     }
 
     public static func preview(_ plan: DayOnePlan, choice: DayOneMerge.Choice = .automatic, context: ModelContext,
@@ -163,6 +167,7 @@ public struct DayOneReceipt: Equatable, Sendable {
                                     uniquingKeysWith: { first, _ in first })
         var preview = DayOnePreview(); preview.skipped = plan.skipped
         var days = Set<GregorianDay>(), media: [String: DayOneMediaRef] = [:], tags: [String] = [], firsts: [String] = []
+        var resumable: [String: DayOneMediaRef] = [:]
         for entry in plan.entries {
             var action = DayOneMerge.action(hash: entry.hash, existing: existing[entry.sourceID]?.state, choice: choice, incomingTags: entry.tags)
             if action == .keepBoth, branches.contains(entry.sourceID + ":" + entry.hash) { action = .same }
@@ -181,6 +186,8 @@ public struct DayOneReceipt: Equatable, Sendable {
             case .same: preview.same += 1
             case .keepMine: preview.keepMine += 1
             }
+            // An entry already here (text matches) still owes its incomplete attachments; see the commit's media pass.
+            if [.same, .keepMine].contains(action), existing[entry.sourceID] != nil { for ref in entry.media { resumable[ref.key] = ref } }
             guard [.add, .update, .keepBoth, .backfillTags].contains(action) else { continue }
             let day = [.update, .backfillTags].contains(action)
                 ? ((try? GregorianDay(existing[entry.sourceID]?.row.dayKey ?? "")) ?? env.key(entry).day)
@@ -189,6 +196,15 @@ public struct DayOneReceipt: Equatable, Sendable {
             if action != .backfillTags { for ref in entry.media { media[ref.key] = ref } }
             for tag in entry.tags where !tags.contains(tag) { tags.append(tag) }
             if action != .backfillTags, let first = entry.tags.first, !firsts.contains(first) { firsts.append(first) }
+        }
+        if !resumable.isEmpty {
+            let current = try mediaSnapshot(context)
+            for (key, ref) in resumable where media[key] == nil {
+                if let row = current.live[key], complete(row, store: store) { continue }
+                let stable = StableIdentity.uuid(for: "DayOneMedia:" + key)
+                if current.live[key] == nil, let deletedAt = current.tombstoned[stable], !revivable(deletedAt, undone[stable]) { continue }
+                media[key] = ref
+            }
         }
         preview.days = days.sorted()
         let snapshot = media.isEmpty ? MediaSnapshot() : try mediaSnapshot(context)
@@ -256,11 +272,16 @@ public struct DayOneReceipt: Equatable, Sendable {
             if let row = try batch(batchID, context) { row.summaryJSON = try JSONEncoder().encode(summary) }
             try context.save()
             let contentWriting = plan.entries.filter { [.add, .update, .keepBoth].contains(preview.actions[$0.sourceID]) }
+            // An entry already here whose text matches still owes its attachments: a file that stayed «missing» is brought in again.
+            // Its complete attachments are left alone, and so are entries the owner deleted (they are not in `existing`).
+            let existing = try existingEntries(context)
+            let resuming = plan.entries.filter { [.same, .keepMine].contains(preview.actions[$0.sourceID]) && existing[$0.sourceID] != nil }
             var owner: [String: String] = [:]
-            for entry in contentWriting { for ref in entry.media where owner[ref.key] == nil { owner[ref.key] = entry.sourceID } }
-            var seen = Set<String>()
-            let refs = contentWriting.flatMap(\.media).filter { seen.insert($0.key).inserted }
+            for entry in contentWriting + resuming { for ref in entry.media where owner[ref.key] == nil { owner[ref.key] = entry.sourceID } }
             let snapshot = try mediaSnapshot(context), undone = try undoneRows(context)
+            var seen = Set<String>()
+            let incomplete = resuming.flatMap(\.media).filter { ref in !(snapshot.live[ref.key].map { complete($0, store: store) } ?? false) }
+            let refs = (contentWriting.flatMap(\.media) + incomplete).filter { seen.insert($0.key).inserted }
             for ref in refs {
                 let key = ref.key, stable = StableIdentity.uuid(for: "DayOneMedia:" + key)
                 let note = DayOneBatchSummary.Missing(kind: ref.kind, key: key, entry: owner[key] ?? "")
@@ -569,23 +590,62 @@ public struct DayOneReceipt: Equatable, Sendable {
     /// One undo for the whole batch: rows it created are tombstoned, rows it changed or revived get their previous
     /// record back, and pages it relabelled return to their origin. Pages it created stay (empty), relabelled native,
     /// so writing on those days is never blocked by a tombstoned page.
-    public static func undo(batch id: UUID, context: ModelContext, now: Date, writer: String) throws {
+    /// Undoes one import batch. Returns how many imported lines were kept because the owner changed them after the import (or revised
+    /// them): those lines, their parents and every attachment they or another live row still name are not deleted.
+    @discardableResult
+    public static func undo(batch id: UUID, context: ModelContext, now: Date, writer: String) throws -> Int {
         guard let batch = try context.fetch(FetchDescriptor<ImportBatch>()).first(where: { $0.id == id }), batch.kind == "dayOne" else { throw DataError.invalidValue("import batch") }
         var summary = try JSONDecoder().decode(DayOneBatchSummary.self, from: batch.summaryJSON)
-        guard summary.undoneAt == nil else { return }
-        func tombstone<T: MadarRecordModel>(_ type: T.Type, _ model: String, deleted: ReferenceWritableKeyPath<T, Date?>, updated: ReferenceWritableKeyPath<T, Date>) throws {
-            let ids = Set(summary.created[model] ?? [])
+        guard summary.undoneAt == nil else { return 0 }
+        // The owner's changes are anything after the batch finished (plus one second for writes of the same moment).
+        let importedAt = batch.finishedAt ?? batch.startedAt
+        let limit = importedAt.addingTimeInterval(1)
+        let createdEntries = Set(summary.created["Entry"] ?? [])
+        let createdMedia = Set(summary.created["Media"] ?? [])
+        let updatedEntries = Set(summary.before.filter { $0.model == "Entry" }.map(\.id))
+        let allEntries = try context.fetch(FetchDescriptor<Entry>())
+        let liveEntries = allEntries.filter { $0.deletedAt == nil && $0.mergedInto == nil }
+        // A revision names the line it replaces: the owner changed that line.
+        let revisedParents = Set(liveEntries.compactMap { $0.source == "revision" ? $0.sourceID.flatMap(UUID.init(uuidString:)) : nil })
+        // Attachments the owner changed after the import (a missing file filled in place): the lines naming them stay with them.
+        let changedMedia = Set(try context.fetch(FetchDescriptor<Media>()).filter { createdMedia.contains($0.id) && $0.deletedAt == nil && $0.updatedAt > limit }.map(\.id))
+        func namesChangedMedia(_ row: Entry) -> Bool { !changedMedia.isDisjoint(with: row.attachmentMediaIDs + (row.mediaID.map { [$0] } ?? [])) }
+        var keptCreated = Set<UUID>()
+        for row in liveEntries where createdEntries.contains(row.id) && (row.updatedAt > limit || revisedParents.contains(row.id) || namesChangedMedia(row)) {
+            keptCreated.insert(row.id)
+        }
+        // A line the import updated, that the owner changed later: its earlier version is not written back over their change.
+        var keptUpdated = Set<UUID>()
+        for row in liveEntries where updatedEntries.contains(row.id) && (row.updatedAt > limit || revisedParents.contains(row.id)) {
+            keptUpdated.insert(row.id)
+        }
+        let kept = keptCreated.union(keptUpdated)
+        summary.keptLines = Array(kept)
+        // Everything still live after the undo keeps its attachments and its project.
+        var retainedMedia = changedMedia, retainedProjects = Set<UUID>()
+        for row in liveEntries where !createdEntries.contains(row.id) || keptCreated.contains(row.id) {
+            retainedMedia.formUnion(row.attachmentMediaIDs)
+            if let audio = row.mediaID { retainedMedia.insert(audio) }
+            if let project = row.projectID { retainedProjects.insert(project) }
+        }
+        func tombstone<T: MadarRecordModel>(_ type: T.Type, _ model: String, deleted: ReferenceWritableKeyPath<T, Date?>, updated: ReferenceWritableKeyPath<T, Date>,
+                                           keep: Set<UUID> = []) throws {
+            let ids = Set(summary.created[model] ?? []).subtracting(keep)
             // A row the owner already deleted keeps its own tombstone, so a re-import never revives it.
             for row in try context.fetch(FetchDescriptor<T>()) where ids.contains(row.id) && row[keyPath: deleted] == nil {
                 row[keyPath: deleted] = now; row[keyPath: updated] = StableIdentity.monotonic(now: now, previous: row[keyPath: updated])
             }
         }
-        try tombstone(Entry.self, "Entry", deleted: \.deletedAt, updated: \.updatedAt)
-        try tombstone(Media.self, "Media", deleted: \.deletedAt, updated: \.updatedAt)
-        try tombstone(Project.self, "Project", deleted: \.deletedAt, updated: \.updatedAt)
+        try tombstone(Entry.self, "Entry", deleted: \.deletedAt, updated: \.updatedAt, keep: keptCreated)
+        try tombstone(Media.self, "Media", deleted: \.deletedAt, updated: \.updatedAt, keep: retainedMedia)
+        try tombstone(Project.self, "Project", deleted: \.deletedAt, updated: \.updatedAt, keep: retainedProjects)
+        // Undo writes the batch's earlier versions back, but never over a row the owner deleted or changed after the import.
         func restore<T: MadarRecordModel>(_ type: T.Type, _ model: String, updated: ReferenceWritableKeyPath<T, Date>) throws {
             let records = Dictionary(summary.before.filter { $0.model == model }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            for row in try context.fetch(FetchDescriptor<T>()) { if let record = records[row.id] { try row.apply(record); row[keyPath: updated] = StableIdentity.monotonic(now: now, previous: row[keyPath: updated]) } }
+            for row in try context.fetch(FetchDescriptor<T>()) {
+                guard let record = records[row.id], row.deletedAt == nil, row[keyPath: updated] <= limit else { continue }
+                try row.apply(record); row[keyPath: updated] = StableIdentity.monotonic(now: now, previous: row[keyPath: updated])
+            }
         }
         try restore(Entry.self, "Entry", updated: \.updatedAt)
         try restore(Media.self, "Media", updated: \.updatedAt)
@@ -609,6 +669,7 @@ public struct DayOneReceipt: Equatable, Sendable {
         summary.undoneAt = now
         batch.summaryJSON = try JSONEncoder().encode(summary); batch.status = "cancelled"; batch.updatedAt = StableIdentity.monotonic(now: now, previous: batch.updatedAt); batch.writerID = writer
         try context.save()
+        return kept.count
     }
 
     static func normalized(_ name: String) -> String { name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }

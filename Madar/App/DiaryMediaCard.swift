@@ -18,8 +18,12 @@ struct DiaryMediaCard: View {
     @State private var findingPhoto = false
     /// The day page opens its photo viewer (swipe through the day, comment); elsewhere a photo opens on its own.
     var openPhoto: ((DiaryDisplayMedia) -> Void)? = nil
+    /// Re-reads the day's attachments (the page reloads; a file that arrived from iCloud or became readable shows up).
+    var onRetry: (() -> Void)? = nil
     @Environment(\.roomTheme) private var theme
     @State private var preview: DiaryPreview?
+    /// The stored video open in the in-app viewer (a video opened from this card).
+    @State private var videoOpen: DiaryVideoOpen?
     @State private var error: String?
     private var playback: DiaryPlayback { app.diaryPlayback }
     private var playing: Bool { playback.activeID == media.id && playback.playing }
@@ -126,6 +130,24 @@ struct DiaryMediaCard: View {
                             .font(DiaryType.label).frame(maxWidth: .infinity, minHeight: 44)
                     }.buttonStyle(.madarPlain).accessibilityIdentifier("diary-transcribe-" + media.id.uuidString)
                 }
+            } else if media.kind == "video", let url = media.fileURL {
+                // The poster and the duration sit on the page; the tap opens the in-app viewer, not a one-off file preview.
+                DiaryVideoTile(media: media) { videoOpen = .init(url: url) }
+            } else if media.kind == "unavailable" {
+                // The rest of the day stays usable; this card says why the file is not here and offers one retry.
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(media.availability == "waitingCloud" ? "ينتظر تنزيله من iCloud" : "تعذّرت قراءة هذا المرفق على هذا الجهاز",
+                          systemImage: media.availability == "waitingCloud" ? "icloud.and.arrow.down" : "exclamationmark.triangle")
+                        .font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk)
+                    if let onRetry {
+                        Button { onRetry() } label: {
+                            Label("أعِد المحاولة", systemImage: "arrow.clockwise").font(DiaryType.label).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(Rectangle())
+                        }.buttonStyle(.madarPlain).accessibilityIdentifier("diary-media-retry-" + media.id.uuidString)
+                    }
+                }
+                .padding(.horizontal, 14).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
+                .overlay { RoundedRectangle(cornerRadius: 12).stroke(theme.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3])) }
+                .accessibilityElement(children: .contain).accessibilityIdentifier("diary-media-unavailable")
             } else if media.kind == "missing" {
                 // N01: the export referenced this file but the entry has no copy of it. Never invented; a photo can be looked for in
                 // the Photos library by the entry's time (owner, 10 Dec 2026), and a fresh export fills it on its own.
@@ -159,6 +181,7 @@ struct DiaryMediaCard: View {
             }
             .onChange(of: transcript) { _, value in voice?.loadExistingTranscript(media, text: value) }
             .sheet(item: $preview) { item in DiaryQuickLook(url: item.url).onDisappear { try? FileManager.default.removeItem(at: item.url.deletingLastPathComponent()) } }
+            .fullScreenCover(item: $videoOpen) { open in DiaryVideoViewer(app: app, url: open.url, title: media.title) }
             .onDisappear { if playback.activeID == media.id { playback.stop() } }
     }
     /// The recording's own options (language, a language download, converting again) behind one small «⋯» in the player.
@@ -214,6 +237,7 @@ struct DiaryMediaCard: View {
         }
     }
     private func open() {
+        if media.kind == "video", let url = media.fileURL { videoOpen = .init(url: url); return }
         if let id = media.assetID, let asset = DiaryPhotoLibrary.asset(id) {
             Task {
                 if let data = await DiaryPhotoLibrary.data(asset) { show(data) } else { show(media.data) }

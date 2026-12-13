@@ -552,6 +552,49 @@ import MadarInbox
         #expect(MoneyCommandPayload.integer(.number(9_007_199_254_740_992)) == nil)
         #expect(MoneyCommandPayload.integer(.string("9007199254740993")) == nil)
     }
+    /// Recovery plan §4 «اختبار عودة الثقة»: ten synthetic messages arrive, the owner approves two, reopens the store, and the books hold
+    /// exactly those two. An OTP, an ad, a message without an amount and a repeat never become money.
+    @Test func tenMessagesApproveTwoReopenAndTheBooksHoldExactlyTwo() async throws {
+        let f = try MoneyFixture(); defer { f.clean() }; try await f.setup()
+        let messages = [
+            "شراء مدى\n*3333\n12.00 SAR\nمن: مقهى الصباح\n2026-10-16 08:00",
+            "شراء مدى\n*3333\n45.50 SAR\nمن: بقالة الحي\n2026-10-16 09:00",
+            "شراء مدى\n*3333\n130.00 SAR\nمن: محطة الوقود\n2026-10-16 10:00",
+            "شراء مدى\n*3333\n8.25 SAR\nمن: مخبز\n2026-10-16 11:00",
+            "استرجاع مبلغ\n*3333\n20.00 SAR\nمن: متجر الكتب\n2026-10-16 12:00",
+            "شراء مدى\n*3333\n12.00 SAR\nمن: مقهى الصباح\n2026-10-16 08:00",   // the same message sent twice
+            "شراء مدى\n*3333\nمن: متجر\n2026-10-16 13:00",                      // no amount
+            "رمز التحقق 482913 لا تشاركه مع أحد",                                     // OTP
+            "عرض خاص! خصم 50% على جميع المنتجات هذا الأسبوع",                        // ad
+        ]
+        for text in messages { _ = try await f.ingest(text) }
+        func state() throws -> (drafts: [MoneyTransaction], confirmed: [MoneyTransaction]) {
+            let rows = try ModelContext(f.container).fetch(FetchDescriptor<MoneyTransaction>()).filter { $0.deletedAt == nil && $0.mergedInto == nil }
+            return (rows.filter { $0.reviewState != "ok" }, rows.filter { $0.reviewState == "ok" })
+        }
+        let before = try state()
+        #expect(before.confirmed.isEmpty, "nothing reaches the books before the owner approves")
+        // Four clear purchases and one refund wait for approval; the resent message is flagged as a possible duplicate, never silently
+        // counted twice; the message without an amount, the OTP and the ad leave no row at all.
+        #expect(before.drafts.count == 6)
+        #expect(before.drafts.map(\.amountMinor).sorted() == [825, 1_200, 1_200, 2_000, 4_550, 13_000])
+        #expect(before.drafts.filter { $0.reviewState == "possibleDuplicate" }.map(\.amountMinor) == [1_200])
+        #expect(before.drafts.filter { $0.kind == "refund" }.map(\.amountMinor) == [2_000])
+        let candidates = before.drafts.filter { $0.kind == "expense" && $0.reviewState == "needsLook" }.sorted { $0.eventAt < $1.eventAt }
+        #expect(candidates.count == 4, "the four clear purchases wait for approval")
+        let approved = Array(candidates.prefix(2))
+        for row in approved { #expect(try await f.run("money.confirmTransaction", ["id": .string(row.id.uuidString)]).status == .applied) }
+        // Reopen: a new context reads the same store.
+        let after = try state()
+        #expect(Set(after.confirmed.map(\.id)) == Set(approved.map(\.id)), "exactly the two approved purchases are in the books")
+        let spent = after.confirmed.reduce(0) { $0 + $1.amountMinor }
+        #expect(spent == approved.reduce(0) { $0 + $1.amountMinor })
+        #expect(try f.basis().inAccountMinor == 2_010_000 - spent, "the balance moved by exactly the two approved amounts")
+        // Approving the same two again changes nothing.
+        for row in approved { _ = try await f.run("money.confirmTransaction", ["id": .string(row.id.uuidString)]) }
+        #expect(try state().confirmed.count == 2)
+    }
+
     @Test func partialRefundsReturnEveryOriginalAllocationAndHomeHalala() async throws {
         let f = try MoneyFixture(); defer { f.clean() }; try await f.setup()
         let context = ModelContext(f.container), envelope = Envelope(); envelope.name = "هدف"; context.insert(envelope); try context.save()
@@ -589,6 +632,117 @@ import MadarInbox
         _ = try await f.run("system.undo", ["undoToken": .string(deletion.uuidString)])
         #expect(try f.basis().owedMinor == 20_000); #expect(try f.basis().inAccountMinor == 1_990_000)
     }
+    /// Dec 2026 (recovery plan «ج» 4): the inbox's confirm button sends only the row id. An unambiguous instalment is found by the engine.
+    @Test func anInstalmentDraftConfirmedWithOnlyItsIDLinksTheProvidersOneExactItem() async throws {
+        let f = try MoneyFixture(); defer { f.clean() }; try await f.setup()
+        let context = ModelContext(f.container), obligation = Obligation(), exact = InstallmentItem(), other = InstallmentItem()
+        obligation.kind = "installment"; obligation.provider = "Tamara"; obligation.totalMinor = 50_000
+        exact.obligationID = obligation.id; exact.amountMinor = 20_000; exact.seq = 1; exact.dueDate = f.now
+        other.obligationID = obligation.id; other.amountMinor = 30_000; other.seq = 2; other.dueDate = f.now.addingTimeInterval(30 * 86_400)
+        context.insert(obligation); context.insert(exact); context.insert(other); try context.save()
+        _ = try await f.ingest("تمارا قسط\n*1111\n200.00 SAR\n2026-10-16 12:00")
+        let row = try f.transaction()
+        #expect(try await f.run("money.confirmTransaction", ["id": .string(row.id.uuidString)]).status == .applied)
+        let items = try ModelContext(f.container).fetch(FetchDescriptor<InstallmentItem>()).sorted { $0.seq < $1.seq }
+        #expect(items[0].paidMinor == 20_000 && items[0].paidTransactionID == row.id, "the one item with exactly that amount left takes the payment")
+        #expect(items[1].paidMinor == 0)
+    }
+
+    @Test func twoEqualInstalmentItemsWithoutANumberAreNotGuessed() async throws {
+        let f = try MoneyFixture(); defer { f.clean() }; try await f.setup()
+        let context = ModelContext(f.container), obligation = Obligation()
+        obligation.kind = "installment"; obligation.provider = "Tamara"; obligation.totalMinor = 40_000
+        context.insert(obligation)
+        for seq in 1...2 { let item = InstallmentItem(); item.obligationID = obligation.id; item.amountMinor = 20_000; item.seq = seq; item.dueDate = f.now.addingTimeInterval(Double(seq) * 86_400); context.insert(item) }
+        try context.save()
+        _ = try await f.ingest("تمارا قسط\n*1111\n200.00 SAR\n2026-10-16 12:00")
+        let row = try f.transaction()
+        #expect(try await f.run("money.confirmTransaction", ["id": .string(row.id.uuidString)]).status == .rejected)
+    }
+
+    /// Dec 2026: «اختر القسط». Where the engine will not guess, the owner's pick (obligationID + installmentID) links and approves in one command.
+    @Test func theOwnersPickLinksTheChosenOfTwoEqualInstalmentItemsAndTheOtherStaysUnpaid() async throws {
+        let f = try MoneyFixture(); defer { f.clean() }; try await f.setup()
+        let context = ModelContext(f.container), obligation = Obligation(), other = Obligation()
+        obligation.kind = "installment"; obligation.provider = "Tamara"; obligation.name = "تمارا"; obligation.totalMinor = 40_000
+        other.kind = "installment"; other.provider = "Tabby"; other.name = "تابي"; other.totalMinor = 30_000
+        context.insert(obligation); context.insert(other)
+        var items: [InstallmentItem] = []
+        for seq in 1...2 { let item = InstallmentItem(); item.obligationID = obligation.id; item.amountMinor = 20_000; item.seq = seq; item.dueDate = f.now.addingTimeInterval(Double(seq) * 86_400); context.insert(item); items.append(item) }
+        let small = InstallmentItem(); small.obligationID = other.id; small.amountMinor = 5_000; small.seq = 1; small.dueDate = f.now; context.insert(small)
+        let tabbyFit = InstallmentItem(); tabbyFit.obligationID = other.id; tabbyFit.amountMinor = 25_000; tabbyFit.seq = 2; tabbyFit.dueDate = f.now.addingTimeInterval(9 * 86_400); context.insert(tabbyFit)
+        try context.save()
+        _ = try await f.ingest("تمارا قسط\n*1111\n200.00 SAR\n2026-10-16 12:00")
+        let row = try f.transaction()
+        #expect(try await f.run("money.confirmTransaction", ["id": .string(row.id.uuidString)]).status == .rejected)
+        // The list: the message's provider first; an item with less left than the payment is not offered; nothing is written by listing.
+        let options = try MoneyInstalmentChoices.options(forTransaction: row.id, in: ModelContext(f.container))
+        #expect(options.map(\.itemID) == [items[0].id, items[1].id, tabbyFit.id], "Tamara's two items by due date, then Tabby's one that fits")
+        #expect(options.map(\.providerMatch) == [true, true, false] && options.first?.remainingMinor == 20_000)
+        #expect(try f.transaction(row.id).reviewState == "needsLook")
+        // An item of another obligation than the one named is refused, and nothing is paid.
+        #expect(try await f.run("money.confirmTransaction", ["id": .string(row.id.uuidString), "obligationID": .string(other.id.uuidString), "installmentID": .string(items[1].id.uuidString)]).status == .rejected)
+        #expect(try ModelContext(f.container).fetch(FetchDescriptor<InstallmentItem>()).allSatisfy { $0.paidMinor == 0 })
+        #expect(try await f.run("money.confirmTransaction", ["id": .string(row.id.uuidString), "obligationID": .string(obligation.id.uuidString), "installmentID": .string(items[1].id.uuidString)]).status == .applied)
+        let paid = try ModelContext(f.container).fetch(FetchDescriptor<InstallmentItem>()).sorted { $0.seq < $1.seq }.filter { $0.obligationID == obligation.id }
+        #expect(paid[1].paidMinor == 20_000 && paid[1].paidTransactionID == row.id && paid[0].paidMinor == 0, "only the chosen item is paid")
+        let confirmed = try f.transaction(row.id)
+        #expect(confirmed.reviewState == "ok" && confirmed.obligationID == obligation.id && confirmed.installmentID == items[1].id)
+    }
+
+    @Test func aPartialInstalmentPaymentIsNeverLinkedByGuessing() async throws {
+        let f = try MoneyFixture(); defer { f.clean() }; try await f.setup()
+        let context = ModelContext(f.container), obligation = Obligation(), item = InstallmentItem()
+        obligation.kind = "installment"; obligation.provider = "Tamara"; obligation.totalMinor = 40_000
+        item.obligationID = obligation.id; item.amountMinor = 40_000; item.dueDate = f.now
+        context.insert(obligation); context.insert(item); try context.save()
+        _ = try await f.ingest("تمارا قسط\n*1111\n200.00 SAR\n2026-10-16 12:00")
+        let row = try f.transaction()
+        #expect(try await f.run("money.confirmTransaction", ["id": .string(row.id.uuidString)]).status == .rejected, "200 of 400 left: the owner chooses the item")
+        #expect(try ModelContext(f.container).fetch(FetchDescriptor<InstallmentItem>()).first?.paidMinor == 0)
+    }
+
+    /// Dec 2026 (recovery plan «د» 1): a card tail on its own line never reaches the draft row or the batch total as money.
+    @Test func aCardTailLineNeverBecomesTheDraftAmountOrTheBatchTotal() async throws {
+        let f = try MoneyFixture(); defer { f.clean() }; try await f.setup()
+        _ = try await f.ingest("شراء مدى\nبطاقة *1111\nQAR 18.50\nلدى: مقهى الميناء\n2026-10-16 12:00")
+        let row = try f.transaction()
+        #expect(row.amountMinor == 1850, "read \(row.amountMinor)")
+        #expect(row.currency == "QAR")
+        let drafts = try ModelContext(f.container).fetch(FetchDescriptor<MoneyTransaction>()).filter { $0.deletedAt == nil && $0.source == "bank" }
+        #expect(drafts.count == 1 && drafts.reduce(0) { $0 + $1.amountMinor } == 1850, "the batch total is the one real amount")
+    }
+
+    /// Dec 2026: an old draft that holds a card tail as its amount is flagged read-only, and a healthy draft is not.
+    @Test func aDraftWhoseStoredAmountDisagreesWithAFreshReadIsFlaggedAndNothingIsWritten() async throws {
+        let f = try MoneyFixture(); defer { f.clean() }; try await f.setup()
+        _ = try await f.ingest("شراء 40.00 SAR\nبطاقة *1111\nلدى: مقهى الميناء\n2026-10-16 12:00")
+        let context = ModelContext(f.container)
+        let row = try #require(try context.fetch(FetchDescriptor<MoneyTransaction>()).first { $0.source == "bank" })
+        #expect(try MoneyDraftRecheck.disagreements(in: context).isEmpty, "a correct draft agrees with its own message")
+        let before = row.amountMinor
+        row.amountMinor = 111_100   // what the old parser stored when it read the tail as money
+        try context.save()
+        let found = try #require(try MoneyDraftRecheck.disagreements(in: context)[row.id])
+        #expect(found.storedMinor == 111_100 && found.readMinor == before && found.readCurrency == "SAR")
+        #expect(row.amountMinor == 111_100, "the check never rewrites the record")
+    }
+
+    @Test func anInstalmentDraftWithTwoProvidersLeavesTheChoiceToTheOwner() async throws {
+        let f = try MoneyFixture(); defer { f.clean() }; try await f.setup()
+        let context = ModelContext(f.container)
+        for index in 0..<2 {
+            let obligation = Obligation(), item = InstallmentItem()
+            obligation.kind = "installment"; obligation.provider = "Tamara"; obligation.name = "تمارا \(index)"; obligation.totalMinor = 120_000
+            item.obligationID = obligation.id; item.amountMinor = 40_000; item.dueDate = f.now
+            context.insert(obligation); context.insert(item)
+        }
+        try context.save()
+        _ = try await f.ingest("تمارا قسط\n*1111\n200.00 SAR\n2026-10-16 12:00")
+        let row = try f.transaction()
+        #expect(try await f.run("money.confirmTransaction", ["id": .string(row.id.uuidString)]).status == .rejected, "ambiguous: never guess which obligation")
+    }
+
     @Test func obligationsAreReservedBeforeDueAndPaymentIsBudgetNeutral() async throws {
         let f = try MoneyFixture(); defer { f.clean() }; try await f.setup()
         let context = ModelContext(f.container), bill = Obligation(), loan = Obligation(), item = InstallmentItem()
@@ -703,6 +857,18 @@ import MadarInbox
         #expect(after.owedMinor == 0)
         #expect(debt.creditMinor == 15_000)
         #expect(after.netMinor - before.netMinor == 30_000, "F01: the card refund increases the owner's net by the full amount")
+    }
+
+    /// Dec 2026 (recovery plan «د»): a statement printed in another currency than the card's account never becomes that account's debt.
+    @Test func statementInAnotherCurrencyStaysInReviewAndWritesNoDebt() async throws {
+        let f = try MoneyFixture(); defer { f.clean() }; try await f.setup()
+        let foreign = "كشف حساب البطاقة *4444\nالمبلغ المستحق: 100.00 USD\nالحد الأدنى: 5.00 USD\nتاريخ الاستحقاق: 2026-11-05"
+        _ = try await f.run("money.ingestBankMessage", ["text": .string(foreign), "sender": .string("Bank")], source: .shortcut, at: f.now.addingTimeInterval(-3 * 86_400))
+        let message = try #require(try ModelContext(f.container).fetch(FetchDescriptor<BankMessage>()).first { $0.kind == "statement" })
+        #expect(try await f.run("money.applyStatement", ["id": .string(message.id.uuidString)]).status == .rejected)
+        let context = ModelContext(f.container)
+        #expect(try context.fetch(FetchDescriptor<Statement>()).filter { $0.deletedAt == nil }.isEmpty, "100 USD must not become 100.00 SAR owed")
+        #expect(try context.fetch(FetchDescriptor<BankMessage>()).first { $0.id == message.id }?.status == "needsLook")
     }
 
     /// F07: a statement message updates its card once, keyed by (card, estimated close day); a second message within

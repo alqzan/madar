@@ -182,7 +182,7 @@ public enum BankMessageParser {
         // Al Rajhi: «مدفوعات وزارة الداخلية-المخالفات المرورية … رقم الفاتورة: N» is a government bill paid.
         if matches(t, #"^\s*مدفوعات\s+"#) { return .billPayment }
         if has(t, ["استرداد نقدي", "استرجاع نقدي", "cashback", "cash back", "cash-back", "مكافأة نقدية"]) { return .cashback }
-        if has(t, ["استرداد", "refund", "مرتجع"]) || matches(t, #"استرجاع\s+عملية|عملية\s+استرجاع|تم\s+اعادة\s+مبلغ"#)
+        if has(t, ["استرداد", "refund", "مرتجع"]) || matches(t, #"استرجاع\s+عملية|عملية\s+استرجاع|تم\s+اعادة\s+مبلغ|استرجاع\s+مبلغ|تم\s+استرجاع|مبلغ\s+مسترد|مبلغ\s+مسترجع"#)
             // Al Rajhi: «تم اضافة مبلغ بقيمة SAR N الى بطاقة *1234 من <merchant>»: a credit from a merchant onto the card.
             || matches(t, #"اضافة\s+مبلغ\s+بقيمة[^\n]*الى\s+بطاقة"#) || matches(t, #"رد\s+فائض\s+اكتتاب"#) { return .refund }
         if has(t, ["راتب", "salary", "payroll"]) { return .salary }
@@ -259,6 +259,8 @@ public enum BankMessageParser {
         if has(t, ["عرض", "خصم حصري", "اشترك", "offer", "promo", "لإلغاء الاشتراك"]) { return .marketing }
         // My-dream: greetings and rewards with no movement phrase above are notices.
         if matches(t, #"عزيزي\s+العميل|عميلنا\s+العزيز|مبروك|rewards|خصم\s+خاص|Current\s+balance"#) { return .marketing }
+        // A balance and nothing else is a notice: it never creates an expense or a review row.
+        if matches(t, #"^\s*(?:رصيدك|رصيد\s+حسابك|your\s+(?:current\s+|available\s+)?balance)"#) { return .marketing }
         return .unknown
     }
 
@@ -480,7 +482,14 @@ public enum BankMessageParser {
             result.amountMinor = minor; result.currency = homeCurrency
         }
         if kind == .bnplInstalment {
-            result.provider = has(t, ["تمارا", "tamara", "tmra.pe"]) || (sender?.lowercased().contains("tamara") ?? false) ? "Tamara" : "Tabby"
+            // Dec 2026: the provider needs evidence (a brand word, the sender, or a layout only that provider prints); with none it stays nil
+            // instead of defaulting to Tabby, because the instalment link trusts it.
+            let senderName = sender?.lowercased() ?? ""
+            let tamara = has(t, ["تمارا", "tamara", "tmra.pe"]) || senderName.contains("tamara")
+                || matches(t, #"(?:دفعة\s+قادمة|دفعتك)\s+بقيمة|(?m)^\s*تأكيد\s+الدفع[ \t]*\n[\s\S]*?بقيمة\s*:"#)
+            let tabby = has(t, ["تابي", "tabby"]) || senderName.contains("tabby")
+                || matches(t, #"(?i)purchase\s+at\s+.+?\s+is\s+confirmed|^\s*Your\s+.+?\s+payment\s+of\b"#)
+            result.provider = tamara ? "Tamara" : tabby ? "Tabby" : nil
             if let pair = firstTwo(#"(?i)(?:القسط|الدفعة|دفعة|قسط|payment|instalment|installment)\s*(?:رقم\s*)?(\d{1,2})\s*(?:من|of|/)\s*(\d{1,2})"#, in: t),
                let n = Int(pair.0), let m = Int(pair.1), n >= 1, m >= n { result.instalmentNumber = n; result.instalmentCount = m }
             if let rest = labelledAmount(t, ["المبلغ المتبقي", "الرصيد المتبقي", "المتبقي", "Remaining balance", "Remaining"], exponents) { result.remainingMinor = rest.minor }
@@ -532,6 +541,11 @@ public enum BankMessageParser {
                                                      ("ريال يمني", "YER"), ("ريال إيراني", "IRR"), ("دينار أردني", "JOD"), ("دينار عراقي", "IQD"),
                                                      ("دينار جزائري", "DZD"), ("دينار تونسي", "TND"), ("دينار ليبي", "LYD"), ("جنيه مصري", "EGP"),
                                                      ("جنيه إسترليني", "GBP"), ("ليرة تركية", "TRY"), ("دولار أمريكي", "USD"),
+                                                     ("جنيه استرليني", "GBP"), ("ين ياباني", "JPY"), ("روبية هندية", "INR"), ("دولار كندي", "CAD"),
+                                                     ("دولار أسترالي", "AUD"), ("دولار استرالي", "AUD"), ("فرنك سويسري", "CHF"), ("يوان صيني", "CNY"),
+                                                     ("ليرة سورية", "SYP"), ("ليرة لبنانية", "LBP"), ("يورو", "EUR"),
+                                                     ("ر.ق", "QAR"), ("د.إ", "AED"), ("د.ب", "BHD"), ("د.أ", "JOD"), ("د.ع", "IQD"), ("ر.ع", "OMR"), ("ج.م", "EGP"),
+                                                     ("€", "EUR"), ("£", "GBP"), ("₺", "TRY"), ("₹", "INR"), ("US$", "USD"), ("QR", "QAR"),
                                                      ("ر.س", "SAR"), ("ريال", "SAR"), ("SAR", "SAR"), ("SR", "SAR"), ("USD", "USD"), ("دولار", "USD"),
                                                      ("JPY", "JPY"), ("KWD", "KWD"), ("د.ك", "KWD"), ("BHD", "BHD"), ("OMR", "OMR"), ("QAR", "QAR"),
                                                      ("AED", "AED"), ("EUR", "EUR"), ("GBP", "GBP"), ("EGP", "EGP")]
@@ -573,24 +587,78 @@ public enum BankMessageParser {
         return (String(text[amount]), code)
     }
 
+    /// A card or account tail («*3317», «بطاقة:3317», «ending 3317», «1234*») is an identifier, never money. Its digits become «#»
+    /// (same length, so every range still lines up with the original text) before amounts are looked for.
+    static func maskingTails(_ text: String, codes: String) -> String {
+        // Digits followed by a currency name and nothing numeric for the rest of the line are an amount («Card 1000 SAR»), not a tail;
+        // «*3317 QAR 18.50» keeps its tail because the currency belongs to the number after it.
+        let tail = #"(\d{3,6})(?!\d|[.,]\d)(?!\h*(?:\#(codes))(?![A-Za-z])[^\n\d]*(?:\n|\z))"#
+        let card = #"(\d{4})(?!\d|[.,]\d)(?!\h*(?:\#(codes))(?![A-Za-z])[^\n\d]*(?:\n|\z))"#
+        let patterns = [
+            // A marker glued to its digits: «*3317», «•3317», «x3317». A bullet or star followed by a space is a list mark, not a tail.
+            #"(?:[*•٭]+|(?<![A-Za-z])[xX]+)"# + tail,
+            #"(?<![\d.,])"# + tail + #"[*•٭]+"#,
+            // A card tail is exactly four digits.
+            #"(?<![\p{L}])(?:بطاقة|ببطاقة|للبطاقة|البطاقة|Card)\h*(?:رقم\h*)?[:：#]?\h*(?:[*•٭xX]+)?"# + card,
+            #"(?<![\p{L}])(?:بحساب|للحساب|الحساب|حساب|Acct|Account|A/C)\h*(?:رقم\h*)?[:：#]?\h*(?:[*•٭xX]+)?"# + tail,
+            #"(?:ending(?:\h+(?:in|with))?|المنتهية\h*ب|المنتهي\h*ب|تنتهي\h*ب)\h*[:：]?\h*(?:[*•٭xX]+)?"# + tail,
+        ]
+        let masked = NSMutableString(string: text)
+        for pattern in patterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { continue }
+            for match in regex.matches(in: masked as String, range: NSRange(location: 0, length: masked.length)).reversed() {
+                let digits = match.range(at: 1)
+                guard digits.location != NSNotFound else { continue }
+                masked.replaceCharacters(in: digits, with: String(repeating: "#", count: digits.length))
+            }
+        }
+        return masked as String
+    }
+
+    /// «QR» also names a scan code and Saudi QR payments. It counts as Qatari riyals only in a message that is plainly Qatari, or beside a
+    /// decimal amount that no other currency name follows («شراء عبر QR 50 ريال» stays 50 riyals).
+    static func qrReadsAsMoney(_ rawNumber: String, text: String, after: Substring, codes: String) -> Bool {
+        if matches(text, #"قطر|Qatar|QNB|الدوحة|Doha|ر\.ق|QAR"#) { return true }
+        guard rawNumber.contains(".") else { return false }
+        return after.range(of: #"^\h*(?:\#(codes))(?![A-Za-z])"#, options: [.regularExpression, .caseInsensitive]) == nil
+    }
+
+    /// The number in a bank message: thousands commas, an optional dot fraction. A number glued to another digit group
+    /// or to a decimal comma («18,50») is not read at all: it goes to review instead of becoming a different amount.
+    static let numberPattern = #"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"#
+    static let numberBounds = (before: #"(?<![\d.,])"#, after: #"(?!\d|[.,]\d)"#)
+
     /// "42.00 SAR", "SAR 42", "بـ 18.50 ر.س", "15,000.00 ريال" → minor units by the currency's exponent.
     static func amounts(_ text: String, _ exponents: CurrencyExponents) -> [(minor: Int, currency: String, range: Range<String.Index>)] {
-        let number = #"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"#
         let (words, codes) = currencyTokens(exponents)
-        let pattern = "(?:\(number)\\s*(\(codes))(?![A-Za-z]))|(?:(?<![A-Za-z])(\(codes))\\s*\(number))"
+        let number = numberBounds.before + numberPattern + numberBounds.after
+        // Horizontal space only: a line break between a number and a currency name must never join two fields.
+        let pattern = "(?:\(number)\\h*(\(codes))(?![A-Za-z]))|(?:(?<![A-Za-z])(\(codes))\\h*\(number))"
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return [] }
-        let ns = text as NSString
-        return regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).compactMap { match in
-            func group(_ i: Int) -> String? { match.range(at: i).location == NSNotFound ? nil : ns.substring(with: match.range(at: i)) }
-            guard let raw = group(1) ?? group(4), let rawWord = group(2) ?? group(3),
-                  case let word = rawWord.split(whereSeparator: \.isWhitespace).joined(separator: " "),
-                  let code = words.first(where: { $0.0.caseInsensitiveCompare(word) == .orderedSame })?.1,
-                  let exp = exponents.exponent(code), let minor = minorUnits(raw, exponent: exp),
-                  let range = Range(match.range, in: text) else { return nil }
-            // «50 ريال سوداني»: an adjective the table does not know must not fall back to the bare word's currency.
-            if group(2) != nil, nationalityNouns.contains(word), followedByNationality(text, after: range.upperBound) { return nil }
-            return (minor, code, range)
+        var scanned = maskingTails(text, codes: codes)
+        // A «QR» that is not money is blanked (same length) and the text is scanned again, so «QR 50 ريال» still reads «50 ريال».
+        for _ in 0..<6 {
+            let ns = scanned as NSString
+            var rejected: NSRange?
+            let found: [(minor: Int, currency: String, range: Range<String.Index>)] = regex.matches(in: scanned, range: NSRange(location: 0, length: ns.length)).compactMap { match in
+                func group(_ i: Int) -> String? { match.range(at: i).location == NSNotFound ? nil : ns.substring(with: match.range(at: i)) }
+                guard let raw = group(1) ?? group(4), let rawWord = group(2) ?? group(3),
+                      case let word = rawWord.split(whereSeparator: \.isWhitespace).joined(separator: " "),
+                      let code = words.first(where: { $0.0.caseInsensitiveCompare(word) == .orderedSame })?.1,
+                      let exp = exponents.exponent(code), let minor = minorUnits(raw, exponent: exp),
+                      let range = Range(match.range, in: text) else { return nil }
+                if word.caseInsensitiveCompare("QR") == .orderedSame, !qrReadsAsMoney(raw, text: text, after: text[range.upperBound...], codes: codes) {
+                    if rejected == nil { rejected = match.range(at: group(2) != nil ? 2 : 3) }
+                    return nil
+                }
+                // «50 ريال سوداني»: an adjective the table does not know must not fall back to the bare word's currency.
+                if group(2) != nil, nationalityNouns.contains(word), followedByNationality(text, after: range.upperBound) { return nil }
+                return (minor, code, range)
+            }
+            guard let rejected else { return found }
+            scanned = (scanned as NSString).replacingCharacters(in: rejected, with: String(repeating: " ", count: rejected.length))
         }
+        return []
     }
 
     /// Decimal text → minor units without floating point.
@@ -620,11 +688,31 @@ public enum BankMessageParser {
         }.map { ($0.minor, $0.currency) }
     }
 
+    /// The first amount that follows the label on its line, so «المبلغ المستحق 500 SAR، الحد الأدنى 25 SAR» gives each label its
+    /// own figure. An amount printed just before its label («500 SAR المبلغ المستحق») is still accepted.
     static func labelledAmount(_ text: String, _ labels: [String], _ exponents: CurrencyExponents) -> (minor: Int, currency: String)? {
         for line in text.split(separator: "\n").map(String.init) where has(line, labels) {
-            if let amount = amounts(line, exponents).first { return (amount.minor, amount.currency) }
+            guard let label = labels.compactMap({ labelRange(in: line, $0) }).min(by: { $0.lowerBound < $1.lowerBound }) else { continue }
+            let found = amounts(line, exponents)
+            if let after = found.first(where: { $0.range.lowerBound >= label.upperBound }) { return (after.minor, after.currency) }
+            // An amount printed before its label («SAR 5,000.00 هو المبلغ المستحق») still belongs to it, unless another field's label
+            // sits before it or between it and this label (then it is that field's figure).
+            if found.count == 1, let only = found.first, only.range.upperBound <= label.lowerBound {
+                let around = line[..<only.range.lowerBound] + " " + line[only.range.upperBound..<label.lowerBound]
+                if !fieldLabels.contains(where: { around.localizedCaseInsensitiveContains($0) }) { return (only.minor, only.currency) }
+            }
         }
         return nil
+    }
+
+    private static let fieldLabels = ["المبلغ المستحق", "مبلغ الكشف", "الحد الأدنى", "Statement balance", "Minimum", "Amount due", "بما يعادل", "ما يعادل",
+                                      "equivalent", "المبلغ بالريال", "المبلغ المطلوب", "المتبقي", "Remaining", "الرصيد"]
+
+    private static func labelRange(in line: String, _ label: String) -> Range<String.Index>? {
+        if label.unicodeScalars.allSatisfy({ $0.isASCII }) {
+            return line.range(of: "(?<![A-Za-z])" + NSRegularExpression.escapedPattern(for: label) + "(?![A-Za-z])", options: [.regularExpression, .caseInsensitive])
+        }
+        return line.range(of: label, options: .caseInsensitive)
     }
 
     /// A merchant line: «من Shml», «لـEHSAN», «At: NOON». A value that starts with a digit or «*» is an account, not a merchant.

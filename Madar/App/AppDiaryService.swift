@@ -30,6 +30,8 @@ struct DiaryDisplayDay: Identifiable, Sendable {
     var editable: Set<String> = []
     /// Current text-only diary lines whose full revision family can be deleted and restored safely.
     var deletable: Set<String> = []
+    /// Line id → the real moment a line was added later to a day that had already passed (`ink == "late"`): its first write, never the day's own time.
+    var added: [String: Date] = [:]
     /// The first line with words: an imported photo-only entry has an empty text and must not hide the next line.
     var excerpt: String {
         let written = lines.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -38,6 +40,13 @@ struct DiaryDisplayDay: Identifiable, Sendable {
     }
     /// Photos an import referenced but did not contain (N01: shown as missing, never invented).
     var missingPhotos: Int { media.filter { $0.kind == "missing" && $0.contentType == "photo" }.count }
+    /// One definition of «a day with content» on the page (the archive's `DiaryDaySummary.hasSavedContent` counts the same things):
+    /// the owner's own writing or a margin note, or any attachment the archive holds, so a video-only or audio-only day counts.
+    var hasSavedContent: Bool {
+        let roomKinds: Set<String> = ["quran", "mal", "mihbara", "habits", "salah"]
+        let wrote = lines.contains { !roomKinds.contains($0.kind) && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        return wrote || photo != nil || media.contains { $0.kind != "missing" }
+    }
 }
 struct DiaryLobbySummary {
     let count: Int
@@ -421,16 +430,29 @@ struct DiaryDayReadConfiguration: Sendable {
             mediaRows = try context.fetch(descriptor)
         }
         let mediaByID = Dictionary(mediaRows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let ownRecordingIDs = Set(entries.compactMap(\.mediaID))
         var attachments: [DiaryDisplayMedia] = []
         for (entry, id) in mediaLinks {
             try Task.checkCancellation()
-            if let row = mediaByID[id] {
-                if let data = row.content() {
-                    let levels = row.audioLevelsJSON.flatMap { try? JSONDecoder().decode([Double].self, from: $0) } ?? []
-                    attachments.append(.init(id: row.id, entryID: entry, kind: row.kind, contentType: row.contentType, data: data, duration: row.durationS, assetID: DiaryPhotoLink.assetID(sourceID: row.sourceID), title: row.title, levelSamples: levels))
-                }
-                // N01: an attachment the export did not contain is shown as missing, never invented.
-                else if row.state == "missing" { attachments.append(.init(id: row.id, entryID: entry, kind: "missing", contentType: row.kind, data: Data(), duration: nil)) }
+            guard let row = mediaByID[id] else { continue }
+            // Owner setting «عرض الصور»: a photo the setting hides never reaches the page, on any entry.
+            if row.kind == "photo", !configuration.showPhoto { continue }
+            // A stored video is opened by its file, never read whole into the day (the viewer loads it on open).
+            if row.kind == "video", row.isFileBacked, let url = row.fileURL() {
+                attachments.append(.init(id: row.id, entryID: entry, kind: "video", contentType: row.contentType, data: Data(), duration: row.durationS, title: row.title,
+                                         ownsLine: ownRecordingIDs.contains(row.id), fileURL: url))
+                continue
+            }
+            if let data = row.content() {
+                let levels = row.audioLevelsJSON.flatMap { try? JSONDecoder().decode([Double].self, from: $0) } ?? []
+                attachments.append(.init(id: row.id, entryID: entry, kind: row.kind, contentType: row.contentType, data: data, duration: row.durationS, assetID: DiaryPhotoLink.assetID(sourceID: row.sourceID), title: row.title, levelSamples: levels, ownsLine: ownRecordingIDs.contains(row.id)))
+            }
+            // N01: an attachment the export did not contain is shown as missing, never invented.
+            else if row.state == "missing" { attachments.append(.init(id: row.id, entryID: entry, kind: "missing", contentType: row.kind, data: Data(), duration: nil)) }
+            // The file is in the archive but has no bytes here: it stays on the page as an unavailable card, never vanishes.
+            else {
+                attachments.append(.init(id: row.id, entryID: entry, kind: "unavailable", contentType: row.kind, data: Data(), duration: row.durationS, title: row.title,
+                                         ownsLine: ownRecordingIDs.contains(row.id), availability: row.isWaitingForCloud() ? "waitingCloud" : "unreadable"))
             }
         }
         var photos = attachments.filter { $0.kind == "photo" }.map { DiaryDisplayPhoto(id: $0.id, data: $0.data) }
@@ -452,7 +474,13 @@ struct DiaryDayReadConfiguration: Sendable {
                 guard let day = try? GregorianDay(margin.writtenDayKey) else { return nil }; return ("margin." + margin.id.uuidString, day)
             }, uniquingKeysWith: { first, _ in first }), originals: Dictionary(chains.originals.compactMap { head, root in all.first { $0.id == root }.map { (head.uuidString, $0.text) } }, uniquingKeysWith: { first, _ in first }),
             editable: Set(entries.filter { $0.mediaID == nil && $0.source != "autoPinned" && ["normal", "late", "ghad"].contains($0.ink) }.map(\.id.uuidString)),
-            deletable: deletable)
+            deletable: deletable,
+            added: Dictionary(entries.compactMap { head -> (String, Date)? in
+                guard head.ink == "late" else { return nil }
+                // An edited line is a newer row of the same line: the add time is the first row's.
+                let first = chains.originals[head.id].flatMap { root in all.first { $0.id == root } } ?? head
+                return (head.id.uuidString, first.createdAt)
+            }, uniquingKeysWith: { first, _ in first }))
     }
 
     /// The lobby needs a count, the latest writing time and one optional photo; building the full diary day also reads

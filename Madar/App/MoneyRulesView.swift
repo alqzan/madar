@@ -25,6 +25,8 @@ struct MoneyCategorizeSheet: View {
     @State private var injectedFailure = false
     /// The category this merchant has been given before, offered first so a repeat purchase takes one tap.
     @State private var suggestedID: UUID?
+    /// The category is saved but the approval failed: only «أعد الاعتماد» is offered, the choice is kept.
+    @State private var categorySaved = false
     private var service: AppMoneyService { .init(app: app) }
     var body: some View {
         ScrollView {
@@ -62,6 +64,15 @@ struct MoneyCategorizeSheet: View {
                                 .frame(maxWidth: .infinity, minHeight: 54).background(theme.color("accent"), in: .rect(cornerRadius: 16))
                         }.buttonStyle(.madarPlain).disabled(saving).accessibilityIdentifier("money-categorize-suggested")
                     }
+                    if categorySaved, confirmPayload != nil {
+                        Button { approveAgain() } label: {
+                            Text("أعد الاعتماد").font(MadarTypography.body().bold()).foregroundStyle(theme.onAccent)
+                                .frame(maxWidth: .infinity, minHeight: 54).background(theme.color("accent"), in: .rect(cornerRadius: 16))
+                        }.buttonStyle(.madarPlain).disabled(saving).accessibilityIdentifier("money-categorize-reapprove")
+                    }
+                    if confirmPayload != nil, draft.needsRate {
+                        Text("لن تُعتمد الحركة قبل إكمال سعر الصرف.").font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk)
+                    }
                     VStack(spacing: 0) {
                         ForEach(Array(categories.enumerated()), id: \.element.id) { index, category in
                             Button { save(category) } label: {
@@ -82,7 +93,7 @@ struct MoneyCategorizeSheet: View {
                                 .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
                                 .contentShape(.rect)
                             }
-                            .buttonStyle(.madarPlain).disabled(saving).accessibilityIdentifier("money-categorize-" + category.name)
+                            .buttonStyle(.madarPlain).disabled(saving || categorySaved).accessibilityIdentifier("money-categorize-" + category.name)
                             if index < categories.count - 1 { Rectangle().fill(theme.line.opacity(0.55)).frame(height: 1) }
                         }
                     }
@@ -131,8 +142,24 @@ struct MoneyCategorizeSheet: View {
         return MerchantCategoryLearning.makeIndex(samples: samples, liveCategoryIDs: live).result(for: merchant, threshold: threshold).suggestedCategoryID
     }
 
+    /// The approval alone after a saved category (never a second categorize).
+    private func approveAgain() {
+        guard !saving, let confirmPayload else { return }
+        saving = true; failure = nil
+        Task { @MainActor in
+            do {
+                try await app.executeMoneyCommand("money.confirmTransaction", payload: confirmPayload)
+                categorySaved = false
+                dismiss()
+            } catch {
+                self.failure = "صُنّفت الحركة لكن لم تُعتمد: " + madarUserMessage(error)
+            }
+            saving = false
+        }
+    }
+
     private func save(_ category: MoneyRuleCategory) {
-        guard !saving else { return }
+        guard !saving, !categorySaved else { return }
         if pendingCategoryID != category.id {
             pendingCategoryID = category.id; commandID = UUID()
         }
@@ -156,6 +183,7 @@ struct MoneyCategorizeSheet: View {
                     catch {
                         // The category is saved; only the approval failed, so say so and leave the draft in the list.
                         self.failure = "صُنّفت الحركة لكن لم تُعتمد: " + madarUserMessage(error)
+                        categorySaved = true
                         saving = false
                         return
                     }

@@ -155,13 +155,13 @@ import XCTest
         let legs = app.staticTexts["money-travel-legs"]
         XCTAssertEqual(legs.label, "إسطنبول ← باريس")
         let units = app.segmentedControls["money-travel-units"]
-        units.buttons["ريال"].tap()
+        units.buttons["ريال سعودي (SAR)"].tap()
         let balance = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "وفي الرحلة ")).firstMatch
         // SAR 5,000 − TRY 2,310 at 0.1 − EUR 25 at 4 = SAR 4,669.
         XCTAssertTrue(balance.label.contains("٤٬٦٦٩"), balance.label)
-        units.buttons["يورو"].tap()
+        units.buttons["يورو (EUR)"].tap()
         XCTAssertTrue(balance.label.contains("١٬١٦٧٫٢٥"), balance.label)
-        units.buttons["ريال"].tap()
+        units.buttons["ريال سعودي (SAR)"].tap()
         shot(app, "OR-09-two-country-ticket-L")
         let report = app.buttons["money-travel-report"]; reach(app, report); report.tapCentre()
         let close = app.buttons["money-trip-report-close"]
@@ -185,7 +185,7 @@ import XCTest
         app.terminate()
         let reopened = open("travelMultiLeg", store: store)
         XCTAssertEqual(reopened.staticTexts["money-travel-legs"].label, "إسطنبول ← باريس")
-        reopened.segmentedControls["money-travel-units"].buttons["ريال"].tap()
+        reopened.segmentedControls["money-travel-units"].buttons["ريال سعودي (SAR)"].tap()
         XCTAssertTrue(reopened.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "وفي الرحلة ")).firstMatch.label.contains("٤٬٦٦٩"))
     }
 
@@ -205,7 +205,7 @@ import XCTest
         let reveal = app.buttons["money-travel-reveal"]
         for _ in 0..<6 where !reveal.isHittable { app.swipeDown(velocity: .slow) }
         reveal.tap()
-        app.segmentedControls["money-travel-units"].buttons["ريال"].tap()
+        app.segmentedControls["money-travel-units"].buttons["ريال سعودي (SAR)"].tap()
         reach(app, report); report.tapCentre()
         XCTAssertTrue(close.waitForExistence(timeout: 5))
         XCTAssertEqual(originals.count, 4)

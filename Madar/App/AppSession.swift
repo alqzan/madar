@@ -691,10 +691,26 @@ final class AppSession {
     /// Travel stays after the prayer room left (owner plan, 17 Nov 2026: «يبقى… الموقع والسفر»). The trip feeds
     /// travel prayer times (habit windows, the post-Fajr wird), home-only habits, the diary's travel lines and the money trip.
     private(set) var tripWriteInProgress = false
+    /// The method and the trip are two commands. When the trip is not written, the method goes back to its previous value,
+    /// so a failed start never leaves the prayer method changed without a trip.
     func startTrip(city: String, country: String, place: ActivePlace, homeKm: Double?, method: PrayerCalculationMethod, completion: ((Bool) -> Void)? = nil) {
+        let previous = values["salah.tripMethod"]
         setWithResult(.string(method.rawValue), key: "salah.tripMethod") { [self] saved in
             guard saved else { completion?(false); return }
-            sendTripCommand(name: "prayer.startTrip", payload: tripPayload(city: city, country: country, place: place, homeKm: homeKm), completion: completion)
+            sendTripCommand(name: "prayer.startTrip", payload: tripPayload(city: city, country: country, place: place, homeKm: homeKm)) { [self] started in
+                guard !started else { completion?(true); return }
+                guard let previous else {
+                    errorMessage = "لم تبدأ الرحلة، وطريقة الحساب تغيّرت إلى «\(TravelRule.methodName(method))». أعد المحاولة أو غيّرها من الإعدادات."
+                    completion?(false)
+                    return
+                }
+                setWithResult(previous, key: "salah.tripMethod") { [self] restored in
+                    if !restored {
+                        errorMessage = "لم تبدأ الرحلة، وطريقة الحساب تغيّرت إلى «\(TravelRule.methodName(method))». أعد المحاولة."
+                    }
+                    completion?(false)
+                }
+            }
         }
     }
     /// OR-09: the trip moves on to another city; the open leg closes and the next joins the same journey.
@@ -1015,7 +1031,14 @@ final class AppSession {
     /// UI fixtures only: runs a command as its real producer (for example the Shortcut) would.
     @discardableResult
     func executeFixtureCommand(_ envelope: CommandEnvelope) async -> Bool {
-        guard let outcome = try? await bus.execute(envelope, now: prayerNow()) else { return false }
+        // A fixture runs while the app's own writers start (defaults, rates, widgets), so a busy store is retried for a few seconds
+        // instead of silently dropping the seeded message (the inbox UI tests then saw 1 of 6 rows).
+        var outcome: CommandOutcome?
+        for attempt in 0..<40 {
+            do { outcome = try await bus.execute(envelope, now: prayerNow()); break }
+            catch { if attempt == 39 { return false }; try? await Task.sleep(for: .milliseconds(250)) }
+        }
+        guard let outcome else { return false }
         return outcome.status == .applied || outcome.status == .duplicate
     }
     #endif

@@ -124,20 +124,31 @@ import XCTest
         XCTAssertTrue(app.staticTexts["money-messages-title"].waitForNonExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(app.buttons["tab-foundation"].isSelected, "Closing the pop-up leaves the owner where they were")
     }
-    /// Owner, 29 Nov 2026: unsorted messages pop up over any room when Madar opens, and every time it comes back while any wait.
-    func testUnsortedMessagesPopUpOverAnyRoomOnEveryOpen() throws {
+    /// Owner decision (14 Dec 2026): unsorted messages never open on their own. Three returns over the Quran room show no
+    /// inbox, while the money room keeps the quiet counter. The env is the one the old pop-up test used, so a revived
+    /// automatic path would fail here.
+    func testUnsortedMessagesStayQuietAcrossOpensOverOtherRooms() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_MONEY_FIXTURE": "showcase", "MADAR_UI_MESSAGES_POPUP": "1", "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light"]
         app.launch(); finishOnboarding(app)
         let title = app.staticTexts["money-messages-title"]
-        XCTAssertTrue(title.waitForExistence(timeout: 15), app.debugDescription)
-        app.buttons["money-messages-close"].tap()
-        XCTAssertTrue(title.waitForNonExistence(timeout: 5), app.debugDescription)
-        app.buttons["tab-quran"].tap()
-        XCUIDevice.shared.press(.home)
-        app.activate()
-        XCTAssertTrue(title.waitForExistence(timeout: 15), "Still unsorted: the pop-up returns on the next open, over the Quran room. " + app.debugDescription)
+        for open in 1...3 {
+            app.buttons["tab-quran"].tap()
+            XCTAssertTrue(app.buttons["tab-quran"].waitForExistence(timeout: 15), app.debugDescription)
+            XCUIDevice.shared.press(.home)
+            app.activate()
+            XCTAssertTrue(app.buttons["tab-quran"].waitForExistence(timeout: 15), app.debugDescription)
+            XCTAssertFalse(title.waitForExistence(timeout: 3), "Open \(open): the inbox must not open on its own over the Quran room. " + app.debugDescription)
+        }
+        // The counter stays where the owner looks for it: the money room, one tap away.
+        app.buttons["tab-customize"].tap()
+        let search = app.textFields["settings-search"]; XCTAssertTrue(search.waitForExistence(timeout: 10)); search.tap(); search.typeText("المال")
+        app.buttons["money-open"].tap()
+        let counter = app.descendants(matching: .any)["money-pending"]
+        XCTAssertTrue(counter.waitForExistence(timeout: 10), app.debugDescription)
+        counter.tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 15), "The counter opens the inbox with one tap")
     }
     func testHabitWideAndSmallBlocksShowAtRisk() throws {
         continueAfterFailure = false
@@ -603,8 +614,10 @@ import XCTest
         capture(app, "OWNER-22nov-trip-sheet-L")
         end.tap()
         XCTAssertTrue(end.waitForNonExistence(timeout: 10), app.debugDescription)
-        // Ending the trip while still far away counts as «مقيم هنا» for this place: no pill, no repeated question.
-        XCTAssertTrue(pill.waitForNonExistence(timeout: 10), app.debugDescription)
+        // Ending the trip while still far away counts as «مقيم هنا» for this place: the entry stays («الموقع والسفر»), the question does not come back.
+        let entry = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "bahw-travel-pill", "الموقع والسفر")).firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "bahw-travel-pill", "خارج مدينتك")).firstMatch.exists)
     }
     func testTravelQuestionAnsweredResidentStaysQuietAfterRelaunch() throws {
         continueAfterFailure = false
@@ -623,10 +636,12 @@ import XCTest
         pill.tap()
         let no = app.buttons["bahw-travel-no"]
         XCTAssertTrue(no.waitForExistence(timeout: 8), app.debugDescription); no.tap()
-        XCTAssertTrue(pill.waitForNonExistence(timeout: 10), app.debugDescription)
+        // The travel entry stays (it explains the location), but the question is not asked again.
+        let entry = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "bahw-travel-pill", "الموقع والسفر")).firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 10), app.debugDescription)
         app.terminate(); app.launch()
         XCTAssertTrue(app.staticTexts["bahw-greeting"].waitForExistence(timeout: 20), app.debugDescription)
-        XCTAssertFalse(pill.waitForExistence(timeout: 3), "«لا، أنا مقيم هنا» is remembered for this place.")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "bahw-travel-pill", "خارج مدينتك")).firstMatch.waitForExistence(timeout: 3), "«لا، أنا مقيم هنا» is remembered for this place.")
     }
 
     func testTravelContinuesToSameNamedCityInAnotherCountry() throws {

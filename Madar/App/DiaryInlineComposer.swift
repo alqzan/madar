@@ -68,7 +68,8 @@ struct DiaryInlineComposer: View {
     @Binding var expanded: Bool
     /// The page behind the grown field, so the surface can say what is already written there.
     var page: DiaryDisplayDay? = nil
-    /// An older page takes a note in its margin: no photos, voice or day choice, and its own draft.
+    /// An older page: its words become a note in its margin (own draft); a photo, a camera shot, a file or a recording is added to THAT day
+    /// (owner, 13 Dec 2026), keeps its real add time, and never lands on today's page.
     var margin: GregorianDay? = nil
     /// The dock's voice or photo glyph (see `DiaryComposerLaunch`).
     var launch: DiaryComposerLaunch? = nil
@@ -79,6 +80,10 @@ struct DiaryInlineComposer: View {
     @State private var text = ""
     @State private var editText = ""
     @State private var draftID = UUID()
+    /// The command identity of the next approval attempt. The bus replays the stored result of a command id it has applied, so a line
+    /// restored by undo is approved under a fresh id (report 13 Dec 2026, row 2). It is kept across retries of one attempt and renewed
+    /// only after an approval is applied.
+    @State private var approvalID = UUID()
     @State private var hasDraftRecord = false
     @State private var draftDay = "today"
     @State private var draftWritingDay: GregorianDay?
@@ -119,6 +124,11 @@ struct DiaryInlineComposer: View {
     @State private var similarPlaces: [GregorianDay: [String]] = [:]
     @State private var similarOpen: DiarySimilarRoute?
 
+    /// The day a photo, file or recording is saved on: the older page being shown, otherwise today's writing day.
+    private func mediaDay() throws -> GregorianDay {
+        if let margin { return margin }
+        return try service.currentDay()
+    }
     private var voice: DiaryVoiceController { app.diaryVoice }
     private var voiceBusy: Bool { voice.recording || voice.savingAudio || voice.converting }
     private var voiceShown: Bool { voice.recording || voice.savingAudio || voice.converting || voice.needsConsent || voice.microphoneDenied || voice.pendingAudioCount > 0 }
@@ -185,6 +195,11 @@ struct DiaryInlineComposer: View {
     var body: some View {
         VStack(spacing: 6) {
             if expanded { grabber; expandedHeader; harnessIfRequested }
+            if let margin, edit == nil {
+                Text("أضف إلى يوم " + service.diaryDates(margin)).font(MadarTypography.fine()).foregroundStyle(theme.color("ink3Text"))
+                    .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("diary-add-to-day-label")
+            }
             if let note = staleDayNote { Text(note).font(MadarTypography.fine()).foregroundStyle(theme.color("ink3Text")).frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("diary-draft-day-note") }
             if chipShown { chip }
             // One faint line at most: what just happened (a take saved, a photo added) or what went wrong. It fades by itself.
@@ -201,7 +216,7 @@ struct DiaryInlineComposer: View {
             if let similar, edit == nil, margin == nil, !trimmedText.isEmpty { similarLine(similar) }
             if expanded {
                 richField
-                if edit == nil, margin == nil, let day = currentDay {
+                if edit == nil, let day = margin ?? currentDay {
                     DiaryDayPhotos(app: app, day: day) { asset in await linkLibraryPhoto(asset) }
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("diary-composer-photo-strip")
@@ -285,7 +300,7 @@ struct DiaryInlineComposer: View {
             }
         }
         .onChange(of: launch) { _, request in
-            guard let request, margin == nil, edit == nil else { return }
+            guard let request, edit == nil else { return }
             switch request.kind {
             case .voice: Task { await startRecording() }
             case .photo: photoPickerOpen = true
@@ -444,7 +459,7 @@ struct DiaryInlineComposer: View {
     /// with the cursor in it they move to the bar above the keyboard, so the field has the whole width.
     private var collapsedRow: some View {
         HStack(alignment: .bottom, spacing: 4) {
-            if margin == nil, !focused {
+            if !focused {
                 Button { holdCommit = true; photoPickerOpen = true } label: {
                     Image(systemName: "photo").font(.system(size: 19)).frame(width: 44, height: 44).contentShape(Rectangle())
                 }.buttonStyle(.madarPlain).foregroundStyle(theme.color("ink3Text")).disabled(edit != nil || saving || importingPhotos)
@@ -466,7 +481,7 @@ struct DiaryInlineComposer: View {
                 // The full surface stays one tap away (camera, files, formatting, a longer text); the identifiers keep their old meaning.
                 expandButton
             }
-            if trimmed.isEmpty && edit == nil && margin == nil && !focused {
+            if trimmed.isEmpty && edit == nil && !focused {
                 Button { Task { await startRecording() } } label: {
                     Image(systemName: "mic").font(.system(size: 19)).frame(width: 44, height: 44).contentShape(Rectangle())
                 }.buttonStyle(.madarPlain).foregroundStyle(theme.color("ink3Text"))
@@ -493,7 +508,7 @@ struct DiaryInlineComposer: View {
     /// grown surface on one side, one «تمّ» on the other. It lives in the page's own layout, so it never depends on the system keyboard toolbar.
     private var accessoryBar: some View {
         HStack(spacing: 2) {
-            if margin == nil {
+            if edit == nil {
                 Button { holdCommit = true; photoPickerOpen = true } label: { Image(systemName: "photo").frame(width: 44, height: 44).contentShape(Rectangle()) }
                     .buttonStyle(.madarPlain).disabled(importingPhotos).accessibilityLabel("أضف صورة").accessibilityIdentifier("diary-keyboard-photo")
                 if UIImagePickerController.isSourceTypeAvailable(.camera) {
@@ -524,7 +539,7 @@ struct DiaryInlineComposer: View {
         let dictationFirst = app.bool("notes.dictationFirst")
         return HStack(spacing: 6) {
             if dictationFirst { editorRecord(primary: true) }
-            if margin == nil {
+            if edit == nil {
                 PhotosPicker(selection: $photos, maxSelectionCount: 10, selectionBehavior: .ordered, matching: .images, photoLibrary: .shared()) {
                     Image(systemName: "photo").frame(width: 44, height: 44).contentShape(Rectangle())
                 }.buttonStyle(.madarPlain).disabled(edit != nil || saving || importingPhotos).accessibilityLabel("أضف صورة").accessibilityIdentifier("diary-editor-photo")
@@ -549,7 +564,7 @@ struct DiaryInlineComposer: View {
                 Button { insertAtCursor("• ", ownLine: true) } label: { Label("سطر في قائمة", systemImage: "list.bullet") }.accessibilityIdentifier("diary-editor-list")
                 Button { insertAtCursor(service.time(app.prayerNow()) + " ") } label: { Label("أدرج الوقت", systemImage: "clock") }.accessibilityIdentifier("diary-editor-time")
             }
-            if margin == nil, edit == nil, !saving {
+            if edit == nil, !saving {
                 Section {
                     if UIImagePickerController.isSourceTypeAvailable(.camera) {
                         Button { focused = false; cameraOpen = true } label: { Label("التقط صورة", systemImage: "camera") }.accessibilityIdentifier("diary-editor-camera")
@@ -568,7 +583,7 @@ struct DiaryInlineComposer: View {
     }
 
     @ViewBuilder private func editorRecord(primary: Bool) -> some View {
-        if edit == nil, margin == nil {
+        if edit == nil {
             Button { Task { await startRecording() } } label: {
                 Image(systemName: "mic").frame(width: 44, height: 44).contentShape(Rectangle())
                     .foregroundStyle(primary ? theme.onAccent : theme.color("ink3Text"))
@@ -629,7 +644,7 @@ struct DiaryInlineComposer: View {
     private func startRecording() async {
         await keepDraft()
         focused = false
-        guard let writingDay = try? service.currentDay() else { return }
+        guard let writingDay = try? mediaDay() else { return }
         insertAt = nil; anchor = nil
         await voice.start(writingDay: writingDay)
     }
@@ -733,9 +748,9 @@ struct DiaryInlineComposer: View {
                 try await persistDraft()
                 var payload: [String: MadarCore.JSONValue] = ["id": .string(draftID.uuidString)]
                 if let insertAt, margin == nil, draftDay == "today", insertAt < app.prayerNow() { payload["at"] = .number(insertAt.timeIntervalSince1970) }
-                try await app.executeDiaryCommand("diary.commitDraft", payload: payload, id: draftID)
+                try await app.executeDiaryCommand("diary.commitDraft", payload: payload, id: approvalID)
                 let remainder = DiaryDraftRemainder.remaining(current: text, sent: sent)
-                text = remainder; lastSaved = ""; hasDraftRecord = false; draftID = UUID(); draftDay = "today"; draftWritingDay = nil
+                text = remainder; lastSaved = ""; hasDraftRecord = false; draftID = UUID(); approvalID = UUID(); draftDay = "today"; draftWritingDay = nil
                 insertAt = nil; anchor = nil; draftStatus = ""
                 rich = remainder.isEmpty ? AttributedString() : DiaryRichText.attributed(fromMarkdown: remainder)
                 richBaseline = remainder.isEmpty ? "" : DiaryRichText.markdown(from: rich)
@@ -749,8 +764,8 @@ struct DiaryInlineComposer: View {
     private func addPhotos(_ items: [PhotosPickerItem]) async {
         defer { photos = []; importingPhotos = false; holdCommit = false }
         do {
-            let writingDay = try service.currentDay()
-            let insertion = insertAt
+            let writingDay = try mediaDay()
+            let insertion = margin == nil ? insertAt : nil
             var didSave = false
             var firstError: String?
             for item in items {
@@ -774,7 +789,7 @@ struct DiaryInlineComposer: View {
     private func linkLibraryPhoto(_ asset: PHAsset) async -> Bool {
         guard let data = await DiaryPhotoLibrary.data(asset), let copy = await Task.detached(priority: .userInitiated, operation: { DiaryPhotoLibrary.smallCopy(of: data) }).value else { failure = "تعذّر فتح الصورة من تطبيق الصور."; return false }
         do {
-            try await service.appendMedia(data: copy, kind: "photo", contentType: "image/jpeg", day: "today", writingDay: try service.currentDay(), assetID: asset.localIdentifier)
+            try await service.appendMedia(data: copy, kind: "photo", contentType: "image/jpeg", day: "today", writingDay: try mediaDay(), assetID: asset.localIdentifier)
             failure = nil; saved(); return true
         } catch { failure = madarUserMessage(error); return false }
     }
@@ -788,7 +803,7 @@ struct DiaryInlineComposer: View {
             guard bytes <= 50_000_000 else { failure = "الملف أكبر من ٥٠ ميغابايت."; return }
             let data = try await Task.detached(priority: .userInitiated) { try Data(contentsOf: url) }.value
             try await service.appendMedia(data: data, kind: type.conforms(to: .image) ? "photo" : type.conforms(to: .audio) ? "audio" : type.conforms(to: .movie) ? "video" : "document",
-                contentType: type.preferredMIMEType ?? "application/octet-stream", caption: url.lastPathComponent, day: "today", writingDay: try service.currentDay())
+                contentType: type.preferredMIMEType ?? "application/octet-stream", caption: url.lastPathComponent, day: "today", writingDay: try mediaDay())
             failure = nil; saved()
         } catch { failure = madarUserMessage(error) }
     }
@@ -798,7 +813,7 @@ struct DiaryInlineComposer: View {
             failure = "تعذّر تجهيز الصورة. التقطها مرة أخرى."; return
         }
         Task {
-            do { try await service.appendMedia(data: data, kind: "photo", contentType: "image/jpeg", day: "today", writingDay: try service.currentDay()); failure = nil; saved() }
+            do { try await service.appendMedia(data: data, kind: "photo", contentType: "image/jpeg", day: "today", writingDay: try mediaDay()); failure = nil; saved() }
             catch { failure = madarUserMessage(error) }
         }
     }

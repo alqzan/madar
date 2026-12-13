@@ -42,6 +42,22 @@ import XCTest
         capture(app, "M3-J05-delete-undo-L")
     }
 
+    /// Owner, 13 Dec 2026: a past day offers a photo and a recording too, under a line that names the day it adds to (both calendars).
+    func testPastDayOffersPhotoAndRecordingUnderAnAddToDayLabel() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_DIARY_FIXTURE": "margin", "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-15T15:00:00+03:00"]
+        app.launch()
+        XCTAssertTrue(app.buttons["diary-today"].waitForExistence(timeout: 25), app.debugDescription)
+        app.open(URL(string: "madar://notes/day/2024-10-15")!)
+        let label = app.staticTexts["diary-add-to-day-label"]
+        XCTAssertTrue(label.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(label.label.hasPrefix("أضف إلى يوم "), label.label)
+        XCTAssertTrue(label.label.contains("٢٠٢٤") && label.label.contains("هـ"), "Both calendars: " + label.label)
+        XCTAssertTrue(app.buttons["diary-inline-photo"].exists, "A past day takes a photo")
+        XCTAssertTrue(app.buttons["diary-inline-record"].exists, "A past day takes a recording")
+    }
+
     func testMarginHasOriginalDatedReplyAndTodayReferenceAfterRelaunch() throws {
         continueAfterFailure = false
         let app = XCUIApplication()

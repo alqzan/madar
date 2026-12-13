@@ -1,5 +1,6 @@
 import CoreLocation
 import MapKit
+import UIKit
 import MadarCore
 import MadarDesign
 import MadarPrayer
@@ -88,49 +89,137 @@ enum TravelRule {
     static func clearDecline() { UserDefaults.standard.removeObject(forKey: declinedKey) }
 }
 
+/// Why the phone's place is or is not known right now. The lobby shows the reason and the action that fixes it.
+enum TravelLocationState: Equatable {
+    /// No reading yet: permission is not asked, or it is granted and the first check has not finished.
+    case notAsked
+    /// Location is off for Madar (denied or restricted): only Settings can change it.
+    case denied
+    case checking
+    /// The last check resolved a city.
+    case found
+    /// A location was read, but the map service named no city for it.
+    case noCity
+    /// The check failed (no network, no fix, or a stale reading).
+    case failed
+}
+
+/// Which reading may update the place. A late or stale result never overwrites a newer one.
+enum TravelReadingPolicy {
+    /// A reading older than this is not a current place.
+    static let maxAge: TimeInterval = 300
+    static func isFresh(readingAt: Date, now: Date) -> Bool {
+        let age = now.timeIntervalSince(readingAt)
+        return age <= maxAge && age > -60
+    }
+    /// Only the newest request may write the result; older responses are dropped.
+    static func accepts(requestID: Int, latestRequestID: Int) -> Bool { requestID == latestRequestID }
+}
+
 @MainActor @Observable
 final class TravelLocator: NSObject, CLLocationManagerDelegate {
+    /// The last city a check confirmed; it is kept when a later check fails, and `state` says whether it is still current.
     private(set) var fix: TravelFix?
-    private let manager = CLLocationManager()
+    private(set) var state: TravelLocationState = .notAsked
+    /// When the last successful check finished.
+    private(set) var checkedAt: Date?
+    @ObservationIgnored private var requestID = 0
+    @ObservationIgnored private let manager = CLLocationManager()
 
     override init() {
         super.init()
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyKilometer
+        state = Self.state(for: manager.authorizationStatus)
     }
 
-    /// Reads the place once. The OS permission question is never raised here: it comes with «استخدم موقعي» in the city form.
-    func refresh() {
+    /// The place used for travel questions: only while the last check is current.
+    var currentFix: TravelFix? { state == .found || state == .checking ? fix : nil }
+    /// The OS grants Madar location (when in use); the first check still decides whether a city is known.
+    var permitted: Bool { [.authorizedWhenInUse, .authorizedAlways].contains(manager.authorizationStatus) }
+
+    private static func state(for status: CLAuthorizationStatus) -> TravelLocationState {
+        switch status {
+        case .authorizedWhenInUse, .authorizedAlways: .notAsked
+        case .notDetermined: .notAsked
+        case .denied, .restricted: .denied
+        @unknown default: .failed
+        }
+    }
+
+    /// Reads the place once. Never raises the OS permission question; that comes only from «اسمح بقراءة موقعي».
+    /// A check already running is kept unless `force` starts a newer one.
+    func refresh(force: Bool = false) {
         #if DEBUG
         if ProcessInfo.processInfo.environment["MADAR_UI_STORE_ID"] != nil {
             let raw = ProcessInfo.processInfo.environment["MADAR_UI_TRAVEL_FIX"] ?? "24.7136,46.6753,الرياض,SA,Asia/Riyadh"
             let parts = raw.split(separator: ",").map(String.init)
             if parts.count == 5, let lat = Double(parts[0]), let lon = Double(parts[1]), let place = try? ActivePlace(latitude: lat, longitude: lon, timeZoneID: parts[4]) {
-                fix = TravelFix(place: place, city: parts[2], country: parts[3])
+                // Assign only on a real change: a screen that reads these and calls refresh() would otherwise re-render forever.
+                let next = TravelFix(place: place, city: parts[2], country: parts[3])
+                if fix != next { fix = next }
+                if checkedAt == nil { checkedAt = Date() }
+                if state != .found { state = .found }
             }
             return
         }
         #endif
         switch manager.authorizationStatus {
-        case .authorizedWhenInUse, .authorizedAlways: manager.requestLocation()
-        default: break
+        case .authorizedWhenInUse, .authorizedAlways:
+            if state == .checking && !force { return }
+            requestID &+= 1
+            state = .checking
+            manager.requestLocation()
+        default:
+            state = Self.state(for: manager.authorizationStatus)
         }
     }
 
-    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {}
-    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
+    /// The one OS permission request, made only from a button the user taps.
+    func requestPermission() {
+        guard manager.authorizationStatus == .notDetermined else { return }
+        manager.requestWhenInUseAuthorization()
+    }
+
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        Task { @MainActor in refresh(force: true) }
+    }
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        let denied = (error as? CLError)?.code == .denied
+        Task { @MainActor in
+            state = denied ? .denied : .failed
+        }
+    }
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let location = locations.last else { return }
         Task { @MainActor in await resolve(location) }
     }
 
     private func resolve(_ location: CLLocation) async {
-        guard let request = MKReverseGeocodingRequest(location: location),
-              let mark = try? await request.mapItems.first,
-              let zone = mark.timeZone?.identifier,
-              let country = mark.addressRepresentations?.region?.identifier,
-              let place = try? ActivePlace(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude, timeZoneID: zone) else { return }
-        fix = TravelFix(place: place, city: mark.addressRepresentations?.cityName ?? mark.name ?? country, country: country)
+        let id = requestID
+        guard TravelReadingPolicy.isFresh(readingAt: location.timestamp, now: Date()) else {
+            if TravelReadingPolicy.accepts(requestID: id, latestRequestID: requestID) { state = .failed }
+            return
+        }
+        do {
+            guard let request = MKReverseGeocodingRequest(location: location) else { state = .noCity; return }
+            let items = try await request.mapItems
+            guard TravelReadingPolicy.accepts(requestID: id, latestRequestID: requestID) else { return }
+            guard let mark = items.first,
+                  let city = mark.addressRepresentations?.cityName ?? mark.name, !city.isEmpty,
+                  let zone = mark.timeZone?.identifier,
+                  let country = mark.addressRepresentations?.region?.identifier,
+                  let place = try? ActivePlace(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude, timeZoneID: zone) else {
+                state = .noCity
+                return
+            }
+            fix = TravelFix(place: place, city: city, country: country)
+            checkedAt = Date()
+            state = .found
+        } catch {
+            guard TravelReadingPolicy.accepts(requestID: id, latestRequestID: requestID) else { return }
+            state = .failed
+        }
     }
 }
 
@@ -151,9 +240,28 @@ final class BahwTravelModel {
         if !isManual(session) { locator.refresh() }
     }
     func isManual(_ session: AppSession) -> Bool { session.string("core.travelMode") == "manual" }
-    func detectedFix(_ session: AppSession) -> TravelFix? { isManual(session) ? nil : locator.fix }
+    /// «تحقق الآن»: a new reading always replaces a running one.
+    func checkNow(_ session: AppSession) {
+        guard !isManual(session) else { return }
+        locator.refresh(force: true)
+    }
+    func detectedFix(_ session: AppSession) -> TravelFix? { isManual(session) ? nil : locator.currentFix }
     func thresholdKm(_ session: AppSession) -> Double {
         if case .number(let km) = session.values["core.travelKm"] { km } else { 80 }
+    }
+    /// The sentence under the travel entry: what the phone knows now, or why it does not know it.
+    func statusReason(_ session: AppSession) -> String {
+        switch locator.state {
+        case .notAsked where locator.permitted: return "لم نقرأ موقعك بعد. اضغط «تحقق الآن»."
+        case .notAsked: return "مدار تحتاج إذنًا لقراءة موقعك مرة عند الحاجة. لا نتتبعك في الخلفية."
+        case .denied: return "الموقع مغلق عن مدار. فعّله من الإعدادات، أو اختر مدينتك بيدك."
+        case .checking: return "نقرأ موقعك الآن…"
+        case .noCity: return "قرأنا موقعك لكن الخرائط لم تعرف اسم مدينة له. اختر مدينتك بيدك."
+        case .failed: return "تعذّر تحديد موقعك الآن، وقد يكون السبب الاتصال بالإنترنت. أعد التحقق أو اختر مدينة."
+        case .found:
+            guard let fix = locator.fix else { return "لم نقرأ موقعك بعد." }
+            return "قرأنا موقعك: \(fix.city). " + (TravelRule.isAway(home: session.activePlace, current: fix.place, thresholdKm: thresholdKm(session)) ? "أنت خارج مدينتك." : "أنت في مدينتك.")
+        }
     }
     /// Away from home, not on a trip and not already answered «لا، أنا مقيم هنا» for this place.
     func awayFix(_ session: AppSession) -> TravelFix? {
@@ -176,7 +284,12 @@ final class BahwTravelModel {
             return "مسافر في " + (legs.count > 1 ? TravelRule.itineraryLabel(legs) : trip.city)
         }
         if isManual(session) { return "ابدأ رحلة" }
-        return awayFix(session) != nil ? "خارج مدينتك؟" : nil
+        if awayFix(session) != nil { return "خارج مدينتك؟" }
+        // A missing or unusable reading must stay explainable, so «الموقع والسفر» stays whenever the phone is not plainly at home.
+        // A fresh reading inside the home city has nothing to explain: the lobby stays clean (and the entry returns the moment it fails).
+        if locator.state == .found, let fix = locator.fix,
+           !TravelRule.isAway(home: session.activePlace, current: fix.place, thresholdKm: thresholdKm(session)) { return nil }
+        return "الموقع والسفر"
     }
 }
 
@@ -449,5 +562,64 @@ struct BahwTripSheet: View {
             .padding(24)
         }
         .background(theme.background).foregroundStyle(theme.ink)
+    }
+}
+
+/// «الموقع والسفر» when no question is due: the city the phone last confirmed, when it last worked, why it stopped, and the action that fixes it.
+struct BahwTravelStatusSheet: View {
+    let session: AppSession
+    let travel: BahwTravelModel
+    let finished: () -> Void
+    let chooseCity: () -> Void
+    @Environment(\.roomTheme) private var theme
+    @Environment(\.openURL) private var openURL
+
+    private var locator: TravelLocator { travel.locator }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Text("الموقع والسفر").font(MadarTypography.title()).accessibilityAddTraits(.isHeader)
+                Text(travel.statusReason(session))
+                    .font(MadarTypography.body()).foregroundStyle(theme.secondaryInk).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("bahw-travel-status-reason")
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 6) {
+                        Text("مدينتك").font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk)
+                        Text(session.string("core.homeCity")).font(MadarTypography.section())
+                    }
+                    if let fix = locator.fix {
+                        HStack(spacing: 6) {
+                            Text("آخر مدينة قرأها الهاتف").font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk)
+                            Text(fix.city).font(MadarTypography.section()).accessibilityIdentifier("bahw-travel-status-city")
+                        }
+                    }
+                    if let checkedAt = locator.checkedAt {
+                        HStack(spacing: 6) {
+                            Text("آخر تحقق ناجح").font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk)
+                            MadarDateLabel(session.dateLabels(GregorianDay.containing(checkedAt, in: session.activePlace.timeZone)))
+                                .foregroundStyle(theme.secondaryInk)
+                                .accessibilityIdentifier("bahw-travel-status-checked")
+                        }
+                    }
+                }
+                .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                .background(theme.surface, in: .rect(cornerRadius: 20))
+                if locator.state == .denied {
+                    TravelButton(title: "افتح إعدادات الموقع", id: "bahw-travel-open-settings") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                    }
+                } else if locator.state == .notAsked && !locator.permitted {
+                    TravelButton(title: "اسمح بقراءة موقعي", id: "bahw-travel-allow") { locator.requestPermission() }
+                } else {
+                    TravelButton(title: "تحقق الآن", id: "bahw-travel-check", busy: locator.state == .checking) { travel.checkNow(session) }
+                }
+                TravelButton(title: "اختر مدينة", id: "bahw-travel-choose", primary: false, action: chooseCity)
+                TravelButton(title: "أغلق", id: "bahw-travel-status-close", primary: false, action: finished)
+            }
+            .padding(24)
+        }
+        .background(theme.background).foregroundStyle(theme.ink)
+        .presentationDetents([.medium, .large])
     }
 }

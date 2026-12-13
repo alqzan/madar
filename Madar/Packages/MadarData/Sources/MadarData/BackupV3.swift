@@ -84,7 +84,7 @@ enum BackupPool {
 }
 
 extension BackupArtifact {
-    struct V3WriteResult: Sendable { var newObjects = 0; var reusedObjects = 0; var lostMedia = 0 }
+    struct V3WriteResult: Sendable { var newObjects = 0; var reusedObjects = 0; var lostMedia = 0; var cloudOnlyMedia = 0 }
 
     /// A package folder holding exactly an index and an object list.
     static func v3Looking(_ directory: URL) throws -> Bool {
@@ -142,7 +142,7 @@ extension BackupArtifact {
         let poolDirectory = poolRoot.appendingPathComponent(BackupPool.directoryName(keyID), isDirectory: true)
         try manager.createDirectory(at: poolDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         BackupPool.excludeFromDeviceBackup(poolDirectory)
-        var result = V3WriteResult(); result.lostMedia = missing; var names: [String: String] = [:]
+        var result = V3WriteResult(); result.lostMedia = missing; result.cloudOnlyMedia = cloudOnly.count; var names: [String: String] = [:]
         let ordered = needed.keys.sorted()
         for (position, sha) in ordered.enumerated() {
             try cancellation.check()
