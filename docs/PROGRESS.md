@@ -1,6 +1,6 @@
 # Current work — 13 December 2026
 
-- **تقرير للمالك وسونيت، ١٣ ديسمبر.** [المذكرات ووسائط Day One والمال والسفر](plans/madar-sonnet-recovery.md). توصيات واختبارات قبول مقترحة على أساس البناء ٩٩. التنفيذ لدى سونيت، والقرارات السابقة لم تتغير بهذا التقرير.
+- **مراجعة موسّعة ونموذج مصاريف للمالك وسونيت، ١٣ ديسمبر.** [المذكرات ووسائط Day One والمال والسفر](plans/madar-sonnet-recovery.md). توصيات واختبارات قبول مقترحة على أساس البناء ٩٩. التنفيذ لدى سونيت، والقرارات السابقة لم تتغير بهذا التقرير.
 
 - **بيئة اختبار مشتركة على iOS 27.2 (٦ ديسمبر).** يستخدم مدار آيفون وآيباد مرسى المشتركين، ويظل الحد الأدنى للتثبيت iOS 27.0. أزيلت حزمة محاكاة iOS 27.0 بعد نجاح تشغيل مدار على الجهازين. بقيت حاويات بيانات الأجهزة السابقة والساعة المقترنة.
 
@@ -363,12 +363,12 @@ M7 still needs owner-device/system acceptance, measured real-device Release perf
 ## Handover — تقرير المذكرات والمال والسفر — 2026-12-13 — Codex
 
 **Works now.** [تقرير التنفيذ لسونيت](plans/madar-sonnet-recovery.md) مع أسباب محتملة وأمثلة وخطة تحقق.
-**Verified.** Docs only. Checked source links, test class names, handover retention and diff.
+**Verified.** Source links, demo 9 checks per width, core 69 passed, flows 19/23. See report for failing probes and pending rooms/pad results.
 **Differences left.** Recommendations only. No product changes.
-**Not verified.** No device, private archive, SMS or runtime checks.
+**Not verified.** No owner device or live automation. Read-only SMS sample reviewed locally.
 **Next.** Sonnet to reproduce with synthetic inputs and implement the agreed flows.
 **Model/effort.** Codex and two read-only helpers, model and effort not exposed.
-**Usage.** Remaining at final check, five hours 87%, weekly 98%.
+**Usage.** Remaining at final check, five hours 7%, weekly 85%.
 
 ## Handover — جولة «سموث» (ضغطة واحدة) والتناقضات — 2026-12-11 — Claude
 

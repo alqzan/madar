@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>مدار | تجربة مراجعة المصاريف</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#ece9e0;color:#1d372f;font:16px/1.65 "Geeza Pro",Tahoma,sans-serif}
+main{display:grid;grid-template-columns:minmax(290px,416px) minmax(250px,330px);align-items:center;gap:6vw;justify-content:center;min-height:100vh;padding:30px 14px}
+article{background:#fffcf5;box-shadow:0 25px 65px #3d483b1c;border:1px solid #dedbd2;border-radius:32px;overflow:hidden}
+header,section,footer{padding:17px 21px}header{padding-top:26px;background:#153f37;color:#fffdf5}h1,h2,p{margin:0}h1{font-size:29px}h2{font-size:30px;line-height:1.4;margin:12px 0}small,.muted{color:#52675e;font-size:14px;display:block}header small{color:#d4e4dd}
+.row{display:flex;align-items:center;gap:9px;justify-content:space-between;flex-wrap:wrap}.line{border-bottom:1px solid #deddd1;padding:17px 0}.line:last-of-type{border:0}
+button,select,input{color:inherit;font:inherit;border:none;background:#e8eee5;border-radius:13px;padding:8px 12px;min-height:44px;max-width:100%}button,select,summary{cursor:pointer}button:hover{filter:brightness(.95)}.primary{background:#165043;color:white;font-weight:bold;flex:1}button:disabled{opacity:.5;cursor:default}.price{font-size:20px;font-weight:bold;white-space:nowrap}.choice{display:flex;align-items:center;gap:10px;flex:1}input[type=checkbox]{width:23px;height:23px;min-height:auto;accent-color:#17614c;margin:0}input[type=text],input[type=number]{background:white;border:1px solid #cacfc5;width:100%}select{min-height:44px;padding-block:5px}footer{background:#f5f2e9}summary{padding:7px 0;color:#824715;font-weight:bold}#feedback{font-size:15px;color:#245448}aside p{margin-block:12px}aside button{background:#fffaf2}.key{color:#80541f;font-weight:bold}label{display:block}#extra{padding-top:12px}form>*{margin-block:5px}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #ac7635} [hidden]{display:none!important}
+@media(max-width:740px){main{grid-template-columns:minmax(0,430px);padding:12px 8px}aside{padding:12px}article{border-radius:24px}}
+</style>
+<main>
+<article>
+<header><div class="row"><small>المال / الوارد</small><small>تجربة محلية</small></div><h1>مصاريفك</h1><div class="row"><span id="count"></span><button style="color:#174c40" id="add">＋ مصروف</button></div></header>
+<section id="inbox"><div id="rows"></div>
+<details id="extra"><summary>رسالة تحتاج مبلغًا</summary>
+<p>وصل اسم التاجر فقط. أكمل المبلغ إذا كانت عملية شراء.</p>
+<form id="correct"><b>مكتبة الحي</b><label>المبلغ بالريال القطري<input name="price" type="number" min="0.01" step="0.01" required></label><button>أضف للمراجعة</button></form></details></section>
+<section id="manual" hidden>
+<form id="expense"><b>تسجيل مصروف</b><label>المبلغ بالريال القطري<input name="price" required type="number" step="0.01" min="0.01" inputmode="decimal"></label>
+<label>التاجر <input name="merchant" type="text" maxlength="40" placeholder="اختياري"></label>
+<label>التصنيف <select name="category"></select></label>
+<small>بطاقة الرحلة •• ١٢٣٤</small><div class="row"><button class="primary">أضف للسجل</button><button type="button" id="cancel">إلغاء</button></div></form></section>
+<footer><div class="row" id="actions"><button class="primary" id="confirm"></button><button id="later">لاحقًا</button></div>
+<div class="row"><span role="status" id="feedback"></span><button id="undo" hidden>تراجع</button></div>
+<details id="history"><summary id="total">السجل</summary><div id="saved"></div></details></footer>
+</article>
+<aside><div class="key">مدار　/　تصوّر للمناقشة</div><h2>راجع مصاريفك<br>وقت ما يناسبك.</h2>
+<p>جرّب تغيير فئة المقهى، ثم أزل علامة الاختيار عن المتجر واعتمد الباقي. افتح السجل للتأكد، أو تراجع.</p>
+<p>جرّب «لاحقًا». تبقى الدفعة في الوارد إلى أن تفتحه بنفسك. لا تظهر نافذة فوق الغرف الأخرى.</p>
+<p class="muted">بيانات مصطنعة بعملة واحدة. النموذج يختبر سهولة الاستخدام فقط. لا يحفظ شيئًا عند إعادة تحميل الصفحة ولا يرسل بيانات.</p><button onclick="location.reload()">ابدأ التجربة من جديد</button></aside>
+</main>
+<script>
+const $=id=>document.getElementById(id),n=v=>v.toLocaleString('ar-EG',{maximumFractionDigits:2}),cats=['مقاهٍ','بقالة','مطاعم','مواصلات','كتب','أخرى'];
+const choices=c=>cats.map(k=>'<option '+(k===c?'selected':'')+'>'+k+'</option>').join('');
+let rows=[['مقهى البحر',2500,'مقاهٍ','١٠:٢٥ ص'],['متجر الحي',7340,'بقالة','٩:١٠ ص'],['سيارة أجرة',3600,'مواصلات','٨:٣٥ ص']].map(([title,minor,cat,time])=>({title,minor,cat,time,yes:true})),saved=[],missing=true,last,paused=false;
+const escapeText=t=>t.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const price=m=>n(m/100)+' ر.ق';
+function summary(){
+ const selected=rows.filter(x=>x.yes);
+ $('confirm').textContent=paused?'افتح الوارد':selected.length?'اعتمد المحدد ('+n(selected.length)+')':'حدّد للمراجعة';
+ $('confirm').disabled=!paused&&!selected.length;
+ $('count').textContent=n(rows.length)+' جاهزة للمراجعة'+(missing?'، وواحدة تحتاج مبلغًا':'');
+ $('total').textContent='السجل ('+n(saved.length)+')　'+price(saved.reduce((a,x)=>a+x.minor,0));
+ $('undo').hidden=!last;
+}
+function draw(msg=''){
+ $('inbox').hidden=paused||!$('manual').hidden;$('later').hidden=paused;$('actions').hidden=!$('manual').hidden||(!rows.length&&!missing);
+ $('extra').hidden=!missing;
+ $('rows').innerHTML=rows.map((x,i)=>'<div class="line"><div class="row"><label class="choice"><input type="checkbox" '+(x.yes?'checked':'')+' onchange="rows['+i+'].yes=this.checked;summary()"><b>'+escapeText(x.title)+'</b></label><span class="price">'+price(x.minor)+'</span></div><div class="row"><small>•• ١٢٣٤　'+x.time+'</small><select aria-label="فئة '+escapeText(x.title).replaceAll('"','&quot;')+'" onchange="rows['+i+'].cat=this.value">'+choices(x.cat)+'</select></div></div>').join('')||'<b>ما بقيت حركات جاهزة.</b>';
+ $('saved').innerHTML=saved.map(x=>'<div class="row"><span>'+escapeText(x.title)+' — '+x.cat+'</span><b>'+price(x.minor)+'</b></div>').join('');
+ $('feedback').textContent=msg;summary();
+}
+function remember(){last=structuredClone({rows,saved,missing})}
+$('confirm').onclick=()=>{if(paused){paused=false;draw();return}remember();const items=rows.filter(x=>x.yes);saved.unshift(...items);rows=rows.filter(x=>!x.yes);draw('تم تسجيل '+n(items.length)+' بمجموع '+price(items.reduce((a,x)=>a+x.minor,0)))};
+$('later').onclick=()=>{paused=true;draw('بقيت الحركات في الوارد.')};
+$('undo').onclick=()=>{({rows,saved,missing}=last);last=null;paused=false;draw('تراجعت عن آخر إجراء.')};
+$('expense').category.innerHTML=choices('أخرى');
+$('add').onclick=()=>{$('manual').hidden=false;draw();$('expense').price.focus()};
+$('cancel').onclick=()=>{$('manual').hidden=true;draw()};
+for(const id of ['expense','correct']) $(id).onsubmit=e=>{e.preventDefault();const f=e.currentTarget;remember();const minor=Math.round(Number(f.price.value)*100);if(id==='correct'){missing=false;rows.push({title:'مكتبة الحي',cat:'كتب',time:'اليوم',minor,yes:true})}else{saved.unshift({title:f.merchant.value.trim()||'مصروف',cat:f.category.value,minor});$('manual').hidden=true}f.reset();draw(id==='correct'?'جاهزة للمراجعة':'تم تسجيل المصروف')};
+draw()
+</script></html>
