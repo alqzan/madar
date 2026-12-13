@@ -1,6 +1,8 @@
 import CoreLocation
 import MapKit
+#if canImport(UIKit)
 import UIKit
+#endif
 import MadarCore
 import MadarDesign
 import MadarPrayer
@@ -607,7 +609,11 @@ struct BahwTravelStatusSheet: View {
                 .background(theme.surface, in: .rect(cornerRadius: 20))
                 if locator.state == .denied {
                     TravelButton(title: "افتح إعدادات الموقع", id: "bahw-travel-open-settings") {
+                        #if canImport(UIKit)
                         if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                        #else
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices") { openURL(url) }
+                        #endif
                     }
                 } else if locator.state == .notAsked && !locator.permitted {
                     TravelButton(title: "اسمح بقراءة موقعي", id: "bahw-travel-allow") { locator.requestPermission() }
