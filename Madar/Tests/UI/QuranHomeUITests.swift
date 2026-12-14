@@ -216,7 +216,7 @@ import XCTest
         XCTAssertTrue(advance.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertEqual(advance.label, "ابدأ الورد")
         advance.tap()
-        XCTAssertEqual(advance.label, "أنهِ وسجّل")
+        XCTAssertTrue(waitLabel(advance, "أنهِ وسجّل"), app.debugDescription)
 
         let needsGrade = app.buttons["quran-coach-grade-needs"]
         XCTAssertTrue(needsGrade.waitForExistence(timeout: 5), app.debugDescription)
@@ -337,7 +337,7 @@ import XCTest
         let advance = app.buttons["quran-session-advance"]
         XCTAssertTrue(advance.waitForExistence(timeout: 15), app.debugDescription)
         advance.tap()
-        XCTAssertEqual(advance.label, "أنهِ وسجّل")
+        XCTAssertTrue(waitLabel(advance, "أنهِ وسجّل"), app.debugDescription)
         advance.tap()
         let continueNext = app.buttons.matching(identifier: "quran-continue-next-step").firstMatch
         XCTAssertTrue(continueNext.waitForExistence(timeout: 15), app.debugDescription)
