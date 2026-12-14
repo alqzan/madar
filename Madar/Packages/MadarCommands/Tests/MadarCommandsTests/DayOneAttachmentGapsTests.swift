@@ -97,6 +97,16 @@ import MadarData
                 .init(name: "audios/\(md5A1).wav", bytes: audio),
                 .init(name: "videos/\(md5V1).mov", bytes: brokenVideo)]
     }
+    static func completeSharingP4() throws -> [Member] {
+        var members = complete()
+        var contents = try JSONSerialization.jsonObject(with: members[0].bytes) as! [String: Any]
+        var entries = contents["entries"] as! [[String: Any]]
+        entries.append(["uuid": "E5", "creationDate": "2025-03-05T09:00:00Z", "timeZone": "Asia/Riyadh", "text": "الصورة نفسها",
+                        "photos": [["identifier": "P4", "md5": md5P4, "type": "jpeg"]]])
+        contents["entries"] = entries
+        members[0] = .init(name: members[0].name, bytes: try JSONSerialization.data(withJSONObject: contents, options: [.sortedKeys]))
+        return members
+    }
     static func write(_ members: [Member], to url: URL) throws {
         typealias Z = DayOneStreamedImportTests
         var out: [UInt8] = [], central: [UInt8] = []
@@ -199,6 +209,31 @@ import MadarData
         #expect(reasons(try MediaGaps.list(reopened, store: files)) == reasons(gaps))
     }
 
+    @Test func identifierOnlyGapKeepsItsDayOneIdentityThroughRevisionAndSharedReferences() async throws {
+        let container = try container(); defer { try? FileManager.default.removeItem(at: base) }
+        let context = ModelContext(container)
+        _ = try await importIncomplete(context)
+        let original = try #require(try liveEntries(context).first { $0.sourceID == "E2" })
+        let shared = Entry(); shared.dayKey = original.dayKey; shared.eventAt = original.eventAt; shared.tzID = original.tzID
+        shared.dayPolicy = original.dayPolicy; shared.source = "dayOne"; shared.sourceID = "E5"
+        shared.attachmentMediaIDs = original.attachmentMediaIDs; shared.createdAt = now.addingTimeInterval(100)
+        context.insert(shared)
+        let revision = Entry(); revision.dayKey = original.dayKey; revision.eventAt = original.eventAt; revision.tzID = original.tzID
+        revision.dayPolicy = original.dayPolicy; revision.source = "revision"; revision.sourceID = original.id.uuidString
+        revision.attachmentMediaIDs = original.attachmentMediaIDs; revision.createdAt = now.addingTimeInterval(200)
+        context.insert(revision)
+        try context.save()
+
+        let gap = try #require(try MediaGaps.list(context, store: files).first { $0.sourceKey == "P4" })
+        #expect(gap.entryID == revision.id, "The current page owner is the newest revision.")
+        #expect(gap.sourceEntryIDs == ["E2", "E5"], "Restore identity follows the revision and preserves every live reference to the shared medium.")
+        let (archive, source) = try archive(Self.completeSharingP4(), "SharedIdentity.zip")
+        let plan = DayOneMediaRestore.plan([gap], source: source)
+        #expect(plan.restorable == 1 && plan.ambiguous.isEmpty && plan.notInSource.isEmpty)
+        #expect(plan.matches[gap.id]?.identifier == "P4")
+        _ = archive // The plan is built from this synthetic export; retain it to keep the archive alive through parsing.
+    }
+
     @Test func aFullerExportFillsTheGapsInPlaceWithoutDuplicatesAndKeepsWhatIsHealthyOrDeleted() async throws {
         let container = try container(); defer { try? FileManager.default.removeItem(at: base) }
         let context = ModelContext(container)
@@ -276,6 +311,32 @@ import MadarData
                            entryID: UUID(), dayKey: "2025-03-02", eventAt: now, tzID: "Asia/Riyadh", leftAsIs: false)
         let plan = DayOneMediaRestore.plan([gap], source: source)
         #expect(plan.restorable == 0 && plan.notInSource == [gap.id] && plan.ambiguous.isEmpty)
+    }
+
+    @Test func duplicateArchiveMembersRemainAnExplicitGapAndCannotBeRestoredArbitrarily() async throws {
+        let container = try container(); defer { try? FileManager.default.removeItem(at: base) }
+        let context = ModelContext(container), md5 = "aaaa0000aaaa0000aaaa0000aaaa0000"
+        let journal: [String: Any] = ["metadata": ["version": "1.0"], "entries": [[
+            "uuid": "AMBIGUOUS-ENTRY", "creationDate": "2025-03-01T09:00:00Z", "timeZone": "Asia/Riyadh", "text": "صورة",
+            "photos": [["identifier": "P1", "md5": md5, "type": "jpeg"]]
+        ]]]
+        let members = [
+            Self.Member(name: "Journal.json", bytes: try JSONSerialization.data(withJSONObject: journal, options: [.sortedKeys])),
+            Self.Member(name: "photos/\(md5).jpeg", bytes: Self.photo1),
+            Self.Member(name: "photos/\(md5).jpg", bytes: Self.photo2)
+        ]
+        let (archive, source) = try archive(members, "Ambiguous.zip")
+        let ref = try #require(source.entries.first?.media.first)
+        #expect(ref.path == nil && ref.pathAmbiguous == true)
+
+        _ = try await DayOneImportHandler.commit(source, archive: archive, fileName: "Ambiguous.zip", fileHash: archive.fileHash,
+                                                 media: pipeline, control: .single(context, now: now), writer: "test")
+
+        let gaps = try MediaGaps.list(context, store: files)
+        let gap = try #require(gaps.first)
+        #expect(gap.reason == .ambiguousInExport)
+        let restore = DayOneMediaRestore.plan(gaps, source: source)
+        #expect(restore.restorable == 0 && restore.ambiguous == [gap.id])
     }
 
     @Test func aHealthyFileIsNeverReplacedEvenFromAStaleList() async throws {

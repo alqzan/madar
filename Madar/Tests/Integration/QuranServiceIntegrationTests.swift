@@ -3,6 +3,7 @@ import SwiftData
 import MadarData
 import MadarCore
 import MadarCommands
+import MadarQuran
 @testable import Madar
 
 @MainActor final class QuranServiceIntegrationTests: XCTestCase {
@@ -198,7 +199,7 @@ import MadarCommands
         _ = try await reopened.session(draftID: started.id, action: .commit)
         let result = try await reopened.load()
         XCTAssertEqual(result.coverageFraction, 1.0 / 604); XCTAssertNil(result.draft)
-        XCTAssertEqual(result.history.weekSummary, ["أول يوم"])
+        XCTAssertTrue(result.history.weekSummary.first?.contains("هذا الأسبوع: حفظت") == true)
         XCTAssertEqual(result.recentDays.count, 1)
         let nextDay = AppQuranService(session: app, clock: { service.clock().addingTimeInterval(86_400) })
         let tomorrow = try await nextDay.load()
@@ -206,6 +207,56 @@ import MadarCommands
         let sessions = try ModelContext(app.container).fetch(FetchDescriptor<HifzSession>())
         XCTAssertEqual(sessions.filter { $0.deletedAt == nil }.count, 1)
         XCTAssertEqual(sessions.first?.mistakes, 1)
+    }
+    func testWeeklySummaryShowsOnlySupportedImprovementAndGentleFollowUp() async throws {
+        let (app, _, root) = try fixture(); defer { try? FileManager.default.removeItem(at: root) }
+        let now = ISO8601DateFormatter().date(from: "2026-10-15T15:00:00+03:00")!
+        let service = AppQuranService(session: app, clock: { now })
+        let empty = try await service.load()
+        XCTAssertEqual(empty.history.weekSummary.first, "تظهر ملامح الأسبوع بعد أول جلسة مسجّلة")
+        let context = ModelContext(app.container), catalog = try QuranResources.catalog()
+        func append(_ kind: String, page: Int, day: String, gradeValue: String?) {
+            let row = HifzSession(); row.kind = kind; row.pages = [page]; row.dayKey = day
+            row.fromAyah = catalog.ayahs(on: page).first!.id; row.toAyah = catalog.ayahs(on: page).last!.id
+            row.endedAt = try! GregorianDay(day).date(in: TimeZone(identifier: "Asia/Riyadh")!).addingTimeInterval(12 * 3600)
+            context.insert(row)
+            if let gradeValue {
+                let grade = PageGrade(); grade.sessionID = row.id; grade.page = page; grade.grade = gradeValue; context.insert(grade)
+            }
+        }
+        append("hifz", page: 1, day: "2026-10-03", gradeValue: nil)
+        append("review", page: 3, day: "2026-10-04", gradeValue: "needs")
+        append("review", page: 3, day: "2026-10-14", gradeValue: "mastered")
+        append("review", page: 4, day: "2026-10-05", gradeValue: "mastered")
+        append("review", page: 4, day: "2026-10-14", gradeValue: "needs")
+        try context.save()
+
+        let loaded = try await service.load()
+        let summary = try XCTUnwrap(loaded.history.weekSummary.first)
+        XCTAssertTrue(summary.contains("حفظت"), summary)
+        XCTAssertTrue(summary.contains("راجعت"), summary)
+        XCTAssertTrue(summary.contains("تحسّن تقييمك في وجه واحد"), summary)
+        XCTAssertTrue(summary.contains("يمكن العودة إلى وجه واحد بهدوء"), summary)
+    }
+    func testMistakeFrequencyCopyStaysSpecificToTheAyahSpot() throws {
+        let (_, service, root) = try fixture(); defer { try? FileManager.default.removeItem(at: root) }
+        let today = try GregorianDay("2026-10-15")
+        let recentID = UUID(uuidString: "00000000-0000-0000-0000-000000000031")!
+        let secondRecentID = UUID(uuidString: "00000000-0000-0000-0000-000000000032")!
+        let otherSpot = QuranMistakeKey(ayahID: 17, wordIndex: 1)
+        let repeatedSpot = QuranMistakeKey(ayahID: 18, wordIndex: 2)
+        let summaries = QuranMistakeEngine.summaries(seeds: [QuranMistakeSpotSeed(key: otherSpot, legacyHits: 3)], events: [
+            QuranMistakeEvent(key: repeatedSpot, sessionID: recentID, at: Date(), kind: .mistake),
+            QuranMistakeEvent(key: repeatedSpot, sessionID: secondRecentID, at: Date(), kind: .mistake),
+        ], sessions: [
+            QuranMistakeSession(id: recentID, dayKey: today.adding(days: -1)),
+            QuranMistakeSession(id: secondRecentID, dayKey: today),
+        ], throughDay: today)
+
+        let repeated = try XCTUnwrap(summaries.first { $0.key == repeatedSpot })
+        let other = try XCTUnwrap(summaries.first { $0.key == otherSpot })
+        XCTAssertEqual(service.timesLabel(repeated), "خلال آخر أسبوعين: مرتين")
+        XCTAssertEqual(service.timesLabel(other), "لا تعثّر مسجّل لهذا الموضع خلال آخر أسبوعين")
     }
     func testMethodsAndEmptyPartialExitPreserveFacts() async throws {
         let (app, service, root) = try fixture(); defer { try? FileManager.default.removeItem(at: root) }

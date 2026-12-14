@@ -768,10 +768,13 @@ struct MadarAIAnalysisSheet: View {
             let first = moneyService.analysisWeekStart(anchor)
             guard first <= today else { return .init(first: first, last: today, label: "الأسبوع", unavailable: true) }
             let elapsedEnd = min(first.adding(days: 6), today)
-            let count = max(0, MadarCalendarDays.distance(from: first, to: elapsedEnd))
             let priorFirst = first.adding(days: -7)
+            let comparison = MoneyAnalysisComparisonWindow.previousWindow(
+                currentFirst: first, currentLast: elapsedEnd,
+                previousFirst: priorFirst, previousLast: priorFirst.adding(days: 6)
+            ).map { ($0.first, $0.last) }
             return .init(first: first, last: elapsedEnd,
-                         comparison: (priorFirst, priorFirst.adding(days: count)), label: "الأسبوع")
+                         comparison: comparison, label: "الأسبوع")
         case .month:
             let anchor = periodAnchorEdited ? selectedDay : (initialDay ?? today)
             let first = moneyService.logMonthStart(anchor)
@@ -783,26 +786,31 @@ struct MadarAIAnalysisSheet: View {
             let previousDate = calendar.date(byAdding: .month, value: -1, to: date) ?? date
             let priorFirst = GregorianDay.containing(previousDate, in: app.activePlace.timeZone)
             let priorLast = moneyService.logMonthDays(priorFirst).last ?? priorFirst
-            let count = max(0, MadarCalendarDays.distance(from: first, to: last))
+            let comparison = MoneyAnalysisComparisonWindow.previousWindow(
+                currentFirst: first, currentLast: last,
+                previousFirst: priorFirst, previousLast: priorLast
+            ).map { ($0.first, $0.last) }
             return .init(first: first, last: last,
-                         comparison: (priorFirst, min(priorLast, priorFirst.adding(days: count))), label: "الشهر")
+                         comparison: comparison, label: "الشهر")
         case .cycle:
             guard let current = try moneyService.loadAnalysis(period: .cycle) else {
                 return .init(first: nil, last: nil, label: "الدورة", unavailable: true)
             }
             let last = min(current.last, today)
             let previous = try moneyService.loadAnalysis(period: .cycle, offset: -1)
-            let comparison: (GregorianDay, GregorianDay)? = previous.map { reading in
-                let count = max(0, MadarCalendarDays.distance(from: current.first, to: last))
-                return (reading.first, min(reading.last, reading.first.adding(days: count)))
+            let comparison: (GregorianDay, GregorianDay)? = previous.flatMap { reading in
+                MoneyAnalysisComparisonWindow.previousWindow(currentFirst: current.first, currentLast: last,
+                    previousFirst: reading.first, previousLast: reading.last).map { ($0.first, $0.last) }
             }
             return .init(first: current.first, last: last, comparison: comparison, label: "الدورة الحالية")
         case .custom:
             let first = min(rangeStart, rangeEnd), last = min(max(rangeStart, rangeEnd), today)
             guard first <= today else { return .init(first: first, last: last, label: "الفترة المختارة", unavailable: true) }
-            let count = max(0, MadarCalendarDays.distance(from: first, to: last))
-            let previous = first.adding(days: -count - 1)
-            return .init(first: first, last: last, comparison: (previous, previous.adding(days: count)), label: "الفترة المختارة")
+            let length = max(1, MadarCalendarDays.distance(from: first, to: last) + 1)
+            let previous = first.adding(days: -length)
+            let comparison = MoneyAnalysisComparisonWindow.previousWindow(currentFirst: first, currentLast: last,
+                previousFirst: previous, previousLast: first.adding(days: -1)).map { ($0.first, $0.last) }
+            return .init(first: first, last: last, comparison: comparison, label: "الفترة المختارة")
         case .all:
             return .init(first: nil, last: today, label: "كل السجل المالي")
         case .day, .memo:
@@ -854,7 +862,7 @@ struct MadarAIAnalysisSheet: View {
             || (snapshot.questionAsksComparison(cleaned) && snapshot.previousTotalMinor == nil)
             || (snapshot.questionAsksTopMerchant(cleaned) && snapshot.questionMentionsCategory(cleaned))) {
             if snapshot.questionAsksComparison(cleaned) && snapshot.previousTotalMinor == nil {
-                errorMessage = "ما فيه فترة سابقة مكتملة للمقارنة في هذا النطاق. اختر أسبوعًا أو شهرًا آخر."
+                errorMessage = "ما فيه فترة مكتملة قابلة للمقارنة في هذا النطاق؛ تحقق من اكتمال بيانات الأيام أو اختر نطاقًا آخر."
             } else if snapshot.questionAsksTopMerchant(cleaned) && snapshot.questionMentionsCategory(cleaned) {
                 errorMessage = "ما فيه جهة مؤكدة مرتبطة بهذا التصنيف في النطاق المحدد."
             } else if snapshot.questionAsksTopMerchant(cleaned) && !snapshot.merchants.contains(where: { $0.amountMinor > 0 }) {

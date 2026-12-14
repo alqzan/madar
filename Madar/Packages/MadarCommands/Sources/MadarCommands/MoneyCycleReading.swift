@@ -56,8 +56,25 @@ extension MoneyRepository {
 
     /// The instant selects the cycle to display or close. Movements and daily spending use their stored Madar days.
     public func cycle(at now: Date) throws -> MoneyCycleReading? {
-        guard let cycle = try context.fetch(FetchDescriptor<Cycle>()).filter({ $0.deletedAt == nil && $0.mergedInto == nil && $0.start <= now && ($0.end == nil || now < $0.end!) }).max(by: { $0.start < $1.start }),
-              let expectedEnd = cycle.expectedEnd else { return nil }
+        guard let cycle = try activeCycle(at: now), cycle.expectedEnd != nil else { return nil }
+        let allAllocations = try context.fetch(FetchDescriptor<Allocation>()).filter { $0.deletedAt == nil && $0.mergedInto == nil }
+        return try cycleReading(cycle, at: now, transactions: confirmedTransactions(), allocations: allAllocations)
+    }
+
+    /// Reuses the transaction and allocation snapshot when a caller also needs those rows for its own projection.
+    public func cycle(at now: Date, transactions allMovements: [MoneyTransaction], allocations allAllocations: [Allocation]) throws -> MoneyCycleReading? {
+        guard let cycle = try activeCycle(at: now), cycle.expectedEnd != nil else { return nil }
+        return try cycleReading(cycle, at: now, transactions: allMovements, allocations: allAllocations)
+    }
+
+    private func activeCycle(at now: Date) throws -> Cycle? {
+        try context.fetch(FetchDescriptor<Cycle>()).filter {
+            $0.deletedAt == nil && $0.mergedInto == nil && $0.start <= now && ($0.end == nil || now < $0.end!)
+        }.max(by: { $0.start < $1.start })
+    }
+
+    private func cycleReading(_ cycle: Cycle, at now: Date, transactions allMovements: [MoneyTransaction], allocations allAllocations: [Allocation]) throws -> MoneyCycleReading? {
+        guard let expectedEnd = cycle.expectedEnd else { return nil }
         let prayer = try PrayerRepository(context: context), place = prayer.place(at: now)
         let today = try DiaryLineRenderer.today(context: context, now: now)
         let policies = try context.fetch(FetchDescriptor<CyclePolicy>()).filter { $0.cycleID == cycle.id && $0.deletedAt == nil && $0.mergedInto == nil }.sorted { $0.effectiveFromDayKey < $1.effectiveFromDayKey }
@@ -77,8 +94,6 @@ extension MoneyRepository {
         }
         var planEnvelopes: [String: UUID] = [:]
         let plans = try context.fetch(FetchDescriptor<EnvelopePlan>()).filter { $0.deletedAt == nil && $0.mergedInto == nil && $0.source == "daily" && ($0.untilDate == nil || $0.untilDate! >= cycle.start) }.sorted { $0.createdAt == $1.createdAt ? $0.id.uuidString < $1.id.uuidString : $0.createdAt < $1.createdAt }
-        let allAllocations = try context.fetch(FetchDescriptor<Allocation>()).filter { $0.deletedAt == nil && $0.mergedInto == nil }
-        let allMovements = try confirmedTransactions()
         let movementsByID = Dictionary(allMovements.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let goalEnvelopes = try context.fetch(FetchDescriptor<Envelope>()).filter { $0.deletedAt == nil && $0.mergedInto == nil && $0.role == "goal" }
         let goalsByID = Dictionary(goalEnvelopes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })

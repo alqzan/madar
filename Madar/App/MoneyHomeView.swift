@@ -51,6 +51,8 @@ struct MoneyHomeView: View {
     @State private var routedCardRequestID: UUID?
     @State private var routedEnvelopeID: UUID?
     @State private var routedEnvelopeRequestID: UUID?
+    @State private var routedObligation: MoneyObligationDue?
+    @State private var routedObligationRequestID: UUID?
     @State private var routedTransactionID: UUID?
     @State private var routedLogQuery: String?
     @State private var routedLogRequestID: UUID?
@@ -133,7 +135,12 @@ struct MoneyHomeView: View {
         .navigationDestination(isPresented: $envelopesOpen) { MoneyEnvelopesView(app: app, revealed: $revealed, initialEnvelopeID: $routedEnvelopeID, initialRouteRequestID: $routedEnvelopeRequestID) }
         .onChange(of: envelopesOpen) { _, isOpen in if !isOpen { routedEnvelopeID = nil; routedEnvelopeRequestID = nil } }
         .navigationDestination(isPresented: $messagesOpen) { MoneyMessagesView(app: app, revealed: $revealed) }
-        .navigationDestination(isPresented: $obligationsOpen) { MoneyObligationsView(app: app) }
+        .navigationDestination(isPresented: $obligationsOpen) {
+            MoneyObligationsView(app: app, initialDue: routedObligation, initialRequestID: routedObligationRequestID)
+        }
+        .onChange(of: obligationsOpen) { _, isOpen in
+            if !isOpen { routedObligation = nil; routedObligationRequestID = nil }
+        }
         .navigationDestination(isPresented: $categoriesOpen) { MoneyCategoriesView(app: app) }
         .navigationDestination(isPresented: $cardsOpen) { MoneyCardsView(app: app, revealed: $revealed, initialCardID: $routedCardID, initialTab: $routedCardTab, initialRouteRequestID: $routedCardRequestID) }
         .onChange(of: cardsOpen) { _, isOpen in if !isOpen { routedCardID = nil; routedCardTab = nil; routedCardRequestID = nil } }
@@ -197,6 +204,13 @@ struct MoneyHomeView: View {
         }
         .onChange(of: app.moneyRevision) { if isFrontRoom { load() } }
         .onChange(of: app.moneyRoute, initial: true) { _, route in if let route { openMoneyRoute(route) } }
+        .onChange(of: app.moneyObligationRequest, initial: true) { _, request in
+            guard let request else { return }
+            routedObligation = request.due
+            routedObligationRequestID = request.id
+            app.moneyObligationRequest = nil
+            obligationsOpen = true
+        }
         .onChange(of: app.moneyRootRequestID) { _, requestID in
             guard requestID != nil else { return }
             pendingRootRequest = true

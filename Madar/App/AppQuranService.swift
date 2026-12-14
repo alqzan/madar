@@ -184,14 +184,52 @@ import MadarPrayer
             total + Set(sessions.flatMap { $0.grades.map(\.page) }).count
         }
         let eligibleWeekDays = (0..<7).map { weekStart.adding(days: $0) }.filter { day in
-            !snapshot.restDay.contains(day) && firstHifzDay.map { day >= $0 } == true
+            day <= today && !snapshot.restDay.contains(day) && firstHifzDay.map { day >= $0 } == true
         }
         let activeDays = Set(snapshot.activities.filter(\.countsForStreak).map(\.dayKey))
         let completedDays = eligibleWeekDays.filter { activeDays.contains($0) }.count
         let weekHifzAyahs = Set(snapshot.sessions.filter { $0.kind == .hifz && $0.dayKey >= weekStart && $0.dayKey <= today }.flatMap { Array($0.ayahs.first...$0.ayahs.last) }).count
         let memorizedText = memorizedThisWeek > 0 || weekHifzAyahs == 0 ? faceCount(memorizedThisWeek, accusative: true) : count(weekHifzAyahs, singular: "آية واحدة", dual: "آيتين", plural: "آيات")
-        let weeklySummary = firstHifzDay == nil || firstHifzDay == today ? "أول يوم" : "آخر " + numerals.string(7) + " أيام: حفظت " + memorizedText + "، راجعت " + faceCount(reviewedThisWeek, accusative: true)
-            + "، " + serviceWeekRatio(completedDays, eligibleWeekDays.count)
+        let previousWeekStart = weekStart.adding(days: -7)
+        var reviewGradesByPage: [Int: [(day: GregorianDay, at: Date, rating: QuranReviewRating)]] = [:]
+        for session in snapshot.sessions where session.dayKey >= previousWeekStart && session.dayKey <= today
+            && [.review, .free, .qiyam].contains(session.kind) {
+            var latestInSession: [Int: QuranReviewRating] = [:]
+            for grade in session.grades { latestInSession[grade.page] = grade.rating }
+            for (page, rating) in latestInSession {
+                reviewGradesByPage[page, default: []].append((session.dayKey, session.endedAt, rating))
+            }
+        }
+        var comparablePages = 0, improvedPages = 0, worsenedPages = 0, needsReviewPages = 0
+        for grades in reviewGradesByPage.values {
+            let previous = grades.filter { $0.day >= previousWeekStart && $0.day < weekStart }
+                .max { $0.day == $1.day ? $0.at < $1.at : $0.day < $1.day }
+            let current = grades.filter { $0.day >= weekStart && $0.day <= today }
+                .max { $0.day == $1.day ? $0.at < $1.at : $0.day < $1.day }
+            if let current, current.rating == .needsMastery { needsReviewPages += 1 }
+            if let previous, let current {
+                comparablePages += 1
+                if current.rating.rawValue > previous.rating.rawValue { improvedPages += 1 }
+                if current.rating.rawValue < previous.rating.rawValue { worsenedPages += 1 }
+            }
+        }
+        let hasWeeklyEvidence = memorizedThisWeek > 0 || reviewedThisWeek > 0 || weekHifzAyahs > 0
+        let weeklySummary: String
+        if hasWeeklyEvidence {
+            var weeklyParts = ["هذا الأسبوع: حفظت " + memorizedText + "، راجعت " + faceCount(reviewedThisWeek, accusative: true)]
+            if !eligibleWeekDays.isEmpty { weeklyParts.append(serviceWeekRatio(completedDays, eligibleWeekDays.count)) }
+            if comparablePages > 0 {
+                if improvedPages > 0 { weeklyParts.append("تحسّن تقييمك في " + faceCount(improvedPages)) }
+                else if worsenedPages > 0 { weeklyParts.append("مواضع للمراجعة الهادئة: " + faceCount(worsenedPages)) }
+                else { weeklyParts.append("استقر التقييم في " + faceCount(comparablePages)) }
+            } else if reviewedThisWeek > 0 {
+                weeklyParts.append("تظهر المقارنة عند تكرار تقييم الوجه")
+            }
+            if needsReviewPages > 0 { weeklyParts.append("يمكن العودة إلى " + faceCount(needsReviewPages) + " بهدوء") }
+            weeklySummary = weeklyParts.joined(separator: "، ")
+        } else {
+            weeklySummary = "تظهر ملامح الأسبوع بعد أول جلسة مسجّلة"
+        }
         let historySessions = snapshot.sessions.reversed().map { fact in
             QuranUIHistorySession(id: fact.id, title: fact.kind == .hifz ? "حفظ" : "مراجعة", dateLabel: displayDate(fact.dayKey),
                 detail: faceCount(fact.pages.count), grades: fact.grades.map { QuranUIPageGrade(page: $0.page, title: "الوجه " + numerals.string($0.page),

@@ -13,8 +13,6 @@ import MadarData
 @MainActor struct DayOneStreamedImportTests {
     // MARK: Synthetic export
 
-    static let md5Big = "aaaa0000aaaa0000aaaa0000aaaa0000", md5Small = "bbbb0000bbbb0000bbbb0000bbbb0000"
-    static let md5Video = "cccc0000cccc0000cccc0000cccc0000", md5Audio = "dddd0000dddd0000dddd0000dddd0000"
     /// 4000×3000, 3,000,000 B: the policy shrinks it (owner 10 Dec 2026: 1280×960×0.2 = 245,760 ≤ 3,000,000×0.8).
     static let bigPhoto = [UInt8](repeating: 0xA1, count: 3_000_000)
     /// 1000×800, 100,000 B: at most 1280 px and 200 kB, so it is kept as is.
@@ -23,6 +21,10 @@ import MadarData
     static let video = [UInt8](repeating: 0xC3, count: 2_000_000)
     /// 10,000 B of audio: under the 50 MB AAC threshold, kept.
     static let audio = [UInt8](repeating: 0xD4, count: 10_000)
+    static var md5Big: String { md5(Data(bigPhoto)) }
+    static var md5Small: String { md5(Data(smallPhoto)) }
+    static var md5Video: String { md5(Data(video)) }
+    static var md5Audio: String { md5(Data(audio)) }
     nonisolated static let fakePhotoOutput = Data(repeating: 0x5A, count: 300_000)
     nonisolated static let fakeVideoOutput = Data(repeating: 0x6B, count: 400_000)
 
@@ -71,6 +73,7 @@ import MadarData
         try Data(out).write(to: url)
     }
     static func sha(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
+    static func md5(_ data: Data) -> String { Insecure.MD5.hash(data: data).map { String(format: "%02x", $0) }.joined() }
     static func sha(_ bytes: [UInt8]) -> String { sha(Data(bytes)) }
 
     // MARK: Fake executor

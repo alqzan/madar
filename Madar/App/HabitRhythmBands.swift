@@ -143,7 +143,14 @@ struct HabitRhythmBand:View {
             return full == 0 ? "أسبوعك خطوات صغيرة؛ يكفي أن تبدأ" : full == 7 ? "سبعة أيام تامة، ما شاء الله" : "في آخر سبعة أيام، "+arabicCount(full,["يوم واحد تمّ كله","يومان تمّا كلهما","أيام تمّت كلها","يومًا تمّت كلها"],digits)
         case .weekly:
             guard let next = open.first, let p = next.summary.current else { return "عادات الأسبوع تمّت" }
-            return "هذا الأسبوع "+next.name+"، "+habitProgressText(p.value,p.target,p.rule.unit,digits)
+            let explanation = HabitWeeklyProgressCopy.explanation(
+                period: p,
+                loggedDays: Set(next.times.map(\.day)),
+                today: today,
+                canRepeatSameDay: next.source == nil && [.count,.duration].contains(p.rule.measure),
+                digits: digits
+            )
+            return "هذا الأسبوع "+next.name+"، "+(explanation ?? habitProgressText(p.value,p.target,p.rule.unit,digits))
         case .monthly:
             guard let next = open.first, let p = next.summary.current else { return "عادات الشهر تمّت" }
             if let due = p.dueDays.first(where: { $0 >= today }) { return next.name+" "+habitRelativeAhead(span(today,due),digits) }
@@ -159,6 +166,48 @@ struct HabitRhythmBand:View {
     private func span(_ a:GregorianDay,_ b:GregorianDay)->Int {
         var calendar = Calendar(identifier:.gregorian); calendar.timeZone = .gmt
         return calendar.dateComponents([.day],from:a.date(in:.gmt),to:b.date(in:.gmt)).day ?? 0
+    }
+}
+
+/// Copy for weekly habits, kept pure so eligibility and the wording can be checked with fixed dates.
+enum HabitWeeklyProgressCopy {
+    /// `dueDays` already excludes pre-start, paused and non-selected dates. For a day goal, count
+    /// distinct logged dates; for a flexible weekly goal, the engine's target is a count of units.
+    static func explanation(
+        period: HabitPeriodResult,
+        loggedDays: Set<GregorianDay>,
+        today: GregorianDay,
+        canRepeatSameDay: Bool,
+        digits: MadarNumberFormatter
+    ) -> String? {
+        guard period.rule.frequency == .weekly, period.target > 0 else { return nil }
+        let eligibleDays = Array(Set(period.dueDays)).sorted()
+
+        if !period.rule.weekdays.isEmpty {
+            let completedDays = min(period.target, max(0, period.value))
+            let remainingDays = max(0, period.target - completedDays)
+            let selectedAhead = eligibleDays.filter { $0 >= today && !loggedDays.contains($0) }.count
+            let explanation = "أيام الهدف: " + habitPeriodCount(completedDays, .daily, digits)
+                + " من " + habitPeriodCount(period.target, .daily, digits)
+                + "؛ بقي " + habitPeriodCount(remainingDays, .daily, digits)
+                + ". الأيام المختارة المتاحة: " + habitPeriodCount(selectedAhead, .daily, digits)
+                + "، والتسجيل في أيام أخرى يظل فضلًا."
+            return explanation
+        }
+
+        let remaining = max(0, period.target - period.value)
+        let remainingGoal = period.rule.unit.map { habitUnitCount(remaining, $0, digits) }
+            ?? arabicCount(remaining, ["مرة واحدة", "مرتان", "مرات", "مرة"], digits)
+        let eligibleAhead = eligibleDays.filter { $0 >= today }.count
+        var explanation = "بقي " + remainingGoal
+            + "؛ أيام الإتاحة هذا الأسبوع: " + eligibleDaysPhrase(eligibleAhead, digits)
+        if canRepeatSameDay {
+            explanation += "؛ وتستطيع التسجيل أكثر من مرة في اليوم"
+        }
+        return explanation + "."
+    }
+    private static func eligibleDaysPhrase(_ count: Int, _ digits: MadarNumberFormatter) -> String {
+        count == 0 ? "لا يوم مؤهل" : habitPeriodCount(count, .daily, digits)
     }
 }
 

@@ -12,7 +12,9 @@ import XCTest
         capture(app,"M3-V10-year-options-L");pairedYear.tap()
         XCTAssertTrue(yearPicker.label.contains("هـ") && yearPicker.label.contains(" م"),yearPicker.label)
         app.buttons["diary-export-prepare"].tap()
-        let preview=app.buttons["diary-export-preview"];XCTAssertTrue(preview.waitForExistence(timeout:15));for _ in 0..<4 where !preview.isHittable {app.swipeUp()};capture(app,"M3-V10-ready-L");preview.tap()
+        let preview=app.buttons["diary-export-preview"];XCTAssertTrue(preview.waitForExistence(timeout:15));for _ in 0..<4 where !preview.isHittable {app.swipeUp()}
+        XCTAssertTrue(app.descendants(matching:.any)["diary-export-content-summary"].exists)
+        capture(app,"M3-V10-ready-L");preview.tap()
         XCTAssertTrue(app.otherElements["QLPreviewControllerView"].waitForExistence(timeout:10));capture(app,"M3-V10-pdf-L");app.navigationBars.buttons["تم"].tap()
         let format=app.buttons["diary-export-format-markdown"];for _ in 0..<4 where !format.isHittable{app.swipeDown()};format.tap();XCTAssertFalse(app.buttons["diary-export-preview"].exists)
         let prepare=app.buttons["diary-export-prepare"];for _ in 0..<4 where !prepare.isHittable{app.swipeUp()};prepare.tap()

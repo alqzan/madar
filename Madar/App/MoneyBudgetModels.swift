@@ -31,9 +31,10 @@ extension AppMoneyService {
         guard !app.maintenanceInProgress else { throw BackupOperationError.busy }
         guard app.protectedDataAuthorized else { throw DataError.authenticationFailed }
         let context = ModelContext(app.container), repo = MoneyRepository(context: context), now = app.prayerNow()
-        let cycle = try repo.cycle(at: now)
-        let movements = try repo.confirmedTransactions().filter { $0.eventAt <= now }
+        let liveMovements = try repo.confirmedTransactions()
         let allocations = try context.fetch(FetchDescriptor<Allocation>()).filter { $0.mergedInto == nil }
+        let cycle = try repo.cycle(at: now, transactions: liveMovements, allocations: allocations.filter { $0.deletedAt == nil })
+        let movements = liveMovements.filter { $0.eventAt <= now }
         let categories = try context.fetch(FetchDescriptor<MadarData.Category>()).filter { $0.deletedAt == nil && $0.mergedInto == nil }
         let cards = try context.fetch(FetchDescriptor<Card>()).filter { $0.deletedAt == nil && $0.mergedInto == nil }
         let accounts = try context.fetch(FetchDescriptor<Account>()).filter { $0.deletedAt == nil && $0.mergedInto == nil }
@@ -42,7 +43,10 @@ extension AppMoneyService {
         let refundedByPurchase = movements.reduce(into: [UUID: Int]()) { totals, row in
             if row.kind == "refund", let purchase = row.relatedTransactionID { totals[purchase, default: 0] += row.homeAmountMinor }
         }
-        let spendParts = Dictionary(grouping: allocations.filter { $0.kind == "spend" && $0.transactionID != nil }) { $0.transactionID! }
+        var spendParts: [UUID: [Allocation]] = [:]
+        for allocation in allocations where allocation.kind == "spend" {
+            if let id = allocation.transactionID { spendParts[id, default: []].append(allocation) }
+        }
         let categoryNames = Dictionary(categories.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
         let cardNames = Dictionary(cards.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
         let accountNames = Dictionary(accounts.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })

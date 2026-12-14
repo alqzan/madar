@@ -36,6 +36,21 @@ struct MoneyAnalysisComparison: Equatable, Sendable {
     var label: String
 }
 
+/// The comparable portion of a previous period. It must be a distinct preceding interval and at least as long as
+/// the current elapsed interval; when it is longer, compare against its first N days.
+enum MoneyAnalysisComparisonWindow {
+    static func previousWindow(currentFirst: GregorianDay, currentLast: GregorianDay,
+                               previousFirst: GregorianDay, previousLast: GregorianDay) -> (first: GregorianDay, last: GregorianDay)? {
+        guard currentFirst <= currentLast, previousFirst <= previousLast,
+              previousLast < currentFirst else { return nil }
+        let currentDays = MadarCalendarDays.distance(from: currentFirst, to: currentLast) + 1
+        let previousDays = MadarCalendarDays.distance(from: previousFirst, to: previousLast) + 1
+        guard currentDays > 0, previousDays >= currentDays else { return nil }
+        return (previousFirst, previousFirst.adding(days: currentDays - 1))
+    }
+
+}
+
 struct MoneyAnalysisReading: Sendable {
     var period: MoneyAnalysisPeriod
     var offset: Int
@@ -406,7 +421,9 @@ enum MoneyAnalysisReadingBuilder {
         let target: Int, first: GregorianDay, last: GregorianDay, title: String, canGoBack: Bool
         switch period {
         case .cycle:
-            target = max(0, current + min(0, offset))
+            let requested = current + min(0, offset)
+            guard requested >= 0 else { return nil }
+            target = requested
             guard let s = span(target) else { return nil }
             first = s.first; last = s.last; title = "دورة " + cycleMonthName(start: s.first, end: s.last.adding(days: 1), request: request)
             canGoBack = target > 0 && span(target - 1) != nil
@@ -434,18 +451,38 @@ enum MoneyAnalysisReadingBuilder {
             case .week: (first.adding(days: -7), first.adding(days: -1), target == 0 ? "الأسبوع الماضي" : "الأسبوع الذي قبله")
             case .month, .year: { let s = calendarSpan(period, today: today, offset: target - 1, request: request); return (s.first, s.last, s.title) }()
         }
-        // Review 02 ١١: the label names the days actually compared, and a missing like-for-like period says why instead of vanishing.
-        if let previous, !elapsed.isEmpty {
-            let earlier = ledger.days(range(previous.first, previous.last))
-            if earlier.prefix(elapsed.count).allSatisfy({ $0.dailyMinor != nil }) {
-                let result = AnalysisEngine.likeForLike(currentMinor: spent, elapsedDays: elapsed.count, running: running, previousDaysMinor: earlier.map(\.spentMinor))
-                let digits = MadarNumberFormatter(style: request.log.numerals)
-                switch result.window {
-                case .unavailable: comparison = .init(percent: nil, label: "لا مقارنة؛ " + previous.name + " أقصر")
-                case .sameElapsedDays: comparison = result.percent.map { .init(percent: $0, label: "عن الأيام نفسها من " + previous.name) }
-                case .wholePeriod: comparison = result.percent.map { .init(percent: $0, label: "عن " + previous.name) }
-                case .firstDays(let n): comparison = result.percent.map { .init(percent: $0, label: "مقارنة بأول " + RecurrencePhrase.count(n, .day, digits: digits) + " من " + previous.name) }
+        // Review 02 ١١: the label names the days actually compared; reject overlaps, shorter periods and incomplete history.
+        if let currentFirst = elapsed.first?.day, let currentLast = elapsed.last?.day {
+            if !ledger.hasDailyCoverage(from: currentFirst, through: currentLast) {
+                comparison = .init(percent: nil, label: "لا مقارنة؛ بيانات الأيام الحالية غير مكتملة")
+            } else if let previous {
+                if MoneyAnalysisComparisonWindow.previousWindow(
+                    currentFirst: currentFirst, currentLast: currentLast,
+                    previousFirst: previous.first, previousLast: previous.last
+                ) != nil {
+                    let comparedLast = previous.first.adding(days: elapsed.count - 1)
+                    if ledger.hasDailyCoverage(from: previous.first, through: comparedLast) {
+                        // Keep the full prior period so AnalysisEngine can distinguish a whole period from its first N days.
+                        let earlier = ledger.days(range(previous.first, previous.last))
+                        let result = AnalysisEngine.likeForLike(currentMinor: spent, elapsedDays: elapsed.count, running: running, previousDaysMinor: earlier.map(\.spentMinor))
+                        let digits = MadarNumberFormatter(style: request.log.numerals)
+                        let label: String
+                        switch result.window {
+                        case .unavailable: label = "لا مقارنة؛ الفترة السابقة أقصر"
+                        case .sameElapsedDays: label = "عن الأيام نفسها من " + previous.name
+                        case .wholePeriod: label = "عن " + previous.name
+                        case .firstDays(let n): label = "مقارنة بأول " + RecurrencePhrase.count(n, .day, digits: digits) + " من " + previous.name
+                        }
+                        comparison = .init(percent: result.percent, label: result.percent == nil ? "لا نسبة؛ لا مصروف موجب في الفترة السابقة" : label)
+                    } else {
+                        comparison = .init(percent: nil, label: "لا مقارنة؛ بيانات الأيام السابقة غير مكتملة")
+                    }
+                } else {
+                    let label = previous.last >= currentFirst ? "لا مقارنة؛ الفترتان تتداخلان" : "لا مقارنة؛ الفترة السابقة أقصر"
+                    comparison = .init(percent: nil, label: label)
                 }
+            } else {
+                comparison = .init(percent: nil, label: period == .cycle ? "لا مقارنة؛ لا توجد دورة سابقة" : "لا توجد فترة سابقة")
             }
         }
 
@@ -498,8 +535,11 @@ enum MoneyAnalysisReadingBuilder {
             if let categoryID = row.categoryID, filed.contains(categoryID) { categoryTotals[categoryID, default: 0] += charge }
             else { loose += charge }
             // Review 02 ١١: a refund nets under its purchase's merchant; an intermediary's name stays in the refund's own details.
-            let purchase = row.kind == "refund" ? row.relatedTransactionID.flatMap { byID[$0] } : nil
-            merchantCharges.append(.init(merchant: row.merchant ?? row.counterparty, purchaseMerchant: purchase.flatMap { $0.merchant ?? $0.counterparty }, chargeMinor: charge))
+            let isLinkedRefund = row.kind == "refund" && row.relatedTransactionID != nil
+            let purchase = isLinkedRefund ? row.relatedTransactionID.flatMap { byID[$0] } : nil
+            merchantCharges.append(.init(merchant: row.merchant ?? row.counterparty,
+                                         purchaseMerchant: purchase.flatMap { $0.merchant ?? $0.counterparty },
+                                         chargeMinor: charge, isLinkedRefund: isLinkedRefund))
         }
         var categories: [MoneyAnalysisCategory] = ordered.enumerated().compactMap { index, category in
             let spent = categoryTotals[category.id, default: 0]
@@ -536,6 +576,7 @@ extension AppMoneyService {
         let last = requestedLast ?? ledger.today
         let historyDays = ledger.transactions.compactMap(effectiveDay).filter { $0 <= last }
         guard let first = first ?? historyDays.min() else { return nil }
+        guard first <= last else { return nil }
         func inRange(_ row: MoneyTransaction, _ range: (GregorianDay, GregorianDay)) -> Bool {
             guard let day = effectiveDay(row) else { return false }
             return day >= range.0 && day <= range.1
@@ -568,8 +609,10 @@ extension AppMoneyService {
                 let key = categoryID.map { "category." + $0.uuidString } ?? "category.uncategorized"
                 let name = categoryID.flatMap { activeCategories[$0] } ?? "بلا تصنيف"
                 categoryTotals[key, default: (name, 0)].total += value
-                let purchase = row.kind == "refund" ? row.relatedTransactionID.flatMap { byID[$0] } : nil
-                if let merchant = purchase.flatMap({ $0.merchant ?? $0.counterparty }) ?? row.merchant ?? row.counterparty, !merchant.isEmpty {
+                let isLinkedRefund = row.kind == "refund" && row.relatedTransactionID != nil
+                let purchase = isLinkedRefund ? row.relatedTransactionID.flatMap { byID[$0] } : nil
+                let merchantName = isLinkedRefund ? purchase.flatMap { $0.merchant ?? $0.counterparty } : row.merchant ?? row.counterparty
+                if let merchant = merchantName, !merchant.isEmpty {
                     merchantTotals[merchant, default: 0] += value
                     let merchantID = "merchant." + merchant
                     let pairID = key + "|" + merchantID
@@ -597,7 +640,14 @@ extension AppMoneyService {
         }
         let current = aggregate(confirmed)
         let categories = categoryMetrics(current.categories)
-        let previous: Aggregates? = comparison.map { range in
+        let checkedComparison: (first: GregorianDay, last: GregorianDay)? = comparison.flatMap { candidate in
+            guard let range = MoneyAnalysisComparisonWindow.previousWindow(currentFirst: first, currentLast: last,
+                previousFirst: candidate.0, previousLast: candidate.1),
+                  ledger.hasDailyCoverage(from: first, through: last),
+                  ledger.hasDailyCoverage(from: range.first, through: range.last) else { return nil }
+            return range
+        }
+        let previous: Aggregates? = checkedComparison.map { range in
             aggregate(ledger.transactions.filter { inRange($0, range) && $0.reviewState == "ok" })
         }
         let merchants = merchantMetrics(current.merchants)

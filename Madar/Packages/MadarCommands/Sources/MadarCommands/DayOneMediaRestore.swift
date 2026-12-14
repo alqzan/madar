@@ -46,10 +46,10 @@ import MadarData
         for gap in gaps where gap.reason.restorable && (only?.contains(gap.id) ?? true) {
             guard let key = gap.sourceKey, !key.isEmpty, !key.hasPrefix(DiaryPhotoLink.prefix) else { plan.notInSource.append(gap.id); continue }
             let refs: [DayOneMediaRef]
-            if let sourceEntryID = gap.sourceEntryID {
-                // Prefer the identity of the exact Day One entry. This also supports identifier-only references without
-                // guessing across unrelated entries that happen to reuse the same identifier.
-                refs = (byEntry[sourceEntryID] ?? []).filter { $0.key == key || $0.identifier == key }
+            if !gap.sourceEntryIDs.isEmpty {
+                // Prefer all original entries that still reference this exact medium. This supports identifier-only
+                // references shared by entries without guessing across unrelated entries that reuse an identifier.
+                refs = gap.sourceEntryIDs.flatMap { byEntry[$0] ?? [] }.filter { $0.key == key || $0.identifier == key }
             } else if isMD5(key) {
                 // Older/native lines may not retain their source-entry id. A content fingerprint is still independently
                 // checked against the extracted bytes before anything is kept.
@@ -59,6 +59,7 @@ import MadarData
                 continue
             }
             guard !refs.isEmpty else { plan.notInSource.append(gap.id); continue }
+            guard !refs.contains(where: { $0.pathAmbiguous == true }) else { plan.ambiguous.append(gap.id); continue }
             let found = refs.filter(\.found)
             let files = Set(found.map { "\($0.path!)|\($0.size)" })
             if found.isEmpty {

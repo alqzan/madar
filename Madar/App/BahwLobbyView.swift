@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 import MadarCore
 import MadarDesign
 import MadarPrayer
+import MadarCommands
 
 /// M4-V01 · `bahw/02-W1-Bahw.jpg`: the flexible lobby (RL1 labelled blocks first).
 /// A room enters the lobby after its milestone builds its block; RL9 still excludes deferred options.
@@ -490,13 +491,24 @@ private struct BahwSuggestionsView: View {
         return "\(session.prayerRevision)-\(service.suggestionHabitVersion)-\(session.string("bahw.smartPresence"))-\(service.today)-\(service.suggestionMomentKey)-\(service.prayerLocation().place)-\(session.protectedDataAuthorized)-\(session.maintenanceInProgress)"
     }
     /// «الآن» for the one step that leads; the following rows are «بعدها».
-    private var heading: String { suggestions.count > 1 ? "الآن، ثم بعدها" : "الآن" }
+    private var visibleSuggestions: [BahwSuggestion] {
+        let now = AppBahwService(session: session).now
+        return suggestions.filter { (session.bahwSuggestionSnoozes[deferralKey(for: $0)] ?? .distantPast) <= now }
+    }
+    private var heading: String { visibleSuggestions.count > 1 ? "الآن، ثم بعدها" : "الآن" }
+    private var nextSnooze: (id: String, until: Date)? {
+        session.bahwSuggestionSnoozes.min { $0.value < $1.value }.map { (id: $0.key, until: $0.value) }
+    }
+    private var nextSnoozeTaskID: String {
+        guard let nextSnooze else { return "none" }
+        return nextSnooze.id + "|" + String(nextSnooze.until.timeIntervalSince1970)
+    }
     var body: some View {
         VStack(spacing: 0) {
-            if !suggestions.isEmpty {
+            if !visibleSuggestions.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(heading).font(MadarTypography.section())
-                    ForEach(Array(suggestions.enumerated()), id: \.element.id) { index, suggestion in
+                    ForEach(Array(visibleSuggestions.enumerated()), id: \.element.id) { index, suggestion in
                         let lead = index == 0
                         if let action = suggestedHabitLog(for: suggestion) {
                             HStack(spacing: 8) {
@@ -524,12 +536,27 @@ private struct BahwSuggestionsView: View {
                 }.accessibilityElement(children: .contain).accessibilityIdentifier("bahw-suggestions")
             }
         }.task(id: refreshKey) {
-            guard isFrontRoom else { return }
-            let next = await AppBahwService(session: session).suggestions()
-            guard !Task.isCancelled, next.map({ $0.id + $0.title + $0.detail }) != suggestions.map({ $0.id + $0.title + $0.detail }) else { return }
-            // The first reading arrives quietly; later changes (a step done, the next one rising) move in place.
-            if suggestions.isEmpty { suggestions = next } else { withAnimation(reduceMotion ? nil : .smooth(duration: 0.45)) { suggestions = next } }
+            await loadSuggestions()
         }
+        .task(id: nextSnoozeTaskID) {
+            guard let nextSnooze else { return }
+            let delay = max(0, nextSnooze.until.timeIntervalSince(AppBahwService(session: session).now))
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            guard session.bahwSuggestionSnoozes[nextSnooze.id] == nextSnooze.until else { return }
+            session.bahwSuggestionSnoozes[nextSnooze.id] = nil
+            await loadSuggestions()
+        }
+    }
+    @MainActor private func loadSuggestions() async {
+        guard isFrontRoom else { return }
+        let next = await AppBahwService(session: session).suggestions()
+        guard !Task.isCancelled else { return }
+        let now = AppBahwService(session: session).now
+        let expired = session.bahwSuggestionSnoozes.filter { $0.value <= now }.map(\.key)
+        for id in expired { session.bahwSuggestionSnoozes[id] = nil }
+        guard next.map({ $0.id + $0.title + $0.detail }) != suggestions.map({ $0.id + $0.title + $0.detail }) else { return }
+        // The first reading arrives quietly; later changes (a step done, the next one rising) move in place.
+        if suggestions.isEmpty { suggestions = next } else { withAnimation(reduceMotion ? nil : .smooth(duration: 0.45)) { suggestions = next } }
     }
     private var suggestionTransition: AnyTransition {
         reduceMotion ? .opacity : .asymmetric(insertion: .push(from: .bottom).combined(with: .opacity), removal: .scale(scale: 0.92).combined(with: .opacity))
@@ -552,9 +579,23 @@ private struct BahwSuggestionsView: View {
         }
         .buttonStyle(.madarPressableTile)
         .accessibilityIdentifier("bahw-suggestion-" + suggestion.id)
-        .accessibilityHint(suggestion.id == "habit" ? "يفتح تفاصيل العادة" : "يفتح هذا العنصر")
+        .accessibilityHint(suggestion.id == "habit" ? "يفتح تفاصيل العادة؛ اضغط مطولًا لتأجيلها" : "يفتح هذا العنصر؛ اضغط مطولًا لتأجيله")
+        .contextMenu {
+            Button("مو الآن", systemImage: "moon.zzz") {
+                session.bahwSuggestionSnoozes[deferralKey(for: suggestion)] = AppBahwService(session: session).nextMadarDayStart()
+            }
+        }
     }
-    private func suggestedHabitLog(for suggestion: BahwSuggestion) -> (row: HabitReading, delta: Int)? {
+    private func deferralKey(for suggestion: BahwSuggestion) -> String {
+        switch suggestion.destination {
+        case .habit(let id): "habit:\(id.uuidString)"
+        case .obligation(let due): "obligation:\(due.id)"
+        case .mihbara(let book): "mihbara:\(book?.uuidString ?? "none")"
+        case .habits: suggestion.id
+        case .quran, .diary, .moneyMessages: suggestion.id
+        }
+    }
+    private func suggestedHabitLog(for suggestion: BahwSuggestion) -> (row: MadarCommands.HabitReading, delta: Int)? {
         guard case .habit(let id) = suggestion.destination,
               let row = session.habitReadings(at: AppBahwService(session: session).now).first(where: { $0.id == id }),
               row.source == nil, !row.paused,
@@ -563,7 +604,7 @@ private struct BahwSuggestionsView: View {
               !period.met else { return nil }
         return (row, period.rule.measure == .duration ? 15 : 1)
     }
-    private func quickLogLabel(_ row: HabitReading, delta: Int) -> String {
+    private func quickLogLabel(_ row: MadarCommands.HabitReading, delta: Int) -> String {
         guard let period = row.summary.current else { return "سجّل " + row.name }
         if period.rule.measure == .duration {
             return "أضف " + habitUnitCount(delta, period.rule.unit ?? "minutes", AppBahwService(session: session).digits) + " إلى " + row.name
@@ -573,7 +614,7 @@ private struct BahwSuggestionsView: View {
         }
         return "أتمم " + row.name
     }
-    private func record(_ row: HabitReading, delta: Int) {
+    private func record(_ row: MadarCommands.HabitReading, delta: Int) {
         guard !habitCompletionsInFlight.contains(row.id), let period = row.summary.current else { return }
         habitCompletionsInFlight.insert(row.id)
         Task {
@@ -600,7 +641,13 @@ private struct BahwSuggestionsView: View {
             if let route, route.contains("/session/"), let url = URL(string: route) { session.open(url) } else { session.selectedTab = "quran" }
         case .diary:
             if let url = URL(string: "madar://notes/write") { session.open(url) }
-        case .money:
+        case .obligation(let due):
+#if DEBUG
+            AppBahwService(session: session).deleteSyntheticObligationForUITestIfRequested(due)
+#endif
+            session.moneyObligationRequest = MoneyObligationRouteRequest(due: due)
+            session.selectedTab = "money"
+        case .moneyMessages:
             if AppBahwService(session: session).attention().moneyCount > 0 { session.messagesPopupRequest += 1 } else { session.open(URL(string: "madar://mal/messages")!) }
         // The suggestion names a book, so it opens that book (a stale id falls back to the room's own alert).
         case .mihbara(let book): if let book { session.openSpotlightBook(book) } else { session.selectedTab = "mihbara" }

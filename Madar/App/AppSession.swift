@@ -14,6 +14,16 @@ import MadarPrayer
 typealias JSONValue = MadarData.JSONValue
 struct AppUndoToken { let id: UUID; let expiresAt: Date }
 
+struct MoneyObligationRouteRequest: Equatable {
+    let id: UUID
+    let due: MoneyObligationDue
+
+    init(due: MoneyObligationDue) {
+        id = UUID()
+        self.due = due
+    }
+}
+
 @MainActor @Observable
 final class AppSession {
     let madarTour = MadarTour()
@@ -35,6 +45,8 @@ final class AppSession {
     /// One-shot: the money room opens straight on the bank messages (after the old-Madar move left some for review).
     var moneyOpensMessages = false
     var moneyRoute: Route?
+    /// One-shot lobby handoff. The destination re-reads this due from the store before selecting it.
+    var moneyObligationRequest: MoneyObligationRouteRequest?
     /// A money-root link closes the pushed screens, but waits while the expense draft holds unsaved input.
     var moneyRootRequestID: UUID?
     var moneyRootDraftBlockers: Set<UUID> = []
@@ -89,11 +101,20 @@ final class AppSession {
     var diaryComposerEpoch = 0
     /// A failed inline correction stays recoverable while the app session lives, even if its day page disappears. Never persisted.
     @ObservationIgnored private var diaryCorrectionDrafts = DiaryCorrectionDraftCache()
+    @ObservationIgnored private var diaryCorrectionRevision = 0
     func diaryCorrectionDraft(for id: String) -> DiaryLineCorrection? { diaryCorrectionDrafts.draft(for: id) }
-    func diaryCorrectionDrafts(for ids: [String]) -> [DiaryLineCorrection] { diaryCorrectionDrafts.drafts(for: Set(ids)) }
+    func failedDiaryCorrectionDraft(for id: String) -> DiaryLineCorrection? { diaryCorrectionDrafts.failedDraft(for: id) }
+    func failedDiaryCorrectionDrafts(for ids: [String]) -> [DiaryLineCorrection] { diaryCorrectionDrafts.failedDrafts(for: Set(ids)) }
+    func queuedDiaryCorrectionSave(_ correction: DiaryLineCorrection) -> DiaryLineCorrection? { diaryCorrectionDrafts.queuedSave(correction) }
+    func nextDiaryCorrectionRevision() -> Int { diaryCorrectionRevision &+= 1; return diaryCorrectionRevision }
     func updateDiaryCorrectionDraft(_ correction: DiaryLineCorrection) { diaryCorrectionDrafts.update(correction) }
+    func markDiaryCorrectionSaving(_ correction: DiaryLineCorrection) { diaryCorrectionDrafts.markSaving(correction) }
+    func markDiaryCorrectionSubmitted(_ correction: DiaryLineCorrection) { diaryCorrectionDrafts.markSubmitted(correction) }
     func retainFailedDiaryCorrection(_ correction: DiaryLineCorrection) { diaryCorrectionDrafts.retainFailure(correction) }
-    func clearDiaryCorrectionDraft(_ id: String, matching correction: DiaryLineCorrection? = nil) { diaryCorrectionDrafts.clear(id, matching: correction) }
+    @discardableResult func completeDiaryCorrection(_ correction: DiaryLineCorrection, revisionID: String) -> DiaryLineCorrection? {
+        diaryCorrectionDrafts.complete(correction, revisionID: revisionID)
+    }
+    func discardDiaryCorrectionDraft(_ correction: DiaryLineCorrection) { diaryCorrectionDrafts.discard(correction) }
     /// Bumped when a library photo is linked to a page: every day-photo strip on screen (page and grown composer) drops it at once.
     var diaryPhotoEpoch = 0
     @ObservationIgnored weak var prayerNotifications: PrayerNotificationCoordinator?
@@ -168,6 +189,8 @@ final class AppSession {
     var tabBarHeight: CGFloat = 0
     /// Raised by a lobby suggestion to open the «شيء ينتظرك» sheet instead of a room.
     var attentionRequest = 0
+    /// Temporary in-app lobby deferrals. They are deliberately not notifications or persisted user data.
+    var bahwSuggestionSnoozes: [String: Date] = [:]
     /// Owner, 29 Nov 2026: unsorted bank and Shortcut messages pop up over any room; a bump asks the root to show them now.
     var messagesPopupRequest = 0
     /// True while that pop-up is up, so the lobby's own sheet waits instead of colliding with it.
@@ -358,7 +381,7 @@ final class AppSession {
         if let managedStore { try managedStore.refreshIfNeeded(); container = managedStore.container }
         let containerChanged = container !== previousContainer
         let changed = containerChanged ? .all : domains
-        if containerChanged { moneyReadingCache.invalidate() }
+        if containerChanged { moneyReadingCache.invalidate(); diaryCorrectionDrafts.clearAll() }
         if changed.contains(.quran) { plannedQuranReminderDetails.removeAll() }
         store = SettingsStore(context: ModelContext(container), schema: schema)
         // One read per table, not one per setting: this runs after every write and every return to the app.
@@ -1201,7 +1224,9 @@ final class AppSession {
 
     var diaryStagingDirectory: URL { commandAdapter.diaryStagingDirectory }
     var bookStagingDirectory: URL { commandAdapter.bookStagingDirectory }
-    func executeDiaryCommand(_ name: String, payload: [String: MadarCore.JSONValue], id: UUID = UUID(), updatesPresentation: Bool = true) async throws {
+    func executeDiaryCommand(_ name: String, payload: [String: MadarCore.JSONValue], id: UUID = UUID(), updatesPresentation: Bool = true,
+                             expectedContainer: ModelContainer? = nil) async throws {
+        guard expectedContainer == nil || container === expectedContainer else { throw CancellationError() }
         guard !name.hasPrefix("diary.") || (protectedDataAuthorized) else { throw DataError.invalidValue("المذكرات غير جاهزة بعد") }
         guard beginWrite() else { throw BackupOperationError.busy }
         defer { endWrite() }
@@ -1211,6 +1236,7 @@ final class AppSession {
 #endif
         let now = prayerNow()
         func run() async throws -> CommandOutcome {
+            guard expectedContainer == nil || self.container === expectedContainer else { throw CancellationError() }
             let result = try await bus.execute(CommandEnvelope(commandID: id, name: name, payload: .object(payload), issuedAt: now), now: now)
             guard result.status == .applied || result.status == .duplicate else { throw DataError.invalidValue(result.reason ?? "diary command") }
             if updatesPresentation { refreshAfterCommit(domains: name.hasPrefix("habit.") ? .habits : .all) }
@@ -1385,6 +1411,7 @@ final class AppSession {
     }
     func bindContainer(_ replacement: ModelContainer) {
         container = replacement
+        diaryCorrectionDrafts.clearAll()
         plannedQuranReminderDetails.removeAll()
         moneyReadingCache.invalidate()
         let context = ModelContext(replacement)

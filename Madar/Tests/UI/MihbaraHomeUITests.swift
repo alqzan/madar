@@ -31,9 +31,109 @@ import UIKit
         XCTAssertTrue(context.waitForExistence(timeout: 8), app.debugDescription)
         XCTAssertTrue(context.isHittable, app.debugDescription)
         context.tap()
-        let chapter = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "آخر فصل وصلت إليه: الفصل 7")).firstMatch
+        let chapter = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "mihbara-reading-last-chapter-", "الفصل 7")).firstMatch
         XCTAssertTrue(chapter.waitForExistence(timeout: 5), app.debugDescription)
+        let lastReading = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "mihbara-last-reading-date-")).firstMatch
+        XCTAssertTrue(lastReading.exists, app.debugDescription)
         shot(app, "M15-reading-context-L")
+        reach(app, chapter)
+        chapter.tap()
+        XCTAssertTrue(app.staticTexts["رحلة القراءة"].waitForExistence(timeout: 5), app.debugDescription)
+        let savedPage = app.textFields["mihbara-paper-quick-page"]
+        XCTAssertTrue(savedPage.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertEqual(savedPage.value as? String, "١٤٧", "Opening the last chapter context must preserve the current paper book and its saved page.\n" + app.debugDescription)
+        XCTAssertTrue(app.staticTexts["mihbara-paper-position-summary"].label.contains("١٤٧"), app.debugDescription)
+        app.terminate()
+    }
+
+    func testBenefitInReadingContextReopensItsSavedPassage() throws {
+        continueAfterFailure = false
+        let fixtureURL = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "arabic-reader-poc", withExtension: "epub"))
+        let app = app("reader", epub: try Data(contentsOf: fixtureURL))
+        app.launchEnvironment["MADAR_UI_MIHBARA_QUOTE_SEARCH"] = "1"
+        app.launch()
+        open(app)
+
+        let context = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "mihbara-reading-context-")).firstMatch
+        XCTAssertTrue(context.waitForExistence(timeout: 8), app.debugDescription)
+        let mainScroll = app.scrollViews.firstMatch
+        for _ in 0..<8 where !context.isHittable { mainScroll.swipeUp() }
+        XCTAssertTrue(context.isOnScreen(in: app), app.debugDescription)
+        context.tapCentre()
+        let benefit = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "mihbara-reading-keep-")).firstMatch
+        XCTAssertTrue(benefit.waitForExistence(timeout: 8), app.debugDescription)
+        for _ in 0..<4 where !benefit.isOnScreen(in: app) { mainScroll.swipeUp() }
+        XCTAssertTrue(benefit.isOnScreen(in: app), app.debugDescription)
+        benefit.tapCentre()
+
+        let progress = app.progressIndicators["mihbara-reader-progress"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(String(describing: progress.value).contains("٥٥"), "The benefit from the reading context must reopen its saved EPUB location.\n" + app.debugDescription)
+        app.terminate()
+    }
+
+    func testQuoteSearchResultOpensReaderAtTheSavedPage() throws {
+        continueAfterFailure = false
+        let fixtureURL = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "arabic-reader-poc", withExtension: "epub"))
+        let app = app("reader", epub: try Data(contentsOf: fixtureURL))
+        app.launchEnvironment["MADAR_UI_MIHBARA_QUOTE_SEARCH"] = "1"
+        app.launch()
+        open(app)
+
+        let library = app.buttons["mihbara-library"]
+        XCTAssertTrue(library.waitForExistence(timeout: 8), app.debugDescription)
+        library.tap()
+        let search = app.textFields["mihbara-library-search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 8), app.debugDescription)
+        search.tap()
+        search.typeText("نافذة")
+        let savedPassage = app.buttons["mihbara-quote-hit"].firstMatch
+        XCTAssertTrue(savedPassage.waitForExistence(timeout: 10), app.debugDescription)
+        savedPassage.tap()
+
+        let title = app.staticTexts["mihbara-reader-subtitle"]
+        XCTAssertTrue(title.waitForExistence(timeout: 15), app.debugDescription)
+        let progress = app.progressIndicators["mihbara-reader-progress"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(String(describing: progress.value).contains("٥٥"), "The kept passage opens at its saved EPUB location, not the book's beginning.\n" + app.debugDescription)
+        app.terminate()
+    }
+
+    func testPaperPageCanBeCorrectedFromItsBookCardWithoutSavingTheSamePageAgain() throws {
+        continueAfterFailure = false
+        let app = app("home")
+        app.launch()
+        open(app)
+
+        let continueButton = app.buttons["mihbara-book-continue"]
+        reach(app, continueButton)
+        continueButton.tap()
+        let page = app.textFields["mihbara-paper-quick-page"]
+        XCTAssertTrue(page.waitForExistence(timeout: 8), app.debugDescription)
+        page.tap()
+        page.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8))
+        page.typeText("١٤٩")
+        if app.toolbars.buttons["تمّ"].exists { app.toolbars.buttons["تمّ"].tap() }
+        let save = app.buttons["mihbara-paper-quick-page-save"]
+        XCTAssertTrue(save.isEnabled, app.debugDescription)
+        save.tap()
+        XCTAssertTrue(page.waitForNonExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "صفحة ١٤٩ من ٢٥٠")).firstMatch.waitForExistence(timeout: 8), app.debugDescription)
+
+        reach(app, continueButton)
+        continueButton.tap()
+        XCTAssertTrue(page.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertEqual(page.value as? String, "١٤٩", app.debugDescription)
+        XCTAssertFalse(app.buttons["mihbara-paper-quick-page-save"].isEnabled, "Saving an unchanged position must not create another write.")
+        page.tap()
+        page.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8))
+        page.typeText("١٤٨")
+        if app.toolbars.buttons["تمّ"].exists { app.toolbars.buttons["تمّ"].tap() }
+        XCTAssertTrue(app.buttons["mihbara-paper-quick-page-save"].isEnabled, app.debugDescription)
+        app.buttons["mihbara-paper-quick-page-save"].tap()
+        XCTAssertTrue(page.waitForNonExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "صفحة ١٤٨ من ٢٥٠")).firstMatch.waitForExistence(timeout: 8), app.debugDescription)
         app.terminate()
     }
 
@@ -1183,18 +1283,19 @@ import UIKit
         XCTAssertTrue(app.textFields["mihbara-library-search"].waitForNonExistence(timeout: 8), "Dismiss the library before opening book details.")
         XCTAssertTrue(app.buttons["mihbara-paper-start"].waitForExistence(timeout: 8), app.debugDescription)
     }
-    func testFileBookNearEndShowsOnePageRemainingUntilComplete() {
+    func testEPUBNearEndShowsNativeProgressInsteadOfBorrowedPrintPages() {
         continueAfterFailure = false
         let app = app("home", fileNearEnd: true); app.launch(); open(app)
-        let remaining = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "بقيت صفحة واحدة")).firstMatch
-        XCTAssertTrue(remaining.waitForExistence(timeout: 10), app.debugDescription)
+        let progress = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "تقدّمك ٩٩٪")).firstMatch
+        XCTAssertTrue(progress.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertFalse(app.staticTexts["أتممت قراءته"].exists, app.debugDescription)
         let percentages = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "٪"))
         XCTAssertTrue(percentages.firstMatch.waitForExistence(timeout: 8), app.debugDescription)
         XCTAssertTrue(percentages.allElementsBoundByIndex.contains { $0.label.contains("٩٩") }, app.debugDescription)
-        let continueBook = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "mihbara-book-continue", "أكمل من صفحة ٢٠٠")).firstMatch
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "بقيت صفحة واحدة")).firstMatch.exists, app.debugDescription)
+        let continueBook = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "mihbara-book-continue", "أكمل القراءة")).firstMatch
         XCTAssertTrue(continueBook.waitForExistence(timeout: 8), app.debugDescription)
-        shot(app, "AU-87-file-near-end-L")
+        shot(app, "M15-epub-native-progress-L")
         let library = app.buttons["mihbara-library"]
         // The Mihbara is a full-screen cover, so the room bar is usually not on screen; then the screen's edge is the limit.
         let bottomBar = app.descendants(matching: .any)["fixed-tab-bar"].firstMatch

@@ -12,6 +12,43 @@ final class LockedFlags: @unchecked Sendable {
     var values: [Bool] { lock.lock(); defer { lock.unlock() }; return items }
 }
 @MainActor final class DiaryExportIntegrationTests:XCTestCase {
+    func testPreShareSummaryNamesIncludedContentWithoutCopyingDiaryAmounts() throws {
+        let day = try GregorianDay("2024-03-11")
+        let pages = [DiaryExportPage(day: day, title: "التاريخان", lines: [
+            .init(id: "written", at: .now, text: "هامش خاص", kind: "normal"),
+            .init(id: "money", at: .now, text: "صرفت ٩٩٩ ر.س", kind: "mal"),
+            .init(id: "margin", at: .now, text: "ملاحظة جانبية", kind: "margin"),
+            .init(id: "opened-letter", at: .now, text: "رسالة مفتوحة", kind: "letter")
+        ], media: [
+            .init(id: UUID(), entryID: "written", kind: "photo", contentType: "image/jpeg", data: Data([1]), duration: nil),
+            .init(id: UUID(), entryID: "written", kind: "audio", contentType: "audio/mp4", data: Data([2]), duration: nil),
+            .init(id: UUID(), entryID: "written", kind: "missing", contentType: "video/mp4", data: Data(), duration: nil),
+            .init(id: UUID(), entryID: "written", kind: "doc", contentType: "application/pdf", data: Data([3]), duration: nil),
+            .init(id: UUID(), entryID: "written", kind: "attachment", contentType: "application/octet-stream", data: Data([4]), duration: nil)
+        ])]
+
+        let summary = DiaryExportContents(pages: pages, format: "markdown")
+
+        XCTAssertTrue(summary.hasWriting)
+        XCTAssertTrue(summary.hasMargins)
+        XCTAssertTrue(summary.hasOpenedLetters)
+        XCTAssertTrue(summary.hasSectionLines)
+        XCTAssertEqual(summary.photoCount, 1)
+        XCTAssertEqual(summary.audioCount, 1)
+        XCTAssertEqual(summary.documentCount, 1)
+        XCTAssertEqual(summary.otherMediaCount, 1)
+        XCTAssertEqual(summary.missingMediaCount, 1)
+        // The summary retains only content types/counts; it cannot disclose the amount or private line text.
+        let encoded = try String(decoding: JSONEncoder().encode(summary), as: UTF8.self)
+        XCTAssertFalse(encoded.contains("٩٩٩"))
+        XCTAssertFalse(encoded.contains("هامش خاص"))
+
+        let pdfSummary = DiaryExportContents(pages: pages, format: "pdf")
+        XCTAssertEqual(pdfSummary.photoCount, 1)
+        XCTAssertEqual(pdfSummary.pdfReferencedAttachmentCount, 3)
+        XCTAssertEqual(pdfSummary.audioCount, 0, "A PDF refers to the recording but does not embed its bytes")
+    }
+
     func testDayOnePickerCancellationIsDistinctFromFileReadFailure() {
         XCTAssertTrue(DiaryDayOnePickerFailure.isCancellation(CocoaError(.userCancelled)))
         XCTAssertTrue(DiaryDayOnePickerFailure.isCancellation(URLError(.cancelled)))

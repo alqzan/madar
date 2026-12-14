@@ -8,7 +8,7 @@ carries a data descriptor (flag bit 3) like streamed exports, and text members a
 
 Usage: python3 Madar/scripts/make-dayone-fixture.py <output.zip>
 """
-import io, json, os, subprocess, sys, tempfile, zipfile
+import hashlib, io, json, os, subprocess, sys, tempfile, zipfile
 
 def tool_media(workdir):
     """Real JPEG/M4A bytes from macOS tools, so the app can render them."""
@@ -30,7 +30,7 @@ def tool_media(workdir):
            b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n")
     return open(jpg, "rb").read(), open(m4a, "rb").read(), pdf
 
-def entries():
+def entries(photo_md5, audio_md5, pdf_md5):
     journal = [
         {   # Written 23:30 in London (BST): must land on the London day. Edited later; inline photo then audio.
             "uuid": "A1000000000000000000000000000001", "creationDate": "2025-07-14T22:30:00Z", "modifiedDate": "2025-07-20T09:00:00Z",
@@ -39,15 +39,15 @@ def entries():
             "location": {"placeName": "Hyde Park", "localityName": "London", "country": "United Kingdom", "latitude": 51.5073, "longitude": -0.1657,
                          "region": {"center": {"latitude": 51.5073, "longitude": -0.1657}, "radius": 75}},
             "weather": {"conditionsDescription": "Rain", "temperatureCelsius": 16},
-            "photos": [{"identifier": "P1", "md5": "1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f", "type": "jpeg", "orderInEntry": 0, "width": 8, "height": 8}],
-            "audios": [{"identifier": "AU1", "md5": "2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a", "format": "m4a", "duration": 1.0}],
+            "photos": [{"identifier": "P1", "md5": photo_md5, "type": "jpeg", "orderInEntry": 0, "width": 8, "height": 8}],
+            "audios": [{"identifier": "AU1", "md5": audio_md5, "format": "m4a", "duration": 1.0}],
             "editingTime": 120, "creationDevice": "Synthetic Phone", "futureField": {"kept": True},
         },
         {   # 04:10 Riyadh, before Fajr, no coordinates, home zone: previous prayer day under core.dayStart = fajr.
             "uuid": "B2000000000000000000000000000002", "creationDate": "2025-03-02T01:10:00Z", "modifiedDate": "2025-03-02T01:10:00Z",
             "timeZone": "Asia/Riyadh", "text": "قبل الفجر كتبت هذا السطر.",
             "videos": [{"identifier": "V1", "md5": "3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c", "type": "mov", "duration": 4}],
-            "pdfAttachments": [{"identifier": "D1", "md5": "4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d", "type": "pdf", "pdfName": "ticket.pdf"}],
+            "pdfAttachments": [{"identifier": "D1", "md5": pdf_md5, "type": "pdf", "pdfName": "ticket.pdf"}],
         },
         {   # All-day entry: local 00:00:00 keeps its own date.
             "uuid": "C3000000000000000000000000000003", "creationDate": "2025-01-10T21:00:00Z", "timeZone": "Asia/Riyadh",
@@ -64,7 +64,7 @@ def entries():
         {   # Second journal reuses the London photo file; inline reference only.
             "uuid": "F6000000000000000000000000000006", "creationDate": "2025-07-15T08:00:00Z", "timeZone": "Europe/London",
             "text": "الصورة نفسها مرة أخرى.\n\n![](dayone-moment://P1B)", "tags": ["سفر"],
-            "photos": [{"identifier": "P1B", "md5": "1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f", "type": "jpeg"}],
+            "photos": [{"identifier": "P1B", "md5": photo_md5, "type": "jpeg"}],
         },
         {"uuid": "B2000000000000000000000000000002", "creationDate": "2025-03-02T01:10:00Z", "timeZone": "Asia/Riyadh", "text": "نسخة مكررة"},
     ]
@@ -78,7 +78,10 @@ class Unseekable(io.RawIOBase):
 def main(out):
     with tempfile.TemporaryDirectory() as work:
         jpeg, m4a, pdf = tool_media(work)
-    journal, travel = entries()
+    photo_md5 = hashlib.md5(jpeg).hexdigest()
+    audio_md5 = hashlib.md5(m4a).hexdigest()
+    pdf_md5 = hashlib.md5(pdf).hexdigest()
+    journal, travel = entries(photo_md5, audio_md5, pdf_md5)
     stream = Unseekable()
     with zipfile.ZipFile(stream, "w") as z:
         def add(name, data, method):
@@ -86,9 +89,9 @@ def main(out):
             z.writestr(info, data)
         add("Journal.json", json.dumps({"metadata": {"version": "1.0"}, "entries": journal}, ensure_ascii=False, indent=2).encode(), zipfile.ZIP_DEFLATED)
         add("رحلات.json", json.dumps({"metadata": {"version": "1.0"}, "entries": travel}, ensure_ascii=False, indent=2).encode(), zipfile.ZIP_DEFLATED)
-        add("photos/1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f.jpeg", jpeg, zipfile.ZIP_STORED)
-        add("audios/2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a.m4a", m4a, zipfile.ZIP_DEFLATED)
-        add("pdfs/4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d.pdf", pdf, zipfile.ZIP_DEFLATED)
+        add(f"photos/{photo_md5}.jpeg", jpeg, zipfile.ZIP_STORED)
+        add(f"audios/{audio_md5}.m4a", m4a, zipfile.ZIP_DEFLATED)
+        add(f"pdfs/{pdf_md5}.pdf", pdf, zipfile.ZIP_DEFLATED)
         add("__MACOSX/._Journal.json", b"\x00\x05\x16\x07", zipfile.ZIP_STORED)
         # videos/3c3c....mov is deliberately absent: the batch must be partial with one missing video.
     with open(out, "wb") as f: f.write(bytes(stream.buffer))

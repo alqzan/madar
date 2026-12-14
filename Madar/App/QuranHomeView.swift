@@ -6,7 +6,7 @@ import MadarQuran
 import Combine
 import MadarData
 
-/// R18 Home. RQ9 keeps one line per step and one start action; tools enter only with their screen cards.
+/// R18 Home. The ordinary start keeps the whole step directly available; the optional timer starts that same step.
 struct QuranHomeView: View {
     let service: AppQuranService
     @Environment(\.colorScheme) private var colorScheme
@@ -21,6 +21,8 @@ struct QuranHomeView: View {
     @State private var showUnreadableDraftConfirmation = false
     @State private var detail: HomeDetail?
     @State private var active: QuranUISessionState?
+    /// A time goal belongs to this presentation only; the Quran draft and plan stay unchanged.
+    @State private var timedSession: TimedSession?
     @State private var busy = false
     @State private var wholeStep: QuranUIStep?
     /// A refresh asked for while another operation runs is replayed once it ends, so the home never stays stale.
@@ -89,6 +91,10 @@ struct QuranHomeView: View {
     private enum HomeDetail: Identifiable {
         case step(QuranUIStep), hadith
         var id: String { switch self { case .step(let step): "step-" + step.id; case .hadith: "hadith" } }
+    }
+    private struct TimedSession {
+        let draftID: UUID
+        let goal: QuranTimedSessionGoal
     }
     private var theme: RoomTheme { RoomTheme(room: "quran", dark: colorScheme == .dark) }
     private var paper: Bool { QuranMushafMode.isPaper(service.app) }
@@ -260,7 +266,8 @@ struct QuranHomeView: View {
             }
         }
         .fullScreenCover(item: $active, onDismiss: { run(refresh: true) { try await refresh() } }) { initial in
-            QuranHomeSessionFlow(service: service, state: initial, close: { active = nil })
+            let timedGoal = timedSession?.draftID == initial.id ? timedSession?.goal : nil
+            QuranHomeSessionFlow(service: service, state: initial, timedGoal: timedGoal, close: { active = nil })
                 .environment(\.roomTheme, theme).environment(\.layoutDirection, .rightToLeft)
         }
         .fullScreenCover(isPresented: $showDayClose, onDismiss: { run(refresh: true) { try await refresh() } }) {
@@ -421,7 +428,17 @@ struct QuranHomeView: View {
                 }
                 }
                 let hifzSteps = state.steps.filter { $0.kind == .bridge || $0.kind == .hifz }
-                VStack(spacing: 18) { ForEach(hifzSteps) { step in stepRow(step, color: theme.color("hifzText")) } }
+                VStack(spacing: 18) {
+                    ForEach(hifzSteps) { step in
+                        VStack(spacing: 6) {
+                            stepRow(step, color: theme.color("hifzText"))
+                            if step.id == next?.id, step.kind == .hifz, step.range != nil,
+                               !step.completed, state.draft == nil {
+                                timedSessionMenu(step)
+                            }
+                        }
+                    }
+                }
                     .background(alignment: .leading) { if !hifzSteps.isEmpty { Rectangle().fill(theme.color("track")).frame(width: 1.5).padding(.vertical, 16).padding(.leading, 10) } }
                 if state.plan != nil { level("المراجعة", kind: .review, value: state.reviewLevel, color: theme.color("review"), text: theme.color("reviewText"), badge: "بعد الحفظ", progress: progress(state, kinds: [.review, .drill])) }
                 let reviewSteps = state.steps.filter { $0.kind == .review || $0.kind == .drill }
@@ -548,6 +565,44 @@ struct QuranHomeView: View {
                 .overlay { if step.id == next?.id { RoundedRectangle(cornerRadius: 24).stroke(color.opacity(0.65), lineWidth: 1).allowsHitTesting(false) } }
         }
     }
+    private func timedSessionMenu(_ step: QuranUIStep) -> some View {
+        HStack {
+            Spacer(minLength: 0)
+            Menu {
+                ForEach([5, 10, 20], id: \.self) { minutes in
+                    Button(timedDurationTitle(minutes)) { startTimedSession(step, minutes: minutes) }
+                        .accessibilityIdentifier("quran-timed-\(minutes)")
+                }
+            } label: {
+                Label("وقت اختياري", systemImage: "timer")
+                    .font(bodyFont(12, bold: true))
+                    .foregroundStyle(theme.color("hifzText"))
+                    .padding(.horizontal, 12).frame(minHeight: 44)
+                    .background(theme.color("hifzTint"), in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.madarPlain)
+            .disabled(busy)
+            .accessibilityIdentifier("quran-timed-start")
+            .accessibilityHint("يبدأ الورد كاملًا مع مؤقّت اختياري، ولا يغيّر الخطة أو يسجّل الباقي تلقائيًا")
+        }
+        .padding(.leading, 30)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+    private func timedDurationTitle(_ minutes: Int) -> String {
+        let number = service.numerals.string(minutes)
+        return number + (minutes == 20 ? " دقيقة" : " دقائق")
+    }
+    private func startTimedSession(_ step: QuranUIStep, minutes: Int) {
+        run {
+            let started = try await beginSession(step)
+            timedSession = TimedSession(
+                draftID: started.id,
+                goal: QuranTimedSessionGoal(startedAt: Date(), durationMinutes: minutes)
+            )
+            active = started
+        }
+    }
     private func log(_ state: QuranRoomState) -> some View {
         card {
             VStack(alignment: .leading, spacing: 14) {
@@ -630,6 +685,7 @@ struct QuranHomeView: View {
         guard !Task.isCancelled, refreshGeneration == generation else { return }
         loaded.hifzAmounts = previous
         state = loaded
+        if timedSession?.draftID != loaded.draft?.id { timedSession = nil }
         homeReadFailed = false
         // Level amounts follow the first paint; the previous ones stay on screen meanwhile.
         if let unit = loaded.plan?.input.unit {

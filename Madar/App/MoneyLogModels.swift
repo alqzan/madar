@@ -95,18 +95,26 @@ final class MoneyLedger {
         }
         return cache[cycle.id]
     }
+    func hasDailyCoverage(from first: GregorianDay, through last: GregorianDay) -> Bool {
+        guard first <= last else { return false }
+        var day = first
+        while day <= last {
+            guard dailyAllowance(on: day) != nil else { return false }
+            day = day.adding(days: 1)
+        }
+        return true
+    }
     func days(_ list: [GregorianDay]) -> [MoneyLogDay] {
         list.map { day in
-            var allowance: Int?
-            if day <= today, let (cycle, first) = starts.last(where: { $0.1 <= day }) {
-                if let reading = reading(of: cycle), cycle.end == nil || day <= reading.today {
-                    let index = MadarCalendarDays.distance(from: first, to: day) + 1
-                    allowance = max(0, CycleEngine.day(index, reading.input).allowanceMinor - (drips[cycle.id.uuidString + ":" + day.description] ?? 0))
-                }
-            }
-            return .init(day: day, dailyMinor: allowance, spentMinor: spent[day.description] ?? 0, otherMinor: other[day.description] ?? 0,
+            .init(day: day, dailyMinor: dailyAllowance(on: day), spentMinor: spent[day.description] ?? 0, otherMinor: other[day.description] ?? 0,
                 cashOutMinor: unknownCash.contains(day.description) ? nil : cashOut[day.description] ?? 0, pending: pending[day.description] ?? 0)
         }
+    }
+    private func dailyAllowance(on day: GregorianDay) -> Int? {
+        guard day <= today, let (cycle, first) = starts.last(where: { $0.1 <= day }),
+              let reading = reading(of: cycle), cycle.end == nil || day <= reading.today else { return nil }
+        let index = MadarCalendarDays.distance(from: first, to: day) + 1
+        return max(0, CycleEngine.day(index, reading.input).allowanceMinor - (drips[cycle.id.uuidString + ":" + day.description] ?? 0))
     }
 }
 struct MoneyLogFilter: Identifiable, Sendable {

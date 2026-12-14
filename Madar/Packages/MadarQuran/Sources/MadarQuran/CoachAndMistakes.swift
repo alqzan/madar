@@ -104,6 +104,10 @@ public struct QuranMistakeSpotSeed: Equatable, Sendable {
 public struct QuranMistakeSpotSummary: Equatable, Sendable {
     public let key: QuranMistakeKey
     public let hits: Int
+    /// Dated mistakes from live sessions in the rolling two-week window. Legacy hit totals have no dates and are excluded.
+    public let recentMistakes: Int
+    /// True when the window has at least one live session, so a zero is evidence rather than missing history.
+    public let hasRecentSessions: Bool
     public let successStreak: Int
     public let isOpen: Bool
     public let closedAt: Date?
@@ -125,6 +129,7 @@ public struct QuranDrillBoard: Equatable, Sendable {
 
 public enum QuranMistakeEngine {
     public static let masteryThreshold = 2
+    public static let recentWindowDays = 14
 
     public static func mistakeTolerance(ayatCount: Int) -> Int {
         max(2, (Double(max(1, ayatCount)) / 5).roundedInt)
@@ -140,12 +145,25 @@ public enum QuranMistakeEngine {
     public static func summaries(
         seeds: [QuranMistakeSpotSeed],
         events: [QuranMistakeEvent],
-        sessions: [QuranMistakeSession]
+        sessions: [QuranMistakeSession],
+        throughDay: GregorianDay? = nil
     ) -> [QuranMistakeSpotSummary] {
-        let liveSessionIDs = Set(sessions.filter { !$0.isDeleted }.map(\.id))
+        let liveSessions = sessions.filter { !$0.isDeleted }
+        let liveSessionIDs = Set(liveSessions.map(\.id))
+        let recentStart = throughDay?.adding(days: 1 - recentWindowDays)
+        let recentSessionIDs: Set<UUID> = Set(liveSessions.compactMap { session in
+            guard let recentStart, let throughDay,
+                  session.dayKey >= recentStart, session.dayKey <= throughDay else { return nil }
+            return session.id
+        })
         let liveEvents = events.filter { event in
             guard let sessionID = event.sessionID else { return false }
             return liveSessionIDs.contains(sessionID)
+        }
+        var recentMistakesByKey: [QuranMistakeKey: Int] = [:]
+        for event in liveEvents where event.kind == .mistake {
+            guard let sessionID = event.sessionID, recentSessionIDs.contains(sessionID) else { continue }
+            recentMistakesByKey[event.key, default: 0] += 1
         }
         let seedsByKey = Dictionary(seeds.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
         let eventsByKey = Dictionary(grouping: liveEvents, by: \.key)
@@ -190,6 +208,8 @@ public enum QuranMistakeEngine {
             return QuranMistakeSpotSummary(
                 key: key,
                 hits: hits,
+                recentMistakes: recentMistakesByKey[key] ?? 0,
+                hasRecentSessions: !recentSessionIDs.isEmpty,
                 successStreak: successStreak,
                 isOpen: successStreak < masteryThreshold,
                 closedAt: closedAt,
@@ -204,12 +224,14 @@ public enum QuranMistakeEngine {
     public static func openSpots(
         seeds: [QuranMistakeSpotSeed],
         events: [QuranMistakeEvent],
-        sessions: [QuranMistakeSession]
+        sessions: [QuranMistakeSession],
+        throughDay: GregorianDay? = nil
     ) -> [QuranMistakeSpotSummary] {
-        summaries(seeds: seeds, events: events, sessions: sessions)
+        summaries(seeds: seeds, events: events, sessions: sessions, throughDay: throughDay)
             .filter { $0.isOpen && $0.hits > 0 }
             .sorted {
                 if $0.returnedAfterClosure != $1.returnedAfterClosure { return $0.returnedAfterClosure }
+                if $0.recentMistakes != $1.recentMistakes { return $0.recentMistakes > $1.recentMistakes }
                 if $0.hits != $1.hits { return $0.hits > $1.hits }
                 if $0.lastSeenAt != $1.lastSeenAt { return ($0.lastSeenAt ?? .distantPast) > ($1.lastSeenAt ?? .distantPast) }
                 return keyOrder($0, $1)
@@ -227,6 +249,7 @@ public enum QuranMistakeEngine {
             .filter { $0.isOpen && $0.hits > 0 && !alreadyDrilledToday.contains($0.key) }
             .sorted {
                 if $0.returnedAfterClosure != $1.returnedAfterClosure { return $0.returnedAfterClosure }
+                if $0.recentMistakes != $1.recentMistakes { return $0.recentMistakes > $1.recentMistakes }
                 if $0.hits != $1.hits { return $0.hits > $1.hits }
                 if $0.lastSeenAt != $1.lastSeenAt { return ($0.lastSeenAt ?? .distantPast) > ($1.lastSeenAt ?? .distantPast) }
                 return keyOrder($0, $1)
@@ -248,7 +271,7 @@ public enum QuranMistakeEngine {
         let todays = events.filter { $0.sessionID.map(todaysSessionIDs.contains) == true }
         let drilled = Set(todays.filter { $0.kind != .mistake }.map(\.key))
         let mistakenToday = Set(todays.filter { $0.kind == .mistake }.map(\.key))
-        let open = openSpots(seeds: seeds, events: events, sessions: sessions)
+        let open = openSpots(seeds: seeds, events: events, sessions: sessions, throughDay: dayKey)
         let mine = drillsForToday(openSpots: open, alreadyDrilledToday: drilled, intensity: intensity)
         let today = drillsForToday(openSpots: open.filter { mistakenToday.contains($0.key) }, alreadyDrilledToday: drilled, intensity: intensity)
         return QuranDrillBoard(todayMistakes: mistakesToday(events: events, sessions: sessions, dayKey: dayKey),

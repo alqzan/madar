@@ -9,6 +9,13 @@ import Testing
 @Suite struct DayOneStreamingPlanTests {
     // MARK: Construction
 
+    private func mediaMember(_ folder: String, in archive: StreamingZIPArchive) throws -> StreamingZIPArchive.Member {
+        try #require(archive.members.first { $0.path.hasPrefix(folder + "/") })
+    }
+    private func md5(_ member: StreamingZIPArchive.Member, in archive: StreamingZIPArchive) throws -> String {
+        Insecure.MD5.hash(data: try archive.read(member)).map { String(format: "%02x", $0) }.joined()
+    }
+
     struct Member { var name: String; var content: [UInt8]; var deflate = false; var declaredSize: Int? = nil }
 
     /// Records every byte range read, so a test can prove a member's data was never touched.
@@ -100,6 +107,31 @@ import Testing
         #expect(media[1].transcodeFacts == MediaItemFacts(kind: .video, contentType: "video/quicktime", fileExtension: "mov", bytes: 9_000, durationSeconds: 60))
     }
 
+    @Test func duplicateMediaStemsStayAmbiguousInsteadOfFollowingArchiveOrder() throws {
+        let md5 = "aaaa0000aaaa0000aaaa0000aaaa0000"
+        let journal: [String: Any] = ["metadata": ["version": "1.0"], "entries": [[
+            "uuid": "AMBIGUOUS-ENTRY", "creationDate": "2025-07-14T09:00:00Z", "text": "صورة",
+            "photos": [["identifier": "P1", "md5": md5, "type": "jpeg"]]
+        ]]]
+        let built = Self.build([
+            .init(name: "Journal.json", content: Self.json(journal)),
+            .init(name: "photos/\(md5).jpeg", content: [1, 2, 3]),
+            .init(name: "photos/\(md5).jpg", content: [4, 5, 6])
+        ])
+
+        let plan = try DayOneParser.plan(ZIPReader(data: Data(built.bytes)))
+        let media = try #require(plan.entries.first?.media.first)
+
+        #expect(media.path == nil)
+        #expect(media.pathAmbiguous == true)
+    }
+
+    @Test func olderStoredMediaReferenceDecodesWithoutAmbiguityFlag() throws {
+        let json = Data(#"{"kind":"photo","identifier":"P1","md5":null,"fileExtension":"jpeg","durationS":null,"path":null,"size":0,"inline":false}"#.utf8)
+        let media = try JSONDecoder().decode(DayOneMediaRef.self, from: json)
+        #expect(media.pathAmbiguous == nil)
+    }
+
     @Test func aJournalAboveTheCapIsRefusedBeforeAnyOfItIsRead() throws {
         // 150 MiB = 157,286,400 bytes; one more is over the cap. The payload is tiny, the directory says otherwise.
         let declared = 150 * 1024 * 1024 + 1
@@ -118,12 +150,16 @@ import Testing
         let url = try #require(Bundle.module.url(forResource: "dayone-synthetic", withExtension: "zip", subdirectory: "Fixtures"))
         let streamed = try StreamingZIPArchive(source: FileZIPSource(url: url))
         let plan = try DayOneParser.plan(streamed)
+        let photo = try mediaMember("photos", in: streamed), audio = try mediaMember("audios", in: streamed)
+        let pdf = try mediaMember("pdfs", in: streamed)
+        let keys = [try md5(photo, in: streamed), try md5(audio, in: streamed),
+                    "3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c", try md5(pdf, in: streamed)]
         // Same expectations as DayOneImportTests (worked out from the fixture script's inputs).
         #expect(plan.journals.map(\.name) == ["Journal", "رحلات"])
         #expect(plan.entries.map(\.sourceID) == ["A1000000000000000000000000000001", "B2000000000000000000000000000002", "C3000000000000000000000000000003",
                                                  "D4000000000000000000000000000004", "F6000000000000000000000000000006"])
         #expect(plan.skipped.map(\.reason) == [.empty, .noIdentity, .duplicateInFile])
-        #expect(plan.media.map(\.key) == ["1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f", "2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a", "3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c", "4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d"])
+        #expect(plan.media.map(\.key) == keys)
         // The fixture's London photo carries width/height 8×8 in its JSON.
         #expect(plan.media[0].pixelWidth == 8 && plan.media[0].pixelHeight == 8)
         #expect(streamed.fileHash.hasPrefix("cd-sha256:") && streamed.fileHash.count == "cd-sha256:".count + 64)

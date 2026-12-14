@@ -137,6 +137,41 @@ import XCTest
         app.terminate()
     }
 
+    func testOptionalTimedSessionKeepsWholeWirdAndResumesDraft() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light",
+            "MADAR_UI_NOW": "2026-10-15T15:00:00+03:00", "MADAR_UI_QURAN_FIXTURE": "reference"]
+        app.launch()
+
+        XCTAssertTrue(app.buttons["quran-begin"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(app.buttons["quran-finish-whole"].exists, app.debugDescription)
+        let timedStart = app.buttons["quran-timed-start"]
+        XCTAssertTrue(timedStart.waitForExistence(timeout: 5), app.debugDescription)
+        timedStart.tap()
+        let fiveMinutes = app.buttons["quran-timed-5"]
+        XCTAssertTrue(fiveMinutes.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.buttons["quran-timed-10"].exists, app.debugDescription)
+        XCTAssertTrue(app.buttons["quran-timed-20"].exists, app.debugDescription)
+        fiveMinutes.tap()
+
+        let goal = app.descendants(matching: .any)["quran-timed-session-goal"].firstMatch
+        XCTAssertTrue(goal.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(goal.label.contains("الورد كاملًا"), goal.label)
+        XCTAssertTrue(app.buttons["quran-session-advance"].exists, app.debugDescription)
+
+        app.buttons["quran-session-close"].tap()
+        let keepDraft = app.buttons["quran-session-keep"]
+        XCTAssertTrue(keepDraft.waitForExistence(timeout: 5), app.debugDescription)
+        keepDraft.tap()
+        let resume = app.buttons["quran-resume"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 10), app.debugDescription)
+        resume.tap()
+        XCTAssertTrue(goal.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.buttons["quran-session-advance"].exists, app.debugDescription)
+        app.terminate()
+    }
+
     func testFirstUseCanOpenMushafBeforeSettingUpPlan() {
         continueAfterFailure = false
         let app = XCUIApplication()

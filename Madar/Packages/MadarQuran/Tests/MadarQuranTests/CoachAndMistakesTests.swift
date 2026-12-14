@@ -121,6 +121,46 @@ final class CoachAndMistakesTests: XCTestCase {
         XCTAssertEqual(QuranMistakeEngine.mistakesToday(events: events, sessions: sessions, dayKey: try day("2026-01-01")), 1)
     }
 
+    func testRecentMistakeFrequencyUsesLiveStoredDaysAndLeavesLegacyTotalsUndated() throws {
+        let through = try day("2026-01-14")
+        let outsideID = UUID(uuidString: "00000000-0000-0000-0000-000000000021")!
+        let insideOneID = UUID(uuidString: "00000000-0000-0000-0000-000000000022")!
+        let insideTwoID = UUID(uuidString: "00000000-0000-0000-0000-000000000023")!
+        let deletedID = UUID(uuidString: "00000000-0000-0000-0000-000000000024")!
+        let oldKey = QuranMistakeKey(ayahID: 101, wordIndex: 1)
+        let recentKey = QuranMistakeKey(ayahID: 102, wordIndex: 2)
+        let events = [
+            QuranMistakeEvent(key: oldKey, sessionID: outsideID, at: instant(14), kind: .mistake),
+            QuranMistakeEvent(key: recentKey, sessionID: insideOneID, at: instant(1), kind: .mistake),
+            QuranMistakeEvent(key: recentKey, sessionID: insideTwoID, at: instant(2), kind: .mistake),
+            QuranMistakeEvent(key: recentKey, sessionID: insideOneID, at: instant(2, hour: 13), kind: .drillFail),
+            QuranMistakeEvent(key: oldKey, sessionID: deletedID, at: instant(14), kind: .mistake),
+        ]
+        let sessions = [
+            QuranMistakeSession(id: outsideID, dayKey: try day("2025-12-31")),
+            // Event timestamps can differ from the stored day. The session day is authoritative for this window.
+            QuranMistakeSession(id: insideOneID, dayKey: try day("2026-01-01")),
+            QuranMistakeSession(id: insideTwoID, dayKey: try day("2026-01-14")),
+            QuranMistakeSession(id: deletedID, dayKey: try day("2026-01-14"), isDeleted: true),
+        ]
+        let summaries = QuranMistakeEngine.summaries(seeds: [
+            QuranMistakeSpotSeed(key: oldKey, legacyHits: 4),
+        ], events: events, sessions: sessions, throughDay: through)
+        let old = try XCTUnwrap(summaries.first { $0.key == oldKey })
+        let recent = try XCTUnwrap(summaries.first { $0.key == recentKey })
+        XCTAssertEqual(old.hits, 5)
+        XCTAssertEqual(old.recentMistakes, 0, "Legacy totals and dates outside the rolling window do not masquerade as recent mistakes.")
+        XCTAssertEqual(recent.hits, 2)
+        XCTAssertEqual(recent.recentMistakes, 2, "Count mistake events by the live session's stored day; ignore drill failures.")
+        XCTAssertTrue(recent.hasRecentSessions)
+
+        let open = QuranMistakeEngine.openSpots(seeds: [QuranMistakeSpotSeed(key: oldKey, legacyHits: 4)], events: events, sessions: sessions, throughDay: through)
+        XCTAssertEqual(open.first?.key, recentKey, "Recent repetition takes priority over a larger undated historical total.")
+        let board = QuranMistakeEngine.drillBoard(seeds: [QuranMistakeSpotSeed(key: oldKey, legacyHits: 4)], events: events,
+            sessions: sessions, dayKey: through, intensity: .balanced)
+        XCTAssertEqual(board.mineQueue.first?.key, recentKey, "The focused practice queue follows the same two-week signal.")
+    }
+
     func testReturnedSpotsRankFirstThenHitsAndDailyIntensityLimits() throws {
         let returnedKey = QuranMistakeKey(ayahID: 1, wordIndex: nil)
         let frequentKey = QuranMistakeKey(ayahID: 2, wordIndex: nil)

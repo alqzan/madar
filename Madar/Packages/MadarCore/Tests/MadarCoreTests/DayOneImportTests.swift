@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import Testing
 @testable import MadarCore
 
@@ -12,14 +13,21 @@ struct DayOneImportTests {
     private func plan() throws -> DayOnePlan { try DayOneParser.plan(fixture()) }
     private func entry(_ id: String) throws -> DayOneEntryPlan { try #require(try plan().entries.first { $0.sourceID == id }) }
     private func iso(_ text: String) -> Date { ISO8601DateFormatter().date(from: text)! }
+    private func memberPath(_ folder: String, in zip: ZIPReader) throws -> String {
+        try #require(zip.members.first { $0.path.hasPrefix(folder + "/") }?.path)
+    }
+    private func memberMD5(_ path: String, in zip: ZIPReader) throws -> String {
+        let bytes = try zip.read(try #require(zip.member(path)))
+        return Insecure.MD5.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+    }
 
     @Test func readsDeflatedMembersWithDataDescriptorsAndVerifiesCRC() throws {
         let zip = try fixture()
-        #expect(Set(zip.members.map(\.path)) == ["Journal.json", "رحلات.json", "photos/1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f.jpeg",
-                                                "audios/2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a.m4a", "pdfs/4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d.pdf", "__MACOSX/._Journal.json"])
+        let photo = try memberPath("photos", in: zip), audio = try memberPath("audios", in: zip), pdf = try memberPath("pdfs", in: zip)
+        #expect(Set(zip.members.map(\.path)) == ["Journal.json", "رحلات.json", photo, audio, pdf, "__MACOSX/._Journal.json"])
         let journal = try zip.read(try #require(zip.member("Journal.json")))
         #expect(try JSONSerialization.jsonObject(with: journal) is [String: Any])
-        let jpeg = try zip.read(try #require(zip.member("photos/1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f.jpeg")))
+        let jpeg = try zip.read(try #require(zip.member(photo)))
         #expect(jpeg.prefix(2) == Data([0xFF, 0xD8]))
         // One flipped byte inside a deflated member must fail (corrupt stream or CRC), never return a partial file.
         let url = try #require(Bundle.module.url(forResource: "dayone-synthetic", withExtension: "zip", subdirectory: "Fixtures"))
@@ -30,18 +38,22 @@ struct DayOneImportTests {
     }
 
     @Test func entriesSkipsJournalsAndMedia() throws {
-        let plan = try plan()
+        let zip = try fixture(), plan = try DayOneParser.plan(zip)
+        let photoPath = try memberPath("photos", in: zip), audioPath = try memberPath("audios", in: zip), pdfPath = try memberPath("pdfs", in: zip)
+        let expectedKeys = [try memberMD5(photoPath, in: zip), try memberMD5(audioPath, in: zip),
+                            "3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c", try memberMD5(pdfPath, in: zip)]
         #expect(plan.journals.map(\.name) == ["Journal", "رحلات"])
         #expect(plan.entries.map(\.sourceID) == ["A1000000000000000000000000000001", "B2000000000000000000000000000002", "C3000000000000000000000000000003",
                                                  "D4000000000000000000000000000004", "F6000000000000000000000000000006"])
         #expect(plan.skipped.map(\.reason) == [.empty, .noIdentity, .duplicateInFile])
         #expect(plan.skipped.last?.journal == "رحلات" && plan.skipped.last?.sourceID == "B2000000000000000000000000000002")
         // Four distinct files: the London photo serves two entries (same md5) and stays one Media.
-        #expect(plan.media.map(\.key) == ["1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f", "2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a", "3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c", "4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d"])
+        #expect(plan.media.map(\.key) == expectedKeys)
         #expect(plan.media.filter { !$0.found }.map(\.kind) == ["video"])
     }
 
     @Test func londonEntryKeepsMarkdownTagsPlaceZoneAndInlineMediaOrder() throws {
+        let zip = try fixture(), photoPath = try memberPath("photos", in: zip)
         let e = try entry("A1000000000000000000000000000001")
         #expect(e.text == "# مساء في لندن\n\nمشينا **طويلًا** حتى النهر\\.\n\n![](dayone-moment://P1)\n\nصوت المطر:\n\n![](dayone-moment:/audio/AU1)")
         #expect(e.tags == ["سفر", "عائلة"])
@@ -50,7 +62,7 @@ struct DayOneImportTests {
         #expect(e.place == "Hyde Park" && e.latitude == 51.5073 && e.longitude == -0.1657)
         #expect(e.media.map(\.identifier) == ["P1", "AU1"] && e.media.allSatisfy(\.inline))
         #expect(e.media.map(\.contentType) == ["image/jpeg", "audio/mp4"] && e.media[1].durationS == 1)
-        #expect(e.media[0].path == "photos/1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f.jpeg")
+        #expect(e.media[0].path == photoPath)
     }
 
     @Test func addressPlaceNamesGiveWayToTheLocality() {
@@ -65,10 +77,11 @@ struct DayOneImportTests {
     }
 
     @Test func missingVideoAndPDFFoundInPdfsFolder() throws {
+        let zip = try fixture(), pdfPath = try memberPath("pdfs", in: zip)
         let e = try entry("B2000000000000000000000000000002")
         #expect(e.media.map(\.kind) == ["video", "doc"])
         #expect(e.media[0].path == nil && e.media[0].contentType == "video/quicktime" && e.media[0].durationS == 4)
-        #expect(e.media[1].path == "pdfs/4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d.pdf" && e.media[1].contentType == "application/pdf")
+        #expect(e.media[1].path == pdfPath && e.media[1].contentType == "application/pdf")
         #expect(try entry("C3000000000000000000000000000003").dateOnly)
     }
 

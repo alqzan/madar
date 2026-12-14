@@ -1,4 +1,7 @@
 import XCTest
+import SwiftData
+import MadarData
+import MadarCommands
 @testable import Madar
 
 /// Review plan 02 §١–٢: a written line is corrected where it stands, saved at every boundary (another line, another day, the
@@ -6,12 +9,14 @@ import XCTest
 final class DiaryLineCorrectionTests: XCTestCase {
     func testSessionCacheRestoresCorrectionAfterTheDayPageIsRebuilt() {
         var cache = DiaryCorrectionDraftCache()
-        let pending = DiaryLineCorrection(id: "a", original: "صباح", text: "صباح جميل")
+        let pending = DiaryLineCorrection(id: "a", original: "صباح", text: "صباح جميل", generation: 1)
         cache.update(pending)
+        cache.markSaving(pending)
+        cache.retainFailure(pending)
 
         // A fresh page owns a fresh correction coordinator, while AppSession retains this transient recovery state.
         var rebuiltPage = DiaryCorrections()
-        rebuiltPage.restorePending(try! XCTUnwrap(cache.draft(for: "a")))
+        rebuiltPage.restorePending(try! XCTUnwrap(cache.failedDrafts(for: ["a"]).first))
         _ = rebuiltPage.begin(id: "a", text: "صباح")
 
         XCTAssertEqual(rebuiltPage.active, pending)
@@ -19,24 +24,117 @@ final class DiaryLineCorrectionTests: XCTestCase {
 
     func testDelayedSaveFailureDoesNotReplaceNewerSessionDraft() {
         var cache = DiaryCorrectionDraftCache()
-        let failedSave = DiaryLineCorrection(id: "a", original: "صباح", text: "صباح جميل")
-        let newerTyping = DiaryLineCorrection(id: "a", original: "صباح", text: "صباح جميل جدًا")
+        let failedSave = DiaryLineCorrection(id: "a", original: "صباح", text: "صباح جميل", generation: 1)
+        let newerTyping = DiaryLineCorrection(id: "a", original: "صباح", text: "صباح جميل جدًا", generation: 2)
         cache.update(newerTyping)
 
         cache.retainFailure(failedSave)
 
         XCTAssertEqual(cache.draft(for: "a"), newerTyping)
+        XCTAssertTrue(cache.failedDrafts(for: ["a"]).isEmpty, "An older attempt cannot label newer, unsaved typing as a failed save")
     }
 
-    func testSuccessfulOlderSaveOnlyClearsTheDraftItSaved() {
+    func testRevertBeforeQueuedSaveCancelsTheOlderDraft() {
         var cache = DiaryCorrectionDraftCache()
-        let saved = DiaryLineCorrection(id: "a", original: "صباح", text: "صباح جميل")
-        let typedDuringSave = DiaryLineCorrection(id: "a", original: "صباح", text: "صباح جميل جدًا")
+        let queued = DiaryLineCorrection(id: "a", original: "صباح", text: "صباح جميل", generation: 1)
+        let reverted = DiaryLineCorrection(id: "a", original: "صباح", text: "صباح", generation: 2)
+        cache.update(queued)
+        cache.update(reverted)
+        cache.discard(reverted)
+
+        XCTAssertNil(cache.queuedSave(queued), "The queued write must not race ahead of a newer revert")
+        XCTAssertNil(cache.draft(for: "a"))
+    }
+
+    func testRevertDuringSubmittedSaveFollowsItsNewRevision() {
+        var cache = DiaryCorrectionDraftCache()
+        let submitted = DiaryLineCorrection(id: "a", original: "صباح", text: "صباح جميل", generation: 1)
+        let reverted = DiaryLineCorrection(id: "a", original: "صباح", text: "صباح", generation: 2)
+        cache.update(submitted)
+        cache.markSaving(submitted)
+        XCTAssertEqual(cache.queuedSave(submitted), submitted)
+        cache.markSubmitted(submitted)
+        cache.update(reverted)
+        cache.discard(reverted)
+
+        let followUp = try! XCTUnwrap(cache.complete(submitted, revisionID: "revision"))
+        XCTAssertEqual(followUp, DiaryLineCorrection(id: "revision", original: "صباح جميل", text: "صباح", generation: 2))
+        XCTAssertEqual(cache.queuedSave(followUp), followUp)
+    }
+
+    func testFailureAfterRevertDoesNotResurrectTheOldDraft() {
+        var cache = DiaryCorrectionDraftCache()
+        let submitted = DiaryLineCorrection(id: "a", original: "صباح", text: "صباح جميل", generation: 1)
+        let reverted = DiaryLineCorrection(id: "a", original: "صباح", text: "صباح", generation: 2)
+        cache.update(submitted)
+        cache.markSubmitted(submitted)
+        cache.update(reverted)
+        cache.discard(reverted)
+
+        cache.retainFailure(submitted)
+
+        XCTAssertNil(cache.draft(for: "a"))
+        XCTAssertTrue(cache.failedDrafts(for: ["a"]).isEmpty)
+    }
+
+    @MainActor func testStoreReplacementClearsSessionDraftAndRejectsOldContainerSave() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "DiaryCorrectionStores-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let oldContainer = try MadarContainerFactory.makeLocal(at: root.appending(path: "old"))
+        let newContainer = try MadarContainerFactory.makeLocal(at: root.appending(path: "new"))
+        let app = try AppSession(container: oldContainer, groupDirectory: root)
+        app.authorizeProtectedData()
+        let draft = DiaryLineCorrection(id: "a", original: "صباح", text: "صباح جميل", generation: 1)
+        app.updateDiaryCorrectionDraft(draft)
+
+        app.bindContainer(newContainer)
+
+        XCTAssertNil(app.diaryCorrectionDraft(for: "a"), "A correction from the previous store must not appear in the replacement store")
+        do {
+            _ = try await AppDiaryService(app: app).edit("a", text: "صباح جميل", expectedContainer: oldContainer)
+            XCTFail("The old store must reject a queued correction")
+        } catch is CancellationError {
+        }
+    }
+
+    @MainActor func testTwoCorrectionsBeforeFreezeKeepFollowingTheStoredLine() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "DiaryCorrectionRepeat-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let container = try MadarContainerFactory.makeLocal(at: root.appending(path: "Data"))
+        let app = try AppSession(container: container, groupDirectory: root)
+        app.authorizeProtectedData()
+        let written = ISO8601DateFormatter().date(from: "2026-10-15T22:00:00+03:00")!
+        app.diaryBoundaryUITestClockOverride = written
+        try await app.executeDiaryCommand("diary.appendLine", payload: ["text": .string("كتبت مساءً"), "day": .string("today")])
+        let original = try XCTUnwrap(try ModelContext(container).fetch(FetchDescriptor<Entry>()).first)
+
+        let service = AppDiaryService(app: app)
+        let firstHead = try await service.edit(original.id.uuidString, text: "كتبت مساءً ثم أضفت كلمة", expectedContainer: container)
+        XCTAssertEqual(firstHead, original.id.uuidString, "Before the freeze the stored entry keeps its id.")
+        let secondHead = try await service.edit(firstHead, text: "كتبت مساءً ثم أضفت كلمة ثانية", expectedContainer: container)
+
+        let rows = try ModelContext(container).fetch(FetchDescriptor<Entry>()).filter { $0.deletedAt == nil && $0.mergedInto == nil }
+        XCTAssertEqual(secondHead, original.id.uuidString)
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows.first?.id, original.id)
+        XCTAssertEqual(rows.first?.text, "كتبت مساءً ثم أضفت كلمة ثانية")
+    }
+
+    func testSuccessfulOlderSaveRebasesNewerTextAndSkipsDuplicateQueuedSave() {
+        var cache = DiaryCorrectionDraftCache()
+        let saved = DiaryLineCorrection(id: "a", original: "صباح", text: "صباح جميل", generation: 1)
+        let typedDuringSave = DiaryLineCorrection(id: "a", original: "صباح", text: "صباح جميل جدًا", generation: 2)
+        cache.update(saved)
+        cache.markSaving(saved)
         cache.update(typedDuringSave)
 
-        cache.clear("a", matching: saved)
+        cache.complete(saved, revisionID: "revision")
 
-        XCTAssertEqual(cache.draft(for: "a"), typedDuringSave)
+        let rebased = DiaryLineCorrection(id: "revision", original: "صباح جميل", text: "صباح جميل جدًا", generation: 2)
+        XCTAssertEqual(cache.draft(for: "a"), rebased)
+        XCTAssertEqual(cache.queuedSave(typedDuringSave), rebased)
+        cache.complete(rebased, revisionID: "revision")
+        XCTAssertNil(cache.queuedSave(typedDuringSave), "A queued copy of the completed edit is not applied twice")
     }
 
     func testUnchangedOrClearedWordsAreNeverSaved() {
@@ -53,7 +151,7 @@ final class DiaryLineCorrectionTests: XCTestCase {
         _ = corrections.begin(id: "a", text: "صباح هادئ")
         corrections.type("صباح هادئ جدًا")
         let leaving = corrections.begin(id: "b", text: "غداء")
-        XCTAssertEqual(leaving, DiaryLineCorrection(id: "a", original: "صباح هادئ", text: "صباح هادئ جدًا"))
+        XCTAssertEqual(leaving, DiaryLineCorrection(id: "a", original: "صباح هادئ", text: "صباح هادئ جدًا", generation: 1))
         XCTAssertEqual(corrections.active?.id, "b")
         XCTAssertEqual(corrections.active?.text, "غداء")
         XCTAssertNil(corrections.begin(id: "b", text: "غداء"), "Touching the line already open changes nothing")
@@ -69,8 +167,8 @@ final class DiaryLineCorrectionTests: XCTestCase {
         XCTAssertEqual(corrections.failed["a"]?.text, "صباح جميل", "The unsaved words stay on the page")
         // Touching the line again opens the unsaved words, not the stored ones.
         _ = corrections.begin(id: "a", text: "صباح")
-        XCTAssertEqual(corrections.active, DiaryLineCorrection(id: "a", original: "صباح", text: "صباح جميل"))
-        XCTAssertNil(corrections.failed["a"])
+        XCTAssertEqual(corrections.active, DiaryLineCorrection(id: "a", original: "صباح", text: "صباح جميل", generation: 1))
+        XCTAssertNotNil(corrections.failed["a"], "Reopening without typing keeps the explicit retry available if the page is closed")
     }
 
     func testReopeningALineWhileItsSaveIsUnderWayStartsFromTheNewerWords() {
@@ -97,8 +195,8 @@ final class DiaryLineCorrectionTests: XCTestCase {
         _ = corrections.begin(id: "a", text: "صباح")
         corrections.type("صباح جميل جدًا")
         corrections.finished(leaving, saved: true)
-        corrections.moved(from: "a", to: "r")
-        XCTAssertEqual(corrections.end(), DiaryLineCorrection(id: "r", original: "صباح جميل", text: "صباح جميل جدًا"))
+        corrections.moved(from: "a", to: "r", after: leaving)
+        XCTAssertEqual(corrections.end(), DiaryLineCorrection(id: "r", original: "صباح جميل", text: "صباح جميل جدًا", generation: 2))
     }
 
     func testAFailureOnTheLineBeingTypedAgainDoesNotStealIt() {
@@ -111,6 +209,6 @@ final class DiaryLineCorrectionTests: XCTestCase {
         corrections.type("صباح جميل جدًا")
         corrections.finished(leaving, saved: false)
         XCTAssertNil(corrections.failed["a"], "The open field already holds those words and more")
-        XCTAssertEqual(corrections.end(), DiaryLineCorrection(id: "a", original: "صباح", text: "صباح جميل جدًا"))
+        XCTAssertEqual(corrections.end(), DiaryLineCorrection(id: "a", original: "صباح", text: "صباح جميل جدًا", generation: 2))
     }
 }

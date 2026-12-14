@@ -7,6 +7,75 @@ import MadarMoney
 
 /// Expected values are worked by hand from the store below (M5-V14 DECISIONS), never read back from the loader.
 @MainActor final class MoneyAnalysisIntegrationTests: XCTestCase {
+    func testComparisonWindowsRequireDistinctPeriodsAndMatchShorterMonthByFirstDays() throws {
+        let january = try GregorianDay("2026-01-01")...GregorianDay("2026-01-31")
+        let february = try GregorianDay("2026-02-01")...GregorianDay("2026-02-28")
+        let march = try GregorianDay("2026-03-01")...GregorianDay("2026-03-31")
+
+        let februaryComparison = try XCTUnwrap(MoneyAnalysisComparisonWindow.previousWindow(
+            currentFirst: february.lowerBound, currentLast: february.upperBound,
+            previousFirst: january.lowerBound, previousLast: january.upperBound
+        ))
+        XCTAssertEqual(februaryComparison.first, try GregorianDay("2026-01-01"))
+        XCTAssertEqual(februaryComparison.last, try GregorianDay("2026-01-28"), "A 28-day February compares with January 1–28.")
+        XCTAssertNil(MoneyAnalysisComparisonWindow.previousWindow(
+            currentFirst: march.lowerBound, currentLast: march.upperBound,
+            previousFirst: february.lowerBound, previousLast: february.upperBound
+        ), "A 31-day March cannot be compared to all 28 days of February.")
+        XCTAssertNil(MoneyAnalysisComparisonWindow.previousWindow(
+            currentFirst: february.lowerBound, currentLast: february.upperBound,
+            previousFirst: try GregorianDay("2026-01-20"), previousLast: try GregorianDay("2026-03-05")
+        ), "An overlapping interval cannot be called a previous period.")
+    }
+
+    func testAIMoneyComparisonDistinguishesMissingDaysFromCoveredZeroSpend() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "MoneyAIComparisonCoverage-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let container = try MadarContainerFactory.makeLocal(at: root), context = ModelContext(container)
+        func at(_ day: String) -> Date { ISO8601DateFormatter().date(from: day + "T12:00:00+03:00")! }
+        _ = try SettingsStore(context: context).stage(["core.dayStart": .string("midnight"), "core.firstCalendar": .string("gregorian")])
+        let account = Account(); account.balanceMinor = 100_000; account.balanceAt = at("2026-09-30"); context.insert(account)
+
+        let currentCycle = Cycle(); currentCycle.start = at("2026-09-01").addingTimeInterval(-43_200)
+        currentCycle.expectedEnd = at("2026-10-01").addingTimeInterval(-43_200); currentCycle.incomeMinor = 100_000
+        context.insert(currentCycle)
+        let currentPolicy = CyclePolicy(); currentPolicy.cycleID = currentCycle.id; currentPolicy.effectiveFromDayKey = "2026-09-01"
+        currentPolicy.allowanceMinor = 30_000; currentPolicy.dailyRateMinor = 1_000; context.insert(currentPolicy)
+
+        let purchase = MoneyTransaction(); purchase.kind = "expense"; purchase.reviewState = "ok"; purchase.amountMinor = 500
+        purchase.homeAmountMinor = 500; purchase.dayKey = "2026-09-15"; purchase.eventAt = at("2026-09-15")
+        purchase.cycleID = currentCycle.id; purchase.fromAccountID = account.id; context.insert(purchase)
+        let allocation = Allocation(); allocation.transactionID = purchase.id; allocation.cycleID = currentCycle.id
+        allocation.kind = "spend"; allocation.target = "daily"; allocation.amountMinor = -500
+        allocation.idempotencyKey = UUID().uuidString; context.insert(allocation)
+        try context.save()
+
+        let app = try AppSession(container: container, groupDirectory: root); app.authorizeProtectedData()
+        let service = AppMoneyService(app: app)
+        let september = try GregorianDay("2026-09-01"), septemberEnd = try GregorianDay("2026-09-30")
+        let august = try GregorianDay("2026-08-01"), augustEnd = try GregorianDay("2026-08-31")
+        let missing = try XCTUnwrap(service.aiSnapshot(from: september, through: septemberEnd, title: "سبتمبر", comparing: (august, augustEnd)))
+        XCTAssertEqual(missing.totalMinor, 500)
+        XCTAssertNil(missing.previousTotalMinor, "A month with no stored daily allowance history is unavailable, not zero spend.")
+
+        let previousCycle = Cycle(); previousCycle.start = at("2026-08-01").addingTimeInterval(-43_200)
+        previousCycle.end = at("2026-09-01").addingTimeInterval(-43_200); previousCycle.expectedEnd = previousCycle.end
+        previousCycle.closedAt = previousCycle.end; previousCycle.incomeMinor = 0; context.insert(previousCycle)
+        let previousPolicy = CyclePolicy(); previousPolicy.cycleID = previousCycle.id; previousPolicy.effectiveFromDayKey = "2026-08-01"
+        previousPolicy.allowanceMinor = 0; previousPolicy.dailyRateMinor = 0; context.insert(previousPolicy)
+        try context.save()
+
+        let coveredZero = try XCTUnwrap(service.aiSnapshot(from: september, through: septemberEnd, title: "سبتمبر", comparing: (august, augustEnd)))
+        XCTAssertEqual(coveredZero.previousTotalMinor, 0, "A fully covered previous period with no spending is a known zero.")
+
+        currentPolicy.deletedAt = at("2026-10-01")
+        try context.save()
+        let currentGap = try XCTUnwrap(service.aiSnapshot(from: september, through: septemberEnd, title: "سبتمبر", comparing: (august, augustEnd)))
+        XCTAssertNil(currentGap.previousTotalMinor, "A complete previous month cannot make an incomplete current month comparable.")
+        let report = try XCTUnwrap(try service.loadAnalysis(period: .month, at: at("2026-09-30")))
+        XCTAssertEqual(report.comparison?.label, "لا مقارنة؛ بيانات الأيام الحالية غير مكتملة")
+    }
+
     func testSafeCategoryMathKeepsExtremeMinorUnitsRepresentable() {
         XCTAssertEqual(MoneySafeArithmetic.ratio(Int.max, multiplier: 16, over: 30), 4_919_131_752_989_213_763)
         XCTAssertEqual(MoneySafeArithmetic.sum([Int.max, 1]), Int.max)
@@ -160,7 +229,8 @@ import MadarMoney
         let week = try XCTUnwrap(try service.loadAnalysis(period: .week, at: at("2026-10-16")))
         XCTAssertEqual(week.first.description, "2026-10-10", "Saturday-first by default"); XCTAssertEqual(week.last.description, "2026-10-16")
         XCTAssertEqual(week.spentMinor, 8_000); XCTAssertEqual(week.allowanceMinor, 70_000)
-        XCTAssertNil(week.comparison, "Oct 3–9 spent nothing: no percent against zero")
+        XCTAssertNil(week.comparison?.percent, "Oct 3–9 spent nothing: no percent against zero")
+        XCTAssertEqual(week.comparison?.label, "لا نسبة؛ لا مصروف موجب في الفترة السابقة")
         let weekly = try XCTUnwrap(week.categories.first)
         XCTAssertEqual(weekly.spentMinor, 14_000, "Includes the 4,000 envelope spend from the untracked account")
         XCTAssertEqual(weekly.capMinor, 7_000, "30,000 × 16 ÷ 30 − 30,000 × 9 ÷ 30")
@@ -169,8 +239,14 @@ import MadarMoney
         let earlier = try XCTUnwrap(try service.loadAnalysis(period: .cycle, offset: -1, at: at("2026-10-16")))
         XCTAssertEqual(earlier.first.description, "2026-09-01"); XCTAssertEqual(earlier.last.description, "2026-09-30")
         XCTAssertEqual(earlier.spentMinor, 25_000); XCTAssertEqual(earlier.allowanceMinor, 300_000)
-        XCTAssertFalse(earlier.running); XCTAssertNil(earlier.comparison); XCTAssertFalse(earlier.canGoBack); XCTAssertNil(earlier.pace?.projectedLeftMinor)
+        XCTAssertFalse(earlier.running); XCTAssertNil(earlier.comparison?.percent)
+        XCTAssertEqual(earlier.comparison?.label, "لا مقارنة؛ لا توجد دورة سابقة")
+        XCTAssertFalse(earlier.canGoBack); XCTAssertNil(earlier.pace?.projectedLeftMinor)
         XCTAssertEqual(try ModelContext(container).fetch(FetchDescriptor<Allocation>()).count, 7, "Reading writes nothing")
+
+        let octoberAnalysis = try XCTUnwrap(try service.loadAnalysis(period: .month, at: at("2026-10-16")))
+        XCTAssertEqual(octoberAnalysis.comparison?.label, "عن الأيام نفسها من سبتمبر ٢٠٢٦")
+        XCTAssertNil(try service.loadAnalysis(period: .cycle, offset: -2, at: at("2026-10-16")), "There is no cycle before the first stored cycle; it must not compare with itself.")
 
         limit.limitMinor = Int.max
         let secondCategory = MadarData.Category(); secondCategory.name = "بقالة"; secondCategory.order = 1; c.insert(secondCategory)
@@ -194,8 +270,10 @@ import MadarMoney
         let account = Account(); account.balanceMinor = 1_000_000; account.balanceAt = at("2026-09-01"); c.insert(account)
         let cycle = Cycle(); cycle.start = at("2026-09-01").addingTimeInterval(-43200); cycle.expectedEnd = at("2026-11-01").addingTimeInterval(-43200); cycle.incomeMinor = 600_000; c.insert(cycle)
         let policy = CyclePolicy(); policy.cycleID = cycle.id; policy.effectiveFromDayKey = "2026-09-01"; policy.allowanceMinor = 10_000; policy.dailyRateMinor = 10_000; c.insert(policy)
+        let food = MadarData.Category(); food.name = "مطاعم"; c.insert(food)
         func movement(_ kind: String, _ merchant: String, _ amount: Int, _ day: String, related: UUID? = nil) -> MoneyTransaction {
             let row = MoneyTransaction(); row.kind = kind; row.merchant = merchant; row.amountMinor = amount; row.homeAmountMinor = amount
+            row.categoryID = food.id
             row.dayKey = day; row.eventAt = at(day); row.cycleID = cycle.id; row.relatedTransactionID = related
             row.fromAccountID = kind == "refund" ? nil : account.id; row.toAccountID = kind == "refund" ? account.id : nil; c.insert(row)
             let a = Allocation(); a.transactionID = row.id; a.cycleID = cycle.id; a.target = "daily"; a.amountMinor = kind == "refund" ? amount : -amount
@@ -211,6 +289,16 @@ import MadarMoney
         let partly = try XCTUnwrap(try service.loadAnalysis(period: .month, offset: -1, at: at("2026-10-16")))
         XCTAssertEqual(partly.title.hasPrefix("سبتمبر"), true, partly.title)
         XCTAssertEqual(partly.merchants, [.init(name: "متجر الساحل", amountMinor: 6_000, count: 1)], "One purchase, net 60; no «بوابة دفع» line")
+        XCTAssertEqual(partly.categories.first { $0.name == food.name }?.spentMinor, 6_000)
+        let snapshot = try XCTUnwrap(service.aiSnapshot(from: try GregorianDay("2026-09-01"), through: try GregorianDay("2026-09-30"), title: "سبتمبر"))
+        XCTAssertEqual(snapshot.totalMinor, 6_000)
+        XCTAssertEqual(snapshot.merchants.first { $0.name == "متجر الساحل" }?.amountMinor, 6_000)
+        XCTAssertEqual(snapshot.categories.first { $0.name == food.name }?.amountMinor, 6_000)
+        let shortComparison = try XCTUnwrap(service.aiSnapshot(
+            from: try GregorianDay("2026-09-01"), through: try GregorianDay("2026-09-30"), title: "سبتمبر",
+            comparing: (try GregorianDay("2026-08-01"), try GregorianDay("2026-08-28"))
+        ))
+        XCTAssertNil(shortComparison.previousTotalMinor, "A 28-day interval cannot be compared with a 30-day month.")
 
         _ = movement("refund", "بوابة دفع", 6_000, "2026-10-10", related: purchase.id)
         try c.save()
@@ -218,6 +306,43 @@ import MadarMoney
         XCTAssertEqual(fully.merchants, [], "Net zero after the full refund, and the intermediary is still not a merchant")
         let october = try XCTUnwrap(try service.loadAnalysis(period: .month, at: at("2026-10-16")))
         XCTAssertEqual(october.merchants, [], "The October refund belongs to the September purchase day")
+    }
+
+    func testLinkedRefundWithoutPurchaseMerchantCannotReduceAnUnrelatedMerchant() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "MoneyAnalysisMissingMerchant-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let container = try MadarContainerFactory.makeLocal(at: root), c = ModelContext(container)
+        func at(_ day: String) -> Date { ISO8601DateFormatter().date(from: day + "T12:00:00+03:00")! }
+        _ = try SettingsStore(context: c).stage(["core.dayStart": .string("midnight"), "core.firstCalendar": .string("gregorian")])
+        let account = Account(); account.balanceMinor = 1_000_000; account.balanceAt = at("2026-09-01"); c.insert(account)
+        let cycle = Cycle(); cycle.start = at("2026-09-01").addingTimeInterval(-43_200); cycle.expectedEnd = at("2026-10-31").addingTimeInterval(-43_200); c.insert(cycle)
+        let policy = CyclePolicy(); policy.cycleID = cycle.id; policy.effectiveFromDayKey = "2026-09-01"; policy.allowanceMinor = 10_000; policy.dailyRateMinor = 10_000; c.insert(policy)
+        let category = MadarData.Category(); category.name = "مشتريات"; c.insert(category)
+        func movement(_ kind: String, merchant: String?, amount: Int, day: String, related: UUID? = nil) -> MoneyTransaction {
+            let row = MoneyTransaction(); row.kind = kind; row.reviewState = "ok"; row.merchant = merchant; row.amountMinor = amount; row.homeAmountMinor = amount
+            row.categoryID = category.id; row.dayKey = day; row.eventAt = at(day); row.cycleID = cycle.id; row.relatedTransactionID = related
+            row.fromAccountID = kind == "refund" ? nil : account.id; row.toAccountID = kind == "refund" ? account.id : nil; c.insert(row)
+            let allocation = Allocation(); allocation.transactionID = row.id; allocation.cycleID = cycle.id; allocation.target = "daily"
+            allocation.amountMinor = kind == "refund" ? amount : -amount; allocation.kind = kind == "refund" ? "refund" : "spend"
+            allocation.idempotencyKey = UUID().uuidString; c.insert(allocation)
+            return row
+        }
+        let unnamedPurchase = movement("expense", merchant: nil, amount: 10_000, day: "2026-09-10")
+        _ = movement("refund", merchant: "بوابة دفع", amount: 4_000, day: "2026-09-12", related: unnamedPurchase.id)
+        _ = movement("expense", merchant: "بوابة دفع", amount: 5_000, day: "2026-09-14")
+        try c.save()
+
+        let app = try AppSession(container: container, groupDirectory: root); app.authorizeProtectedData()
+        let service = AppMoneyService(app: app)
+        let analysis = try XCTUnwrap(try service.loadAnalysis(period: .month, offset: -1, at: at("2026-10-16")))
+        XCTAssertEqual(analysis.merchants, [.init(name: "بوابة دفع", amountMinor: 5_000, count: 1)],
+                       "A linked refund with no original merchant must not subtract from a real purchase at the intermediary.")
+        XCTAssertEqual(analysis.categories.first { $0.name == category.name }?.spentMinor, 11_000)
+
+        let summary = try XCTUnwrap(service.aiSnapshot(from: try GregorianDay("2026-09-01"), through: try GregorianDay("2026-09-30"), title: "سبتمبر"))
+        XCTAssertEqual(summary.totalMinor, 11_000)
+        XCTAssertEqual(summary.merchants.first { $0.name == "بوابة دفع" }?.amountMinor, 5_000)
+        XCTAssertEqual(summary.categories.first { $0.name == category.name }?.amountMinor, 11_000)
     }
 
     /// Review 02 ١٠–١١: the stamp receipt names a limit only when one is in force (net of refunds), and a reconcile hint never reads

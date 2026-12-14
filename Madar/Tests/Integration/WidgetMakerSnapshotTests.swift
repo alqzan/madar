@@ -2,6 +2,7 @@ import XCTest
 import SwiftData
 import MadarCore
 import MadarData
+import MadarCommands
 import MadarSnapshots
 import MadarInbox
 @testable import Madar
@@ -118,7 +119,7 @@ import MadarInbox
         var draft = WidgetMakerDraft(); draft.items = ["quranCoverage", "quranReview", "moneyNow", "book"]
         let inputs = WidgetMakerInputs(quran: nil, rooms: [:], book: .init(), prayer: nil)
         let rows = app.widgetMakerRows(draft, at: app.prayerNow(), readHabitReadings: { [] }, inputs: inputs)
-        XCTAssertTrue(rows.isEmpty, "A disabled or unavailable room must not leave an old value in a refreshed widget.")
+        XCTAssertTrue(rows.isEmpty, "Without current JSON room values, a refreshed widget must not keep stale rows.")
     }
     func testWidgetHabitActionQueuesOnceAndNeedsAppDrainBeforeTheHabitChanges() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "WidgetHabitTap-\(UUID())")
@@ -143,6 +144,13 @@ import MadarInbox
         XCTAssertEqual(publishedRow.habitID, habit.id)
         XCTAssertEqual(try HabitRepository(context: ModelContext(container)).readings(at: now).first?.summary.current?.value, 0)
 
+        var chosenStep = try XCTUnwrap(app.snapshotStore.read(HabitShortcutSnapshot.name, as: HabitShortcutSnapshot.self, now: now))
+        let stepIndex = try XCTUnwrap(chosenStep.payload.items.firstIndex { $0.id == habit.id })
+        XCTAssertEqual(chosenStep.payload.items[stepIndex].step, 1, "A count habit's current one-tap amount is the same single unit as its in-app action.")
+        chosenStep.payload.items[stepIndex].step = 3
+        chosenStep.payload.items[stepIndex].stepTitle = "+٣ أكواب"
+        try app.snapshotStore.write(chosenStep)
+
         let inbox = PendingInbox(directory: root.appending(path: "PendingInbox", directoryHint: .isDirectory))
         try WidgetCompleteHabitIntent.enqueue(habitID: habit.id, root: root, now: now)
         XCTAssertThrowsError(try WidgetCompleteHabitIntent.enqueue(habitID: habit.id, root: root, now: now.addingTimeInterval(1)),
@@ -154,7 +162,8 @@ import MadarInbox
 
         let drained = try await app.drainInbox()
         XCTAssertTrue(drained)
-        XCTAssertEqual(try HabitRepository(context: ModelContext(container)).readings(at: app.prayerNow()).first?.summary.current?.value, 1)
+        XCTAssertEqual(try HabitRepository(context: ModelContext(container)).readings(at: app.prayerNow()).first?.summary.current?.value, 3,
+                       "The widget must queue the amount saved in its current JSON shortcut snapshot.")
         XCTAssertFalse(try inbox.unacknowledgedHabitIDs().contains(habit.id))
 
         try await app.executeDiaryCommand("habit.archive", payload: ["id": .string(habit.id.uuidString), "archived": .bool(true)])

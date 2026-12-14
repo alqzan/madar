@@ -124,6 +124,57 @@ import XCTest
         XCTAssertTrue(app.staticTexts["money-messages-title"].waitForNonExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(app.buttons["tab-foundation"].isSelected, "Closing the pop-up leaves the owner where they were")
     }
+    func testObligationSuggestionOpensItsExactCommitmentEvenWithBankMessages() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_MONEY_FIXTURE": "showcase",
+                                "MADAR_UI_NOW": "2026-10-09T16:20:00+03:00", "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light"]
+        app.launch(); finishOnboarding(app)
+        app.buttons["tab-foundation"].tap()
+
+        let suggestion = app.buttons["bahw-suggestion-obligation"]
+        for _ in 0..<8 where !suggestion.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertTrue(suggestion.label.contains("قسط القرض"), suggestion.label)
+        suggestion.tap()
+
+        XCTAssertTrue(app.staticTexts["money-obligations-title"].waitForExistence(timeout: 15), app.debugDescription)
+        let detail = app.descendants(matching: .any)["money-obligation-detail"]
+        XCTAssertTrue(detail.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(detail.staticTexts["قسط القرض"].exists, detail.label)
+        XCTAssertFalse(app.staticTexts["money-messages-title"].exists, "A pending bank message must not replace the selected obligation route.")
+    }
+    func testDeletedObligationSuggestionWithBankMessagesShowsStaleState() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_MONEY_FIXTURE": "showcase",
+                                "MADAR_UI_DELETE_OBLIGATION_ON_LOBBY_OPEN": "1",
+                                "MADAR_UI_NOW": "2026-10-09T16:20:00+03:00", "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light"]
+        app.launch(); finishOnboarding(app)
+
+        app.buttons["tab-customize"].tap()
+        let search = app.textFields["settings-search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10), app.debugDescription)
+        search.tap(); search.typeText("bahw.smartPresence\n")
+        let present = app.buttons["option-bahw.smartPresence-present"]
+        XCTAssertTrue(present.waitForExistence(timeout: 10), app.debugDescription); present.tap()
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: present)
+        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 10), .completed, app.debugDescription)
+
+        app.buttons["tab-foundation"].tap()
+        let later = app.buttons["bahw-attention-primary"]
+        if later.waitForExistence(timeout: 4) { later.tap() }
+        let obligation = app.buttons["bahw-suggestion-obligation"]
+        let messages = app.buttons["bahw-suggestion-money"]
+        XCTAssertTrue(obligation.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertTrue(messages.waitForExistence(timeout: 12), "The same synthetic store has a bank message awaiting a decision.")
+        XCTAssertTrue(obligation.label.contains("قسط القرض"), obligation.label)
+        obligation.tap()
+
+        XCTAssertTrue(app.staticTexts["money-obligation-route-stale"].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertFalse(app.descendants(matching: .any)["money-obligation-detail"].exists, "A deleted due must not silently select another commitment.")
+        XCTAssertFalse(app.staticTexts["money-messages-title"].exists, "A stale obligation must not redirect into bank messages.")
+    }
     func testSuggestedManualHabitCanBeLoggedUndoneAndOpenedForDetails() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -153,6 +204,30 @@ import XCTest
 
         suggestion.tap()
         XCTAssertTrue(app.staticTexts["habit-progress"].waitForExistence(timeout: 10), app.debugDescription)
+    }
+    func testLobbySuggestionCanBeDeferredWithoutLogging() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "MADAR_UI_STORE_ID": UUID().uuidString,
+            "MADAR_UI_HABIT_FIXTURE": "partialDuration",
+            "MADAR_UI_NOW": "2026-10-15T16:30:00+03:00",
+            "MADAR_UI_SIZE": "L",
+            "MADAR_UI_THEME": "light"
+        ]
+        app.launch(); finishOnboarding(app)
+        app.buttons["tab-foundation"].tap()
+
+        let suggestion = app.buttons["bahw-suggestion-habit"]
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 15), app.debugDescription)
+        suggestion.press(forDuration: 1.1)
+        let deferUntilTomorrow = app.buttons["مو الآن"]
+        XCTAssertTrue(deferUntilTomorrow.waitForExistence(timeout: 5), app.debugDescription)
+        capture(app, "M4-V01-suggestion-defer-menu-L")
+        deferUntilTomorrow.tap()
+
+        XCTAssertTrue(suggestion.waitForNonExistence(timeout: 5), "Deferring a suggestion must hide it without recording the habit.")
+        app.terminate()
     }
     /// Owner decision (14 Dec 2026): unsorted messages never open on their own. Three returns over the Quran room show no
     /// inbox, while the money room keeps the quiet counter. The env is the one the old pop-up test used, so a revived

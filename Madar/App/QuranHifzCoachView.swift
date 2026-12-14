@@ -4,12 +4,21 @@ import MadarQuran
 import MadarCore
 import MadarCommands
 
+/// Temporary UI intent for a timed session; it is not persisted in the Quran model or plan.
+struct QuranTimedSessionGoal: Equatable {
+    let startedAt: Date
+    let durationMinutes: Int
+
+    var deadline: Date { startedAt.addingTimeInterval(TimeInterval(durationMinutes * 60)) }
+}
+
 struct QuranHifzCoachView: View {
     let state: QuranUISessionState
     let coach: QuranUICoach
     let busy: Bool
     let action: (QuranUISessionAction) -> Void
     let close: () -> Void
+    let timedGoal: QuranTimedSessionGoal?
     /// «معي مصحفي» (owner, 4 Dec 2026): the page is in the reader's hands. The coach shows where to read, the step, a timer
     /// and the grades, and slips are logged by ayah number; no mushaf text is drawn.
     var paper = false
@@ -166,6 +175,7 @@ struct QuranHifzCoachView: View {
                 Text(state.title).font(font(14, bold: true)).lineLimit(1).minimumScaleFactor(0.8)
                 Text(coach.pageProgress + "، " + state.segmentTitle).font(font(11)).foregroundStyle(theme.secondaryInk)
                     .multilineTextAlignment(.center).lineLimit(2)
+                if let timedGoal { timedGoalStatus(timedGoal) }
                 HStack(spacing: 3) {
                     ForEach(coach.pages, id: \.self) { page in
                         Capsule().fill((coach.pages.firstIndex(of: page) ?? 0) <= (coach.pages.firstIndex(of: state.page?.page ?? 0) ?? 0) ? theme.color(coach.review ? "review" : "hifz") : theme.color("track")).frame(height: 3)
@@ -188,6 +198,27 @@ struct QuranHifzCoachView: View {
         // Once the reader uncovers an ayah by hand, the page stays ayah by ayah.
         guard coach.review, coach.quickCheck, state.stage == .review, case .reveal = state.primaryAction else { return false }
         return !coach.pageAyahs.contains(where: coach.revealedAyahs.contains)
+    }
+    private func timedGoalStatus(_ goal: QuranTimedSessionGoal) -> some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let secondsRemaining = max(0, Int(ceil(goal.deadline.timeIntervalSince(context.date))))
+            VStack(spacing: 2) {
+                HStack(spacing: 6) {
+                    Text("الورد كاملًا")
+                    Spacer(minLength: 8)
+                    Text(secondsRemaining == 0 ? "انتهى" : digits.localized(String(format: "%02d:%02d", secondsRemaining / 60, secondsRemaining % 60)))
+                        .monospacedDigit()
+                }
+                if secondsRemaining == 0 {
+                    Text("انتهى الوقت؛ أكمل أو أوقف الجلسة بنفسك")
+                        .multilineTextAlignment(.center)
+                }
+            }
+        }
+        .font(font(11, bold: true))
+        .foregroundStyle(theme.color("hifzText"))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("quran-timed-session-goal")
     }
     private var controls: some View {
         HStack(spacing: 8) {

@@ -70,7 +70,7 @@ final class HabitRhythmTests: XCTestCase {
             _ = try await HabitDiaryLines.read([day], session: app)
             XCTFail("Habit excerpts must use the diary authorization gate")
         } catch let error as DataError {
-            XCTAssertEqual(error, .invalidValue("المذكرات مقفلة"))
+            XCTAssertEqual(error, .invalidValue("المذكرات غير جاهزة بعد"))
         }
 
         app.authorizeProtectedData()
@@ -107,5 +107,53 @@ final class HabitRhythmTests: XCTestCase {
         XCTAssertEqual(steps[5].share, 1, "A habit created today cannot make yesterday incomplete; today's freeze cannot erase it")
         XCTAssertEqual(steps[4].share, 0, "A rest day is not a completed day")
         XCTAssertEqual(steps[6].share, 0)
+    }
+
+    func testWeeklyExplanationCountsSelectedDaysAndLeavesTheirUnitOut() throws {
+        let today = try GregorianDay("2026-10-06") // Tuesday; the week starts Saturday.
+        var rule = HabitRule(effectiveFrom: try GregorianDay("2026-10-03"))
+        rule.frequency = .weekly; rule.weekdays = [2, 5, 6]
+        let factDay = try GregorianDay("2026-10-05")
+        let summary = try HabitEngine.evaluate(
+            rules: [rule],
+            facts: [.init(id: UUID(), day: factDay, periodKey: "2026-10-03", delta: 1)],
+            today: today,
+            days: .init(zone: .gmt)
+        )
+        let period = try XCTUnwrap(summary.current)
+        let copy = try XCTUnwrap(HabitWeeklyProgressCopy.explanation(
+            period: period,
+            loggedDays: [factDay],
+            today: today,
+            canRepeatSameDay: false,
+            digits: MadarNumberFormatter(style: .hindi)
+        ))
+
+        XCTAssertTrue(copy.contains("أيام الهدف: يوم واحد من ٣ أيام"), copy)
+        XCTAssertTrue(copy.contains("بقي يومان"), copy)
+        XCTAssertTrue(copy.contains("الأيام المختارة المتاحة: يومان"), copy)
+    }
+
+    func testWeeklyCountExplainsRemainingGoalWithoutCallingItImpossible() throws {
+        let today = try GregorianDay("2026-10-15") // Thursday; Friday is the later eligible date.
+        var rule = HabitRule(effectiveFrom: try GregorianDay("2026-10-10"))
+        rule.frequency = .weekly; rule.measure = .count; rule.target = 5
+        let key = "2026-10-10"
+        let facts = (0..<4).map { _ in
+            HabitFact(id: UUID(), day: today, periodKey: key, delta: 1)
+        }
+        let summary = try HabitEngine.evaluate(rules: [rule], facts: facts, today: today, days: .init(zone: .gmt))
+        let copy = try XCTUnwrap(HabitWeeklyProgressCopy.explanation(
+            period: try XCTUnwrap(summary.current),
+            loggedDays: [today],
+            today: today,
+            canRepeatSameDay: true,
+            digits: MadarNumberFormatter(style: .hindi)
+        ))
+
+        XCTAssertTrue(copy.contains("بقي مرة واحدة"), copy)
+        XCTAssertTrue(copy.contains("أيام الإتاحة هذا الأسبوع: يومان"), copy)
+        XCTAssertTrue(copy.contains("تستطيع التسجيل أكثر من مرة في اليوم"), copy)
+        XCTAssertFalse(copy.contains("مستحيل"), copy)
     }
 }

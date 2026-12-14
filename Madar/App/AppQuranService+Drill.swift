@@ -14,8 +14,13 @@ extension AppQuranService {
             done: board.drilledToday, allowance: board.dailyAllowance)
     }
 
-    func timesLabel(_ hits: Int) -> String {
-        "تعثّرت هنا " + count(max(1, hits), singular: "مرة", dual: "مرتين", plural: "مرات")
+    func timesLabel(_ summary: QuranMistakeSpotSummary?) -> String {
+        guard let summary else { return "لا تتوفر تفاصيل التكرار بعد" }
+        if summary.hasRecentSessions {
+            guard summary.recentMistakes > 0 else { return "لا تعثّر مسجّل لهذا الموضع خلال آخر أسبوعين" }
+            return "خلال آخر أسبوعين: " + count(summary.recentMistakes, singular: "مرة", dual: "مرتين", plural: "مرات")
+        }
+        return "إجمالي التعثرات: " + count(max(1, summary.hits), singular: "مرة", dual: "مرتين", plural: "مرات")
     }
 
     func drillCard(_ value: QuranDraftPayload, catalog: QuranResourceCatalog) async throws -> QuranUIDrillCard? {
@@ -34,7 +39,7 @@ extension AppQuranService {
             done: board.drilledToday, todayTotal: min(board.dailyAllowance, board.drilledToday + max(1, board.todayQueue.count)),
             mineTotal: min(board.dailyAllowance, board.drilledToday + max(1, board.mineQueue.count)),
             title: ayah.surahNameArabic + " " + numerals.string(ayah.ayahNumber) + "، الوجه " + numerals.string(ayah.page),
-            timesLabel: timesLabel(summary?.hits ?? 1), prompt: previous.map { "… " + $0.joined(separator: " ") },
+            timesLabel: timesLabel(summary), prompt: previous.map { "… " + $0.joined(separator: " ") },
             words: words, hiddenIndex: hidden, continues: hidden.map { $0 < tokens.count - 1 } ?? false,
             revealed: value.revealedAyahs?.contains(ayah.id) == true, answered: answered,
             successStreak: summary?.successStreak ?? 0, mastery: QuranMistakeEngine.masteryThreshold,

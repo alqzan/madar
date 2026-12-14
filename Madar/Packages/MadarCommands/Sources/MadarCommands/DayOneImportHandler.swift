@@ -560,6 +560,7 @@ public struct DayOneReceipt: Equatable, Sendable {
                         progress: DayOneImportProgress, opens: (@Sendable (URL) async -> Bool)? = nil) async throws -> Outcome {
         let ref = item.ref, store = media.store, settings = media.settings
         func gap(_ reason: MediaGapReason) -> Outcome { Outcome(item: item, file: nil, contentType: ref.contentType, durationS: ref.durationS, leftInExport: false, reason: reason) }
+        guard ref.pathAmbiguous != true else { return gap(.ambiguousInExport) }
         guard let path = ref.path else { return gap(.absent(ref)) }
         var fallback = ref.transcodeFacts
         let ext = fallback.fileExtension.isEmpty ? "bin" : fallback.fileExtension

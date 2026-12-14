@@ -36,9 +36,10 @@ public enum AnalysisEngine {
     public struct MerchantCharge: Equatable, Sendable {
         public var merchant: String?
         public var purchaseMerchant: String?
+        public var isLinkedRefund: Bool
         public var chargeMinor: Int
-        public init(merchant: String?, purchaseMerchant: String?, chargeMinor: Int) {
-            self.merchant = merchant; self.purchaseMerchant = purchaseMerchant; self.chargeMinor = chargeMinor
+        public init(merchant: String?, purchaseMerchant: String?, chargeMinor: Int, isLinkedRefund: Bool = false) {
+            self.merchant = merchant; self.purchaseMerchant = purchaseMerchant; self.chargeMinor = chargeMinor; self.isLinkedRefund = isLinkedRefund
         }
     }
     public struct MerchantTotal: Equatable, Sendable {
@@ -53,7 +54,8 @@ public enum AnalysisEngine {
     public static func merchantTotals(_ charges: [MerchantCharge]) -> [MerchantTotal] {
         var totals: [String: (amount: Int, count: Int)] = [:]
         for charge in charges where charge.chargeMinor != 0 {
-            guard let name = charge.purchaseMerchant ?? charge.merchant else { continue }
+            let candidate = charge.isLinkedRefund ? charge.purchaseMerchant : charge.merchant
+            guard let name = candidate else { continue }
             totals[name, default: (0, 0)].amount += charge.chargeMinor
             if charge.chargeMinor > 0 { totals[name, default: (0, 0)].count += 1 }
         }

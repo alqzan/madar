@@ -8,9 +8,10 @@ struct MihbaraReadSuggestion: Equatable {
     let book: MihbaraBook
     let availableMinutes: Int
     let estimatedSessionsRemaining: Int?
+    let chapterTitle: String?
     let reason: Reason
 
-    enum Reason: Equatable { case nearFinish, returnToBook, continueReading }
+    enum Reason: Equatable { case nearFinish, chapterFits, returnToBook, continueReading }
 }
 
 /// A small, read-only recommendation derived from the books already on the reading shelf and the reader's measured pace.
@@ -18,7 +19,7 @@ struct MihbaraReadSuggestion: Equatable {
 enum MihbaraReadPlanner {
     static let availableMinutes = [5, 10, 20]
 
-    static func suggestion(books: [MihbaraBook], minutes: Int, secondsPerPage: Double?, now: Date = .now) -> MihbaraReadSuggestion? {
+    static func suggestion(books: [MihbaraBook], minutes: Int, secondsPerPage: Double?, lastReadAtByBook: [UUID: Date] = [:], now: Date = .now) -> MihbaraReadSuggestion? {
         guard availableMinutes.contains(minutes) else { return nil }
         let active = books.filter { $0.shelf == "reading" && ($0.progress ?? 0) < 1 }
         guard !active.isEmpty else { return nil }
@@ -27,7 +28,9 @@ enum MihbaraReadPlanner {
         struct Candidate {
             let book: MihbaraBook
             let nearFinish: Bool
+            let fittingChapter: String?
             let awayDays: Int
+            let lastReadAt: Date?
             let sessions: Int?
         }
         let candidates = active.map { book -> Candidate in
@@ -42,23 +45,84 @@ enum MihbaraReadPlanner {
                 guard let remaining, remaining > 0, let pagesThisSession, pagesThisSession > 0 else { return nil }
                 return max(1, Int(ceil(Double(remaining) / Double(pagesThisSession))))
             }()
-            let awayDays = max(0, Calendar.current.dateComponents([.day], from: book.updated, to: now).day ?? 0)
+            let chapter = pagesThisSession.flatMap { pages in fittingChapter(for: book, currentPage: read ?? 0, sessionPages: pages) }
+            // Metadata edits also change `book.updated`; only an actual reading session can establish that a book
+            // has been left untouched for a while.
+            let lastRead = lastReadAtByBook[book.id]
+            let awayDays = lastRead.map { max(0, Calendar.current.dateComponents([.day], from: $0, to: now).day ?? 0) } ?? 0
             return Candidate(book: book, nearFinish: remaining.map { remaining in
                 remaining > 0 && pagesThisSession.map { $0 >= remaining } == true
             } ?? false,
-                             awayDays: awayDays, sessions: sessions)
+                             fittingChapter: chapter,
+                             awayDays: awayDays, lastReadAt: lastRead, sessions: sessions)
         }
-        // Prefer a book that can plausibly be finished in this short session. Otherwise bring back one left untouched
-        // for a while, then follow the most recently read book. The time estimate itself is shown only with real pace data.
+        // Prefer a book that can plausibly be finished in this short session, then one whose next chapter fits the time.
+        // Otherwise bring back one left untouched for a while, then follow the most recently read book.
         guard let chosen = candidates.sorted(by: { left, right in
             if left.nearFinish != right.nearFinish { return left.nearFinish }
+            if (left.fittingChapter != nil) != (right.fittingChapter != nil) { return left.fittingChapter != nil }
             let leftAway = left.awayDays >= 7, rightAway = right.awayDays >= 7
             if leftAway != rightAway { return leftAway }
             if leftAway && left.awayDays != right.awayDays { return left.awayDays > right.awayDays }
-            return left.book.updated > right.book.updated
+            if left.lastReadAt != right.lastReadAt {
+                guard let leftReadAt = left.lastReadAt else { return false }
+                guard let rightReadAt = right.lastReadAt else { return true }
+                return leftReadAt > rightReadAt
+            }
+            return left.book.id.uuidString < right.book.id.uuidString
         }).first else { return nil }
-        let reason: MihbaraReadSuggestion.Reason = chosen.nearFinish ? .nearFinish : (chosen.awayDays >= 7 ? .returnToBook : .continueReading)
-        return .init(book: chosen.book, availableMinutes: minutes, estimatedSessionsRemaining: chosen.sessions, reason: reason)
+        let reason: MihbaraReadSuggestion.Reason = chosen.nearFinish ? .nearFinish
+            : (chosen.fittingChapter != nil ? .chapterFits : (chosen.awayDays >= 7 ? .returnToBook : .continueReading))
+        return .init(book: chosen.book, availableMinutes: minutes, estimatedSessionsRemaining: chosen.sessions,
+                     chapterTitle: chosen.fittingChapter, reason: reason)
+    }
+
+    /// A chapter fit is offered only when a stable paper/PDF page position, an outline, and a measured pace are available.
+    /// EPUB hrefs and progression values do not map to paper pages, so they never enter this calculation.
+    private static func fittingChapter(for book: MihbaraBook, currentPage: Int, sessionPages: Int) -> String? {
+        guard book.kind == "paper" || ["pdf", "pdfScanned"].contains(book.format ?? ""),
+              let data = book.tocJSON else { return nil }
+        let entries: [(title: String, page: Int)]
+        if book.kind == "paper", let chapters = PaperBookIndex.decode(data, pages: book.pages) {
+            entries = chapters.compactMap { chapter in
+                guard let page = chapter.page else { return nil }
+                return (chapter.title, page)
+            }
+        } else if let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+            let outline = rows.compactMap { row -> (title: String, page: Int, depth: Int?)? in
+                guard let title = row["title"] as? String, let page = row["page"] as? Int, page > 0 else { return nil }
+                return (title, page, row["depth"] as? Int)
+            }
+            let depths = outline.compactMap { $0.depth }
+            let hasDepthForEveryEntry = depths.count == outline.count
+            let topDepth = depths.min()
+            entries = outline
+                .filter { !hasDepthForEveryEntry || $0.depth == topDepth }
+                .map { ($0.title, $0.page) }
+        } else {
+            entries = []
+        }
+        let ordered = entries.sorted { $0.page == $1.page ? $0.title < $1.title : $0.page < $1.page }
+        guard !ordered.isEmpty else { return nil }
+
+        if let currentIndex = ordered.lastIndex(where: { $0.page <= currentPage }) {
+            let current = ordered[currentIndex]
+            let nextPage = currentIndex + 1 < ordered.count ? ordered[currentIndex + 1].page : (book.pages.map { $0 + 1 } ?? Int.max)
+            let pagesUntilEnd = max(0, nextPage - currentPage - 1)
+            if pagesUntilEnd > 0 && pagesUntilEnd <= sessionPages { return current.title }
+            if pagesUntilEnd == 0, currentIndex + 1 < ordered.count {
+                let next = ordered[currentIndex + 1]
+                let followingPage = currentIndex + 2 < ordered.count ? ordered[currentIndex + 2].page : (book.pages.map { $0 + 1 } ?? Int.max)
+                let chapterPages = followingPage == Int.max ? Int.max : max(1, followingPage - next.page)
+                return chapterPages <= sessionPages ? next.title : nil
+            }
+            return nil
+        }
+
+        let first = ordered[0]
+        let nextPage = ordered.dropFirst().first?.page ?? (book.pages.map { $0 + 1 } ?? Int.max)
+        let chapterPages = nextPage == Int.max ? Int.max : max(0, nextPage - currentPage - 1)
+        return chapterPages <= sessionPages ? first.title : nil
     }
 }
 
@@ -70,12 +134,17 @@ struct MihbaraReadingNow: View {
     let books: [MihbaraBook]
     let shapes: [UUID: MihbaraBookShape]
     let digits: MadarNumberFormatter
+    let madarDay: GregorianDay
     let secondsPerPage: Double?
     let open: (MihbaraBook, String?) -> Void
     @Environment(\.roomTheme) private var theme
     @State private var margins: [UUID: String] = [:]
     @State private var keptPassages: [UUID: MihbaraQuoteHit] = [:]
+    @State private var resurfacedBenefit: MihbaraQuoteHit?
     @State private var chapters: [UUID: String] = [:]
+    @State private var lastPositionLocators: [UUID: String] = [:]
+    @State private var lastReadings: [UUID: Date] = [:]
+    @State private var contextRevision = -1
     @State private var expandedBookIDs = Set<UUID>()
     @State private var selectedMinutes = 10
 
@@ -83,7 +152,11 @@ struct MihbaraReadingNow: View {
     private var leathers: [UUID: Int] { MihbaraBookCovers.leatherIndices(for: books) }
     private var ink: Color { theme.color("onDesk") }
     private var recommendation: MihbaraReadSuggestion? {
-        MihbaraReadPlanner.suggestion(books: reading, minutes: selectedMinutes, secondsPerPage: secondsPerPage)
+        MihbaraReadPlanner.suggestion(books: reading, minutes: selectedMinutes, secondsPerPage: secondsPerPage,
+                                     lastReadAtByBook: lastReadings)
+    }
+    private var mayShowContext: Bool {
+        app.protectedDataAuthorized && !app.maintenanceInProgress && contextRevision == app.booksRevision
     }
 
     var body: some View {
@@ -96,7 +169,8 @@ struct MihbaraReadingNow: View {
                         if index > 0 { Rectangle().fill(ink.opacity(0.12)).frame(height: 1) }
                         row(book, first: index == 0)
                     }
-                    if let recommendation { recommendationCard(recommendation) }
+                    if mayShowContext, let recommendation { recommendationCard(recommendation) }
+                    if mayShowContext, let resurfacedBenefit { olderBenefitCard(resurfacedBenefit) }
                     if let summary = finishedSummary { Text(summary).font(MadarTypography.fine()).foregroundStyle(ink.opacity(0.72)).padding(.top, 2) }
                 }
                 .padding(16)
@@ -106,7 +180,9 @@ struct MihbaraReadingNow: View {
                 .accessibilityElement(children: .contain).accessibilityIdentifier("mihbara-reading-now")
             }
         }
-        .task(id: reading.map { "\($0.id)-\($0.page ?? -1)-\($0.progress ?? -1)-\($0.updated.timeIntervalSince1970)" }) { loadContext() }
+        .task(id: "\(app.booksRevision)-\(app.protectedDataAuthorized)-\(app.maintenanceInProgress)-\(madarDay.description)-" + reading.map { "\($0.id)-\($0.page ?? -1)-\($0.progress ?? -1)-\($0.updated.timeIntervalSince1970)" }.joined()) { loadContext() }
+        .onChange(of: app.protectedDataAuthorized) { _, authorized in if !authorized { clearContext() } }
+        .onChange(of: app.maintenanceInProgress) { _, busy in if busy { clearContext() } }
     }
 
     private func row(_ b: MihbaraBook, first: Bool) -> some View {
@@ -127,20 +203,46 @@ struct MihbaraReadingNow: View {
                 }
                 Text(stats.position).font(MadarTypography.caption()).foregroundStyle(ink)
                 if let left = stats.left { Text(left).font(MadarTypography.fine()).foregroundStyle(ink.opacity(0.75)) }
-                if let margin = margins[b.id] {
+                if mayShowContext, let margin = margins[b.id] {
                     Label(margin, systemImage: "text.quote").font(MadarTypography.fine()).foregroundStyle(theme.color("goldUnderstand"))
                         .lineLimit(2).accessibilityElement(children: .ignore).accessibilityLabel(margin)
                         .accessibilityIdentifier("mihbara-shelf-margin-" + b.id.uuidString)
                 }
-                if chapters[b.id] != nil || keptPassages[b.id] != nil {
+                if mayShowContext,
+                   chapters[b.id] != nil || keptPassages[b.id] != nil || lastReadings[b.id] != nil {
                     DisclosureGroup(isExpanded: Binding(
                         get: { expandedBookIDs.contains(b.id) },
                         set: { isExpanded in if isExpanded { expandedBookIDs.insert(b.id) } else { expandedBookIDs.remove(b.id) } }
                     )) {
                         VStack(alignment: .leading, spacing: 10) {
+                            if let lastRead = lastReadings[b.id] {
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Text("آخر قراءة").font(MadarTypography.fine().weight(.semibold))
+                                    MadarDateLabel(
+                                        app.dateLabels(.containing(lastRead, in: app.activePlace.timeZone), compact: true),
+                                        primaryFont: MadarTypography.fine(), secondaryFont: MadarTypography.fine()
+                                    )
+                                }
+                                .accessibilityElement(children: .combine)
+                                .accessibilityIdentifier("mihbara-last-reading-date-" + b.id.uuidString)
+                            }
                             if let chapter = chapters[b.id] {
-                                Label("آخر فصل وصلت إليه: " + chapter, systemImage: "text.book.closed")
+                                Button { open(b, lastPositionLocators[b.id]) } label: {
+                                    HStack(spacing: 7) {
+                                        Image(systemName: "text.book.closed").accessibilityHidden(true)
+                                        Text("آخر فصل وصلت إليه: " + chapter)
+                                            .multilineTextAlignment(.leading)
+                                        Spacer(minLength: 0)
+                                        Image(systemName: "arrow.up.forward").font(MadarTypography.fine())
+                                            .accessibilityHidden(true)
+                                    }
                                     .font(MadarTypography.fine()).foregroundStyle(ink.opacity(0.82))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.madarPlain)
+                                .accessibilityLabel("افتح موضعك الأخير: آخر فصل وصلت إليه، " + chapter)
+                                .accessibilityIdentifier("mihbara-reading-last-chapter-" + b.id.uuidString)
                             }
                             if let passage = keptPassages[b.id] {
                                 Button { open(b, passage.locator) } label: {
@@ -162,6 +264,7 @@ struct MihbaraReadingNow: View {
                     } label: {
                         Text("آخر موضع وفوائدك").font(MadarTypography.fine().weight(.semibold)).foregroundStyle(theme.accent)
                     }
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("mihbara-reading-context-" + b.id.uuidString)
                 }
                 Button { open(b, nil) } label: {
@@ -194,9 +297,7 @@ struct MihbaraReadingNow: View {
                 }
                 .accessibilityIdentifier("mihbara-read-time")
             }
-            Text(suggestion.reason == .nearFinish ? "هذا الكتاب قريب من نهايته."
-                 : suggestion.reason == .returnToBook ? "هذا كتاب لم تفتحه منذ مدة."
-                 : "تابع من آخر موضع محفوظ.")
+            Text(reasonCopy(for: suggestion))
                 .font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
             Button { open(suggestion.book, nil) } label: {
                 Label("ابدأ " + MihbaraBookCovers.split(suggestion.book.title).main, systemImage: "book.pages")
@@ -206,7 +307,7 @@ struct MihbaraReadingNow: View {
             .buttonStyle(.madarPlain)
             .accessibilityIdentifier("mihbara-read-suggestion")
             if let sessions = suggestion.estimatedSessionsRemaining {
-                Text("من وتيرتك: نحو " + Self.sessionCount(sessions, digits) + " من " + PrayerCopy.minutes(suggestion.availableMinutes, digits: digits) + " لإتمامه.")
+                Text("بحسب وتيرتك، قد تحتاج إلى " + Self.sessionCount(sessions, digits) + " (" + PrayerCopy.minutes(suggestion.availableMinutes, digits: digits) + " للجلسة).")
                     .font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
                     .accessibilityIdentifier("mihbara-read-sessions-estimate")
             }
@@ -222,8 +323,47 @@ struct MihbaraReadingNow: View {
         return digits.string(count) + ((3...10).contains(count % 100) ? " جلسات" : " جلسة")
     }
 
-    /// «صفحة ١٤٧ من ٢٥٠، ٥٩٪» / «بقيت ١٠٣ صفحات، نحو ساعتين» / «أكمل من صفحة ١٤٨»; a book not begun says so.
+    private func reasonCopy(for suggestion: MihbaraReadSuggestion) -> String {
+        switch suggestion.reason {
+        case .nearFinish: return "بحسب وتيرتك، قد يكفي هذا الوقت لإتمام الكتاب."
+        case .chapterFits:
+            guard let title = suggestion.chapterTitle else { return "تابع من آخر موضع محفوظ." }
+            return "يبدو أن وقتك يكفي لنهاية فصل «" + title + "»."
+        case .returnToBook: return "حان وقت العودة إلى هذا الكتاب."
+        case .continueReading: return "تابع من آخر موضع محفوظ."
+        }
+    }
+
+    @ViewBuilder private func olderBenefitCard(_ hit: MihbaraQuoteHit) -> some View {
+        if let source = books.first(where: { $0.id == hit.bookID }) {
+            Button { open(source, hit.locator) } label: {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("فائدة من مكتبتك", systemImage: "quote.opening")
+                        .font(MadarTypography.fine().weight(.semibold)).foregroundStyle(theme.accent)
+                    Text(hit.passage).font(.custom("Amiri-Regular", size: 16, relativeTo: .body))
+                        .lineLimit(3).multilineTextAlignment(.leading).foregroundStyle(theme.ink)
+                    Text(hit.pageLabel.map { "«" + hit.title + "»، صفحة " + (Int($0).map(digits.string) ?? $0) } ?? "من «" + hit.title + "»")
+                        .font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
+                    if let note = hit.note {
+                        Text(note).font(MadarTypography.fine()).lineLimit(2).foregroundStyle(theme.secondaryInk)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .background(theme.surface, in: .rect(cornerRadius: 14))
+                .contentShape(.rect(cornerRadius: 14))
+            }
+            .buttonStyle(.madarPlain)
+            .accessibilityIdentifier("mihbara-resurfaced-benefit")
+        }
+    }
+
+    /// Paper/PDF positions use their stable pages; an EPUB keeps its native progress percent instead of borrowing print pages.
     private func numbers(_ b: MihbaraBook) -> (position: String, left: String?, action: String) {
+        if b.kind == "file", b.format == "epub" {
+            guard let percent = MihbaraCopy.progressPercent(b.progress) else { return ("لم تبدأه بعد", nil, "ابدأ القراءة") }
+            return ("تقدّمك " + digits.string(percent) + "٪", nil, "أكمل القراءة")
+        }
         let file = b.isReadableEPUB || b.isReadablePDF
         let read = file ? MihbaraCopy.pagesRead(b) : b.page.flatMap { $0 > 0 ? $0 : nil }
         let total = b.pages.flatMap { $0 > 0 ? $0 : nil }
@@ -250,51 +390,97 @@ struct MihbaraReadingNow: View {
 
     /// The smart margin: the note at or just ahead of where you stand («حاشيتك في صفحة ٥٢»); with none ahead, the latest.
     private func loadContext() {
-        let ids: [UUID?] = reading.map { $0.id }
-        guard !ids.isEmpty else { margins = [:]; keptPassages = [:]; chapters = [:]; return }
-        let descriptor = FetchDescriptor<NotebookNote>(predicate: #Predicate {
-            ids.contains($0.targetID) && $0.link == "page" && !$0.isPrivate && $0.deletedAt == nil && $0.mergedInto == nil
-        })
+        clearContext()
+        guard app.protectedDataAuthorized, !app.maintenanceInProgress else { return }
+        guard !reading.isEmpty else { return }
         let context = ModelContext(app.container)
-        guard let rows = try? context.fetch(descriptor) else { margins = [:]; keptPassages = [:]; chapters = [:]; return }
-        var notesByBook: [UUID: [NotebookNote]] = [:]
-        for row in rows {
-            guard let target = row.targetID,
-                  !row.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
-            notesByBook[target, default: []].append(row)
-        }
         var next: [UUID: String] = [:]
         for book in reading {
-            guard let notes = notesByBook[book.id], !notes.isEmpty else { continue }
             let here = (book.isReadableEPUB || book.isReadablePDF ? MihbaraCopy.pagesRead(book) : book.page) ?? 0
-            if let ahead = notes.filter({ ($0.page ?? -1) >= here }).min(by: { ($0.page ?? 0) < ($1.page ?? 0) }), let page = ahead.page {
+            let bookIDs: [UUID?] = [book.id]
+            var ahead = FetchDescriptor<NotebookNote>(predicate: #Predicate {
+                bookIDs.contains($0.targetID) && $0.link == "page" && !$0.isPrivate && $0.deletedAt == nil
+                    && $0.mergedInto == nil && $0.page != nil && ($0.page ?? -1) >= here && !$0.text.isEmpty
+            }, sortBy: [SortDescriptor(\.page)])
+            ahead.fetchLimit = 1
+            if let note = try? context.fetch(ahead).first, let page = note.page {
                 next[book.id] = "حاشيتك في صفحة " + digits.string(page)
-            } else if let latest = notes.max(by: { $0.updatedAt < $1.updatedAt }) {
-                next[book.id] = "«" + String(latest.text.prefix(60)).trimmingCharacters(in: .whitespacesAndNewlines) + "»"
+                continue
+            }
+
+            var latest = FetchDescriptor<NotebookNote>(predicate: #Predicate {
+                bookIDs.contains($0.targetID) && $0.link == "page" && !$0.isPrivate && $0.deletedAt == nil
+                    && $0.mergedInto == nil && !$0.text.isEmpty
+            }, sortBy: [SortDescriptor(\.updatedAt, order: .reverse)])
+            latest.fetchLimit = 1
+            if let note = try? context.fetch(latest).first {
+                next[book.id] = "«" + String(note.text.prefix(60)).trimmingCharacters(in: .whitespacesAndNewlines) + "»"
             }
         }
         margins = next
 
-        keptPassages = (try? MihbaraQuoteSearch.recent(in: reading, app: app))?.reduce(into: [:]) { result, hit in
+        let activePassages = (try? MihbaraQuoteSearch.recent(in: reading, app: app, limit: max(1, reading.count))) ?? []
+        keptPassages = activePassages.reduce(into: [:]) { result, hit in
             if result[hit.bookID] == nil { result[hit.bookID] = hit }
-        } ?? [:]
+        }
 
-        var sessions = FetchDescriptor<ReadingSession>(predicate: #Predicate {
-            ids.contains($0.bookID) && $0.deletedAt == nil && $0.mergedInto == nil
-        }, sortBy: [SortDescriptor(\.start, order: .reverse)])
-        sessions.fetchLimit = 60
-        guard let readSessions = try? context.fetch(sessions) else { chapters = [:]; return }
+        let oldPassages = (try? MihbaraQuoteSearch.older(in: books, before: app.prayerNow().addingTimeInterval(-30 * 86_400), app: app,
+                                                         rotationDay: madarDay)) ?? []
+        let activeKeys = Set(activePassages.map { MihbaraQuoteSearch.key(for: $0) })
+        resurfacedBenefit = MihbaraQuoteSearch.resurfaced(from: oldPassages, excluding: activeKeys, on: madarDay)
+
         var lastByBook: [UUID: ReadingSession] = [:]
-        for session in readSessions {
-            guard let id = session.bookID, lastByBook[id] == nil else { continue }
-            lastByBook[id] = session
+        for book in reading {
+            let bookIDs: [UUID?] = [book.id]
+            var sessions = FetchDescriptor<ReadingSession>(predicate: #Predicate {
+                bookIDs.contains($0.bookID) && $0.deletedAt == nil && $0.mergedInto == nil
+            }, sortBy: [SortDescriptor(\.start, order: .reverse)])
+            sessions.fetchLimit = 1
+            if let latest = try? context.fetch(sessions).first { lastByBook[book.id] = latest }
+        }
+        lastReadings = lastByBook.mapValues { $0.end ?? $0.start }
+        lastPositionLocators = reading.reduce(into: [:]) { result, book in
+            if let locator = lastPositionLocator(for: book, session: lastByBook[book.id]) {
+                result[book.id] = locator
+            }
         }
         chapters = reading.reduce(into: [:]) { result, book in
-            if let title = chapterTitle(for: book, session: lastByBook[book.id]) { result[book.id] = title }
+            if let title = chapterTitle(for: book, locatorJSON: lastPositionLocators[book.id]) { result[book.id] = title }
+        }
+        contextRevision = app.booksRevision
+    }
+
+    private func clearContext() {
+        margins = [:]
+        keptPassages = [:]
+        resurfacedBenefit = nil
+        chapters = [:]
+        lastPositionLocators = [:]
+        lastReadings = [:]
+        contextRevision = -1
+    }
+
+    private func lastPositionLocator(for book: MihbaraBook, session: ReadingSession?) -> String? {
+        guard book.kind == "file" else { return nil }
+        let candidates = [book.locatorJSON, session?.endLocatorJSON].compactMap { data in data.flatMap { String(data: $0, encoding: .utf8) } }
+        if ["pdf", "pdfScanned"].contains(book.format ?? "") {
+            let pageCount = min(book.pages ?? 1_000, 1_000)
+            return candidates.first { locator in
+                guard let index = MihbaraPDFLocator.pageIndex(locatorJSON: locator, fileHash: book.fileHash) else { return false }
+                return index < pageCount
+            }
+        }
+        guard book.format == "epub" else { return nil }
+        return candidates.first { locator in
+            guard let data = locator.data(using: .utf8),
+                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let href = object["href"] as? String, !href.isEmpty,
+                  let type = object["type"] as? String, !type.isEmpty else { return false }
+            return true
         }
     }
 
-    private func chapterTitle(for book: MihbaraBook, session: ReadingSession?) -> String? {
+    private func chapterTitle(for book: MihbaraBook, locatorJSON: String?) -> String? {
         guard let data = book.tocJSON else { return nil }
         if book.kind == "paper" {
             guard let page = book.page else { return nil }
@@ -309,21 +495,17 @@ struct MihbaraReadingNow: View {
             }.max { $0.1 < $1.1 }?.0
         }
         guard let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return nil }
-        let savedLocator = book.locatorJSON ?? session?.endLocatorJSON
         if ["pdf", "pdfScanned"].contains(book.format ?? "") {
-            guard let locator = savedLocator,
-                  let position = try? JSONSerialization.jsonObject(with: locator) as? [String: Any],
-                  let pageIndex = position["pdfPageIndex"] as? NSNumber,
-                  pageIndex.doubleValue >= 0,
-                  pageIndex.doubleValue.rounded(.down) == pageIndex.doubleValue else { return nil }
-            let currentPage = Int(pageIndex.doubleValue) + 1
+            guard let pageIndex = MihbaraPDFLocator.pageIndex(locatorJSON: locatorJSON, fileHash: book.fileHash) else { return nil }
+            let currentPage = pageIndex + 1
             return rows.compactMap { row -> (String, Int)? in
                 guard let title = row["title"] as? String, let page = row["page"] as? Int, page <= currentPage else { return nil }
                 return (title, page)
             }.max { $0.1 < $1.1 }?.0
         }
-        guard let locator = savedLocator,
-              let location = try? JSONSerialization.jsonObject(with: locator) as? [String: Any],
+        guard let locatorJSON,
+              let data = locatorJSON.data(using: .utf8),
+              let location = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let rawHref = location["href"] as? String else { return nil }
         let href = Self.pathWithoutFragment(rawHref)
         return rows.compactMap { row -> (String, String, Int)? in

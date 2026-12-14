@@ -69,7 +69,16 @@ struct MakerWidgetProvider: AppIntentTimelineProvider {
     }
     private func load(_ configuration: MakerWidgetIntent, at date: Date, sources: Sources) -> MakerWidgetEntry {
         let metadata = sources.metadata, values = sources.values
-        let chosen = configuration.preset.map { preset in metadata?.payload.configs.first { $0.id == preset.id } } ?? metadata?.payload.configs.first
+        let chosen: WidgetCatalogSnapshot.Config?
+        let hasPreset: Bool
+        if let preset = configuration.preset {
+            // A removed saved widget must not silently become a different saved widget.
+            hasPreset = true
+            chosen = metadata?.payload.configs.first { $0.id == preset.id }
+        } else {
+            hasPreset = false
+            chosen = metadata?.payload.configs.first
+        }
         var config = chosen.flatMap { selected in values?.payload.configs.first { $0.id == selected.id } }
         let prayer = sources.prayer
         if var value = config {
@@ -86,8 +95,9 @@ struct MakerWidgetProvider: AppIntentTimelineProvider {
             }
             config = value
         }
+        let missingSelection = hasPreset && chosen == nil
         return .init(date: date, config: config ?? chosen, locked: metadata?.payload.locked == true,
-                     stale: chosen != nil && values == nil, timeZoneID: sources.timeZoneID ?? "Asia/Riyadh")
+                     stale: missingSelection || (chosen != nil && config == nil), timeZoneID: sources.timeZoneID ?? "Asia/Riyadh")
     }
 }
 private struct MakerWidgetView: View {
@@ -97,6 +107,7 @@ private struct MakerWidgetView: View {
     private var style: WidgetMakerStyle { entry.config.flatMap { try? JSONDecoder().decode(WidgetMakerStyle.self, from: $0.styleJSON) } ?? .init() }
     var body: some View {
         WidgetMakerContent(config: entry.config, family: family, date: entry.date, locked: entry.locked, stale: entry.stale, permitsActions: true, usesSystemRendering: true, timeZoneID: entry.timeZoneID)
+            .privacySensitive()
             .containerBackground(for: .widget) {
                 if [.accessoryCircular, .accessoryRectangular, .accessoryInline].contains(family) { Color.clear }
                 else { WidgetMakerContent.background(style, dark: colorScheme == .dark) }

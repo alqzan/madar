@@ -580,7 +580,7 @@ struct DiaryDayView: View {
         do {
             let fresh = try await service.dayOffMain(target)
             guard !Task.isCancelled, target == shownDay, canReadDiary else { return }
-            for correction in app.diaryCorrectionDrafts(for: fresh.lines.map(\.id)) { corrections.restorePending(correction) }
+            for correction in app.failedDiaryCorrectionDrafts(for: fresh.lines.map(\.id)) { corrections.restorePending(correction) }
             page = fresh; periodLabels = service.periodLabels(for: fresh); echo = nil
         } catch is CancellationError {
         } catch {
@@ -605,7 +605,7 @@ struct DiaryDayView: View {
             let displayPage = try await service.dayOffMain(target)
             try Task.checkCancellation()
             guard canReadDiary, target == shownDay else { return }
-            for correction in app.diaryCorrectionDrafts(for: displayPage.lines.map(\.id)) { corrections.restorePending(correction) }
+            for correction in app.failedDiaryCorrectionDrafts(for: displayPage.lines.map(\.id)) { corrections.restorePending(correction) }
             page = displayPage
             periodLabels = service.periodLabels(for: displayPage)
             afterIsha = target == today && service.ishaPassed(on: target)
@@ -777,7 +777,8 @@ struct DiaryDayView: View {
     }
     private func beginCorrection(_ line: DiaryDisplayLine) {
         if inlineEdit != nil { inlineEdit = nil }
-        if let pending = app.diaryCorrectionDraft(for: line.id) { corrections.restorePending(pending) }
+        if let failed = app.failedDiaryCorrectionDraft(for: line.id) { corrections.restorePending(failed) }
+        else if let pending = app.diaryCorrectionDraft(for: line.id) { corrections.restoreSaving(pending) }
         if let leaving = corrections.begin(id: line.id, text: line.text) { saveCorrection(leaving) }
         correctionFocus = line.id
     }
@@ -791,31 +792,47 @@ struct DiaryDayView: View {
     private func saveCorrection(_ correction: DiaryLineCorrection) {
         corrections.started(correction)
         app.updateDiaryCorrectionDraft(correction)
+        app.markDiaryCorrectionSaving(correction)
+        let expectedContainer = app.container
         let service = service
         DiaryDraftFlush.run {
+            guard let latest = app.queuedDiaryCorrectionSave(correction) else { return }
+            app.markDiaryCorrectionSubmitted(latest)
             do {
-                let revision = try await service.edit(correction.id, text: correction.text)
-                app.clearDiaryCorrectionDraft(correction.id, matching: correction)
-                corrections.finished(correction, saved: true)
+                let revision = try await service.edit(latest.id, text: latest.text, expectedContainer: expectedContainer)
+                guard app.container === expectedContainer else { return }
+                let followUp = app.completeDiaryCorrection(latest, revisionID: revision)
+                corrections.finished(latest, saved: true)
                 await refreshLines()
                 // After the freeze the corrected line is a new row: a field reopened on it meanwhile follows it (and keeps the cursor).
                 if page?.lines.contains(where: { $0.id == revision }) == true {
-                    let refocus = correctionFocus == correction.id
-                    corrections.moved(from: correction.id, to: revision)
+                    let refocus = correctionFocus == latest.id
+                    corrections.moved(from: latest.id, to: revision, after: latest)
                     if refocus { correctionFocus = revision }
                 }
+                if let followUp {
+                    if corrections.active?.id == followUp.id { corrections.adoptNewer(followUp) }
+                    else { saveCorrection(followUp) }
+                }
             } catch {
-                app.retainFailedDiaryCorrection(correction)
-                corrections.finished(correction, saved: false)
+                guard app.container === expectedContainer else { return }
+                app.retainFailedDiaryCorrection(latest)
+                corrections.finished(latest, saved: false)
+                if let failed = app.failedDiaryCorrectionDraft(for: latest.id) { corrections.restorePending(failed) }
             }
         }
     }
     /// The open correction: the same type, size and place as the line, so nothing moves when it opens.
     private func correctionField(_ line: DiaryDisplayLine) -> some View {
         TextField("", text: Binding(get: { corrections.active?.id == line.id ? corrections.active?.text ?? "" : line.text }, set: { value in
-            corrections.type(value)
+            guard corrections.active?.text != value else { return }
+            corrections.type(value, generation: app.nextDiaryCorrectionRevision())
             guard let active = corrections.active else { return }
-            if active.hasWords { app.updateDiaryCorrectionDraft(active) } else { app.clearDiaryCorrectionDraft(active.id) }
+            if active.hasWords { app.updateDiaryCorrectionDraft(active) }
+            else {
+                corrections.cancelPendingSave(active.id, throughGeneration: active.generation)
+                app.discardDiaryCorrectionDraft(active)
+            }
         }), axis: .vertical)
             .font(.custom("thmanyahseriftext-Regular", size: 19, relativeTo: .body)).lineSpacing(11)
             .focused($correctionFocus, equals: line.id).frame(maxWidth: .infinity, alignment: .leading)

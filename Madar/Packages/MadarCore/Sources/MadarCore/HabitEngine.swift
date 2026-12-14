@@ -202,9 +202,20 @@ public enum HabitEngine {
             if let found = factsByKey[key] { periodFacts.append(contentsOf: found) }
             periodFacts.sort { $0.0 < $1.0 }
             // Events retain their stored day/period key; evaluate by actual day for policy transitions and weekly history.
-            var sum = 0
-            for (_, fact) in periodFacts where fact.unit == nil || fact.unit == rule.unit { let added = sum.addingReportingOverflow(fact.delta); guard !added.overflow else { throw CoreError.invalidCommand }; sum = added.partialValue }
-            let value = max(0, sum)
+            var sum = 0, valueByDay: [GregorianDay: Int] = [:]
+            for (_, fact) in periodFacts where fact.unit == nil || fact.unit == rule.unit {
+                let added = sum.addingReportingOverflow(fact.delta)
+                guard !added.overflow else { throw CoreError.invalidCommand }
+                sum = added.partialValue
+                if designated {
+                    let dayTotal = (valueByDay[fact.day] ?? 0).addingReportingOverflow(fact.delta)
+                    guard !dayTotal.overflow else { throw CoreError.invalidCommand }
+                    valueByDay[fact.day] = dayTotal.partialValue
+                }
+            }
+            // Designated weekdays/month-days make the period goal a number of days. Repeated entries on one day
+            // cannot stand in for another day; distinct extra days still count as the documented bonus.
+            let value = designated ? valueByDay.values.filter { $0 > 0 }.count : max(0, sum)
             let outcome: HabitOutcome = rule.measure == .abstain ? (target == 0 ? .excluded : value > 0 ? .missed : .complete) : target == 0 ? .excluded : value >= target ? .complete : (rule.minimum.map { value >= min($0, target) } ?? false) ? .minimum : end <= today ? .missed : .waiting
             let result = HabitPeriodResult(key: key, start: cursor, end: end, rule: rule, dueDays: due, target: target, value: value, outcome: outcome)
             results.append(result)

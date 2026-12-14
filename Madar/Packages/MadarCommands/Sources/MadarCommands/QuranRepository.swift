@@ -272,7 +272,7 @@ public final class QuranRepository {
         var snapshot = QuranDataSnapshot(day: storedDay, plan: plan, coverage: coverage, sessions: sessions, pages: pages, memories: memories, completedOn: completedOn,
             activities: activities, hifzLevel: hifzLevel, reviewLevel: reviewLevel, restDay: restDay, forceNewHifz: dayState?.forceNewHifz ?? false,
             hifz: hifz, review: review, recentPages: recent, partialRecent: coverage.partialRecentPortions.filter { !completedToday.contains($0.page) }, allotments: allotments, recovery: recovery,
-            mistakes: QuranMistakeEngine.summaries(seeds: seeds, events: mistakeEvents, sessions: mistakeSessions),
+            mistakes: QuranMistakeEngine.summaries(seeds: seeds, events: mistakeEvents, sessions: mistakeSessions, throughDay: today),
             drillBoard: QuranMistakeEngine.drillBoard(seeds: seeds, events: mistakeEvents, sessions: mistakeSessions, dayKey: today, intensity: plan?.plan.intensity ?? .balanced),
             planStartDay: planStartDay, habitualHifzLevel: QuranDayLevel(rawValue: try settings.value(for: "quran.hifzLevel").string ?? "medium") ?? .medium,
             drafts: drafts, unreadableDraftCount: unreadableDraftCount, lastTest: lastTest, testPages: tests)

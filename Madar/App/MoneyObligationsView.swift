@@ -5,9 +5,33 @@ import MadarDesign
 import MadarMoney
 import MadarCommands
 
+enum MoneyObligationRouteResolution {
+    case exact(MoneyObligationDue)
+    case changed(MoneyObligationDue)
+    case unavailable
+}
+
+enum MoneyObligationRouteResolver {
+    static func resolve(_ target: MoneyObligationDue, among candidates: [MoneyObligationDue]) -> MoneyObligationRouteResolution {
+        if let exact = candidates.first(where: {
+            $0.id == target.id && $0.group == target.group && $0.obligationID == target.obligationID
+        }) {
+            return .exact(exact)
+        }
+        if let obligationID = target.obligationID,
+           let next = candidates.filter({ $0.obligationID == obligationID && $0.group == target.group })
+            .min(by: { $0.due == $1.due ? $0.id < $1.id : $0.due < $1.due }) {
+            return .changed(next)
+        }
+        return .unavailable
+    }
+}
+
 /// «الالتزامات» (`mal/11-Z-R19-obl`): what this cycle owes on a thread from salary to salary, the instalment ladder of
 /// the months ahead, and every obligation on its shelf.
 struct MoneyObligationsView: View {
+    private enum RouteNotice { case changed, unavailable }
+
     private enum ObligationSheetRoute: Identifiable {
         case new
         case suggestion(SubscriptionSuggestionEngine.Suggestion)
@@ -20,6 +44,8 @@ struct MoneyObligationsView: View {
     }
 
     let app: AppSession
+    var initialDue: MoneyObligationDue? = nil
+    var initialRequestID: UUID? = nil
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicType
@@ -30,6 +56,8 @@ struct MoneyObligationsView: View {
     @State private var injectedReadFailure = false
     #endif
     @State private var selected: String?
+    @State private var userSelected = false
+    @State private var routeNotice: RouteNotice?
     @State private var editing: MoneyEditNameSheet.Target?
     @State private var obligationSheet: ObligationSheetRoute?
     @State private var revealed = false
@@ -54,6 +82,7 @@ struct MoneyObligationsView: View {
                         Image(systemName: "xmark").font(.title3).frame(width: 52, height: 52).glassEffect(.regular.interactive(), in: .circle)
                     }.buttonStyle(.madarPlain).accessibilityLabel("إغلاق").accessibilityIdentifier("money-obligations-close")
                     Text("الالتزامات").font(.custom("thmanyahserifdisplay-Bold", size: 28, relativeTo: .title)).accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("money-obligations-title")
                     Spacer()
                 }.padding(.top, 8)
                 if let failure, reading != nil {
@@ -67,6 +96,7 @@ struct MoneyObligationsView: View {
                 }
                 if let reading {
                     summary(reading)
+                    if let routeNotice { routeNoticeView(routeNotice) }
                     if !visible { Button { revealed = true } label: { Text("أظهر الأرقام").font(MadarTypography.caption()).frame(minHeight: 44).contentShape(Rectangle()) } }
                     thread(reading)
                     if let due = current(reading) { detail(due, reading) }
@@ -88,7 +118,7 @@ struct MoneyObligationsView: View {
             }.padding(.horizontal, 16).padding(.bottom, 30).frame(maxWidth: 620).frame(maxWidth: .infinity)
         }.clipped().background(theme.background.ignoresSafeArea()).foregroundStyle(theme.ink)
             .environment(\.roomTheme, theme).toolbarVisibility(.hidden, for: .navigationBar)
-            .task(id: "\(app.moneyRevision)-\(retryAttempt)") { load() }
+            .task(id: "\(app.moneyRevision)-\(retryAttempt)-\(initialRequestID?.uuidString ?? "none")") { load() }
             .sheet(item: $editing, onDismiss: load) { MoneyEditNameSheet(app: app, target: $0, visible: visible).environment(\.roomTheme, theme) }
             .sheet(item: $obligationSheet) { route in
                 if let reading {
@@ -101,7 +131,50 @@ struct MoneyObligationsView: View {
 
     private func current(_ r: MoneyObligationsReading) -> MoneyObligationDue? {
         let all = r.cycle + r.installments + r.bills + r.subscriptions + r.statements
-        return all.first { $0.id == selected } ?? r.cycle.first { $0.due >= r.today } ?? r.installments.first ?? r.bills.first ?? r.subscriptions.first
+        if let selected { return all.first { $0.id == selected } }
+        if case .unavailable? = routeNotice { return nil }
+        return r.cycle.first { $0.due >= r.today } ?? r.installments.first ?? r.bills.first ?? r.subscriptions.first
+    }
+
+    private func select(_ dueID: String) {
+        userSelected = true
+        selected = dueID
+        routeNotice = nil
+    }
+
+    private func routeNoticeView(_ notice: RouteNotice) -> some View {
+        let message: String
+        let identifier: String
+        switch notice {
+        case .changed:
+            message = "تغيّر هذا الموعد منذ ظهوره في البهو؛ تعرض الآن أحدث موعد للالتزام نفسه."
+            identifier = "money-obligation-route-changed"
+        case .unavailable:
+            message = "لم يعد هذا الموعد متاحًا؛ حدّثنا الالتزامات ولم نفتح عنصرًا آخر."
+            identifier = "money-obligation-route-stale"
+        }
+        return Text(message).font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+            .background(theme.surface, in: .rect(cornerRadius: 12))
+            .accessibilityIdentifier(identifier)
+    }
+
+    private func resolveInitialDue(in reading: MoneyObligationsReading) {
+        guard let initialDue, !userSelected else { return }
+        let all = reading.cycle + reading.installments + reading.bills + reading.subscriptions + reading.statements
+        switch MoneyObligationRouteResolver.resolve(initialDue, among: all) {
+        case .exact(let exact):
+            selected = exact.id
+            routeNotice = nil
+        case .changed(let next):
+            // A recurring occurrence or instalment may have advanced while navigating. Stay on the same commitment and say so.
+            selected = next.id
+            routeNotice = .changed
+        case .unavailable:
+            // Statements have no obligationID, and deleted or fully paid commitments must never select a different row by default.
+            selected = nil
+            routeNotice = .unavailable
+        }
     }
 
     private func summary(_ r: MoneyObligationsReading) -> some View {
@@ -139,7 +212,7 @@ struct MoneyObligationsView: View {
         return Group {
             if dynamicType.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 8) {
-                    ForEach(r.cycle) { due in Button { selected = due.id } label: { HStack { Text(due.name); Spacer(); Text(figure: amount(due.amountMinor)) }.contentShape(.rect) }.buttonStyle(.madarPlain) }
+                    ForEach(r.cycle) { due in Button { select(due.id) } label: { HStack { Text(due.name); Spacer(); Text(figure: amount(due.amountMinor)) }.contentShape(.rect) }.buttonStyle(.madarPlain) }
                 }
             } else {
                 GeometryReader { proxy in
@@ -165,7 +238,7 @@ struct MoneyObligationsView: View {
                         ForEach(Array(r.cycle.enumerated()), id: \.element.id) { index, due in
                             Path { p in p.move(to: CGPoint(x: trueX[index], y: 31)); p.addLine(to: CGPoint(x: shownX[index], y: 41)) }
                                 .stroke(theme.color("reserveText"), lineWidth: 1)
-                            Button { withAnimation(MadarMotion.quick.animation) { selected = due.id } } label: { lantern(due, drop: 14 + CGFloat(levels[index]) * 76, active: current(r)?.id == due.id) }
+                            Button { withAnimation(MadarMotion.quick.animation) { select(due.id) } } label: { lantern(due, drop: 14 + CGFloat(levels[index]) * 76, active: current(r)?.id == due.id) }
                                 .buttonStyle(.madarPlain).frame(width: 74).offset(x: shownX[index] - 37, y: 31)
                                 // Higher lanterns sit above the strings of the ones hanging below them.
                                 .zIndex(-Double(levels[index]))
@@ -347,7 +420,7 @@ struct MoneyObligationsView: View {
                 Text("لا شيء على هذا الرفّ.").font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk).padding(.vertical, 10)
             }
             ForEach(dues) { due in
-                Button { withAnimation(MadarMotion.quick.animation) { selected = due.id } } label: {
+                Button { withAnimation(MadarMotion.quick.animation) { select(due.id) } } label: {
                     HStack(spacing: 12) {
                         RoundedRectangle(cornerRadius: 2).fill(color(due.group)).frame(width: 40, height: 28)
                             .overlay { RoundedRectangle(cornerRadius: 2).stroke(theme.color("reserve"), lineWidth: 1) }
@@ -429,7 +502,10 @@ struct MoneyObligationsView: View {
                 throw CocoaError(.fileReadUnknown)
             }
             #endif
-            reading = try service.loadObligations(); failure = nil
+            let fresh = try service.loadObligations()
+            reading = fresh
+            if initialDue != nil { resolveInitialDue(in: fresh) }
+            failure = nil
         } catch {
             failure = reading == nil ? "تعذّرت قراءة الالتزامات الآن. أعد المحاولة." : "تعذّر تحديث الالتزامات؛ تعرض آخر قراءة ناجحة. أعد المحاولة."
         }

@@ -30,6 +30,38 @@ import MadarCommands
         m.parsedJSON = try? JSONSerialization.data(withJSONObject: fields.merging(["v": 1, "kind": kind]) { a, _ in a }); context.insert(m); return m
     }
 
+    func testLobbyObligationRouteTracksOnlyItsDueAndSameCommitmentFallback() throws {
+        let obligationID = UUID()
+        let target = MoneyObligationDue(id: "bill:2026-10-18", obligationID: obligationID, group: .bill,
+                                        name: "الكهرباء", amountMinor: 22_000, due: try GregorianDay("2026-10-18"))
+        let refreshed = MoneyObligationDue(id: target.id, obligationID: obligationID, group: .bill,
+                                           name: "الكهرباء", amountMinor: 23_000, due: try GregorianDay("2026-10-18"))
+        let advanced = MoneyObligationDue(id: "bill:2026-11-18", obligationID: obligationID, group: .bill,
+                                          name: "الكهرباء", amountMinor: 23_000, due: try GregorianDay("2026-11-18"))
+        let unrelated = MoneyObligationDue(id: "other:2026-10-18", obligationID: UUID(), group: .bill,
+                                           name: "الاتصال", amountMinor: 19_000, due: try GregorianDay("2026-10-18"))
+
+        guard case .exact(let exact) = MoneyObligationRouteResolver.resolve(target, among: [refreshed, unrelated]) else {
+            return XCTFail("The route should keep the due identity when only its latest amount changed.")
+        }
+        XCTAssertEqual(exact.id, target.id)
+        XCTAssertEqual(exact.amountMinor, refreshed.amountMinor)
+
+        guard case .changed(let next) = MoneyObligationRouteResolver.resolve(target, among: [advanced, unrelated]) else {
+            return XCTFail("An advanced occurrence may follow the same commitment with an explicit changed state.")
+        }
+        XCTAssertEqual(next.id, advanced.id)
+
+        guard case .unavailable = MoneyObligationRouteResolver.resolve(target, among: [unrelated]) else {
+            return XCTFail("A deleted commitment must not select an unrelated due.")
+        }
+        let statement = MoneyObligationDue(id: "statement-old", obligationID: nil, group: .statement,
+                                           name: "كشف البطاقة", amountMinor: 10_000, due: try GregorianDay("2026-10-18"))
+        guard case .unavailable = MoneyObligationRouteResolver.resolve(statement, among: [unrelated]) else {
+            return XCTFail("A missing statement must not select another commitment.")
+        }
+    }
+
     func testRecurringListsSalaryFirstThenSubscriptionsWithOnlyTrueNotes() throws {
         let (app, context, root) = try makeSession(); defer { try? FileManager.default.removeItem(at: root) }
         for days in [92.0, 61, 31] { movement(context, kind: "salary", merchant: "جهة العمل", amount: 1_500_000, at: ago(days)) }

@@ -68,6 +68,25 @@ private struct BahwMonthRecords: Sendable {
     let habits: [BahwMonthItem]
 }
 
+struct BahwMonthTravelEvent: Equatable, Sendable {
+    let id: String
+    let day: GregorianDay
+    let title: String
+}
+
+func bahwMonthTravelEvents(_ stamps: [DiaryTravelStamp], in range: ClosedRange<GregorianDay>) -> [BahwMonthTravelEvent] {
+    var events: [BahwMonthTravelEvent] = []
+    for stamp in stamps {
+        if range.contains(stamp.arrival) {
+            events.append(.init(id: "trip-arrival-\(stamp.id)", day: stamp.arrival, title: "وصلت إلى " + stamp.city))
+        }
+        if let departure = stamp.departure, range.contains(departure), departure != stamp.arrival {
+            events.append(.init(id: "trip-return-\(stamp.id)", day: departure, title: "عدت من " + stamp.city))
+        }
+    }
+    return events
+}
+
 extension AppBahwService {
     static let hijriMonths = ["محرم", "صفر", "ربيع الأول", "ربيع الآخر", "جمادى الأولى", "جمادى الآخرة", "رجب", "شعبان", "رمضان", "شوال", "ذو القعدة", "ذو الحجة"]
     static let hijriShort = ["محرم", "صفر", "ربيع ١", "ربيع ٢", "جمادى ١", "جمادى ٢", "رجب", "شعبان", "رمضان", "شوال", "القعدة", "الحجة"]
@@ -520,18 +539,38 @@ private struct BahwMonthDetailView: View {
     let onDaysChanged: () -> Void
     let onOpenRoute: (URL) -> Void
     @State private var items: [BahwMonthItem] = []
+    @State private var loadedSavedDays: [BahwDayDraft]?
+    @State private var loadedAccessKey: String?
     @State private var isLoading = true
     @State private var failure: String?
     @State private var readingDay: BahwMonthDaySelection?
     @State private var editingDay: BahwDayDraft?
 
     private var theme: RoomTheme { RoomTheme(room: "bahw", dark: colorScheme == .dark) }
+    /// A cached month is visible only while every room and store generation it came from is still current.
+    private var accessKey: String {
+        [month.id, String(session.storeGeneration), String(session.prayerRevision), String(session.protectedDataAuthorized), String(session.maintenanceInProgress),
+         String(session.roomEnabled(.notes)), String(session.roomEnabled(.mihbara)), String(session.roomEnabled(.upcoming)),
+         String(session.roomEnabled(.quran)), String(session.roomEnabled(.habits))].joined(separator: "|")
+    }
+    private var visibleItems: [BahwMonthItem] {
+        guard session.protectedDataAuthorized, !session.maintenanceInProgress, loadedAccessKey == accessKey else { return [] }
+        return items.filter { item in
+            switch item.source {
+            case .diary: session.roomEnabled(.notes)
+            case .books: session.roomEnabled(.mihbara)
+            case .trips, .personalDays: session.roomEnabled(.upcoming)
+            case .quran: session.roomEnabled(.quran)
+            case .habits: session.roomEnabled(.habits)
+            }
+        }
+    }
     private var digits: MadarNumberFormatter { AppBahwService(session: session).digits }
+    private var firstCalendar: FirstCalendar { session.string("core.firstCalendar") == "gregorian" ? .gregorian : .hijri }
     private var title: String { month.name + " " + digits.string(month.year) + (month.hijri ? " هـ" : " م") }
     private var dualMonthDates: String {
-        let first = month.hijri ? FirstCalendar.hijri : FirstCalendar.gregorian
-        let start = session.dateLabels(month.start, first: first).secondary
-        let end = session.dateLabels(month.end, first: first).secondary
+        let start = session.dateLabels(month.start, first: firstCalendar).combined
+        let end = session.dateLabels(month.end, first: firstCalendar).combined
         return start + " – " + end
     }
 
@@ -549,21 +588,27 @@ private struct BahwMonthDetailView: View {
                     Spacer()
                 }.padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 8)
 
-                MadarDateLabel(.init(primary: title, secondary: dualMonthDates),
-                               primaryFont: MadarTypography.title(), secondaryFont: MadarTypography.fine())
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.bottom, 12)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("bahw-month-detail-title")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(MadarTypography.title()).accessibilityIdentifier("bahw-month-detail-selected-month")
+                    Text(dualMonthDates).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("bahw-month-detail-dual-range")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.bottom, 12)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("bahw-month-detail-title")
 
-                if isLoading {
+                if isLoading || loadedAccessKey != accessKey {
                     ProgressView("نقرأ هذا الشهر…").frame(maxWidth: .infinity, maxHeight: .infinity)
                         .accessibilityIdentifier("bahw-month-loading")
+                } else if !session.protectedDataAuthorized {
+                    Text("تعذّر فتح بيانات الشهر الآن. حاول مرة أخرى بعد إتاحة البيانات.")
+                        .font(MadarTypography.body()).foregroundStyle(theme.secondaryInk).padding(24)
                 } else if let failure {
                     VStack(spacing: 10) {
                         Text(failure).font(MadarTypography.body()).foregroundStyle(theme.secondaryInk)
                         Button("أعد القراءة") { Task { await load() } }.font(MadarTypography.section()).accessibilityIdentifier("bahw-month-retry")
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if items.isEmpty {
+                } else if visibleItems.isEmpty {
                     VStack(spacing: 8) {
                         Text("لا أحداث مسجّلة في هذا الشهر.").font(MadarTypography.section())
                         Text("ستظهر هنا الذكريات والقراءة والعادات والأيام المهمة من الأقسام الظاهرة في البهو.")
@@ -574,7 +619,7 @@ private struct BahwMonthDetailView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 18) {
                             ForEach(BahwMonthSource.allCases) { source in
-                                let rows = items.filter { $0.source == source }.sorted { $0.day > $1.day }
+                                let rows = visibleItems.filter { $0.source == source }.sorted { $0.day > $1.day }
                                 if !rows.isEmpty { sourceSection(source, rows: rows) }
                             }
                         }.padding(.horizontal, 18).padding(.bottom, 24)
@@ -595,7 +640,12 @@ private struct BahwMonthDetailView: View {
                 Task { await load() }
             }).presentationDetents([.large])
         }
-        .task(id: month.id) { await load() }
+        .onChange(of: accessKey) { _, _ in
+            items = []; loadedSavedDays = nil; loadedAccessKey = nil; failure = nil; isLoading = true
+            if !session.protectedDataAuthorized || !session.roomEnabled(.notes) { readingDay = nil }
+            if !session.protectedDataAuthorized || !session.roomEnabled(.upcoming) { editingDay = nil }
+        }
+        .task(id: accessKey) { await load() }
     }
 
     private func sourceSection(_ source: BahwMonthSource, rows: [BahwMonthItem]) -> some View {
@@ -611,7 +661,7 @@ private struct BahwMonthDetailView: View {
                             if let detail = item.detail {
                                 Text(detail).font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk).frame(maxWidth: .infinity, alignment: .leading)
                             }
-                            MadarDateLabel(session.dateLabels(item.day)).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
+                            MadarDateLabel(session.dateLabels(item.day, first: firstCalendar)).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
                         }
                         Image(systemName: "chevron.backward").font(.system(size: 12, weight: .semibold)).foregroundStyle(theme.secondaryInk).padding(.top, 4)
                     }.padding(.horizontal, 16).padding(.vertical, 13).contentShape(.rect)
@@ -622,7 +672,7 @@ private struct BahwMonthDetailView: View {
 
     private func open(_ item: BahwMonthItem) {
         if let id = item.personalDayID {
-            editingDay = savedDays.first(where: { $0.id == id })
+            editingDay = (loadedSavedDays ?? savedDays).first(where: { $0.id == id })
             return
         }
         if item.source == .diary {
@@ -634,12 +684,14 @@ private struct BahwMonthDetailView: View {
     }
 
     @MainActor private func load() async {
-        isLoading = true; failure = nil
+        let requestKey = accessKey
+        isLoading = true; failure = nil; items = []; loadedSavedDays = nil; loadedAccessKey = nil
         guard session.protectedDataAuthorized else {
-            isLoading = false; items = []; failure = "تعذّر فتح بيانات الشهر الآن. حاول مرة أخرى بعد إتاحة البيانات."; return
+            isLoading = false; loadedAccessKey = requestKey
+            failure = "تعذّر فتح بيانات الشهر الآن. حاول مرة أخرى بعد إتاحة البيانات."; return
         }
         guard !session.maintenanceInProgress else {
-            isLoading = false; failure = "انتظر انتهاء العملية الحالية ثم أعد القراءة."; return
+            isLoading = false; loadedAccessKey = requestKey; failure = "انتظر انتهاء العملية الحالية ثم أعد القراءة."; return
         }
         let container = session.container, generation = session.storeGeneration
         let showDiary = session.roomEnabled(.notes)
@@ -664,36 +716,40 @@ private struct BahwMonthDetailView: View {
                 numbers: digits, books: showBooks, quran: showQuran, habits: showHabits
             )
             loaded += records.books + records.quran + records.habits
+            let refreshedSavedDays = showTripsAndEvents ? try Self.readSavedDays(container: container, session: session) : []
             if showTripsAndEvents {
                 let travel = AppDiaryService(app: session)
-                for stamp in try travel.travelStamps() {
-                    if month.start <= stamp.arrival, stamp.arrival <= month.end {
-                        loaded.append(.init(id: "trip-arrival-\(stamp.id)", source: .trips, day: stamp.arrival,
-                                            title: "وصلت إلى " + stamp.city, detail: nil,
-                                            route: "madar://notes/day/\(stamp.arrival)", personalDayID: nil))
-                    }
-                    if let departure = stamp.departure, month.start <= departure, departure <= month.end, departure != stamp.arrival {
-                        loaded.append(.init(id: "trip-return-\(stamp.id)", source: .trips, day: departure,
-                                            title: "عدت من " + stamp.city, detail: nil,
-                                            route: "madar://notes/day/\(departure)", personalDayID: nil))
-                    }
+                loaded += bahwMonthTravelEvents(try travel.travelStamps(), in: month.start...month.end).map { event in
+                    .init(id: event.id, source: .trips, day: event.day, title: event.title,
+                          detail: nil, route: "madar://notes/day/\(event.day)", personalDayID: nil)
                 }
-                loaded += personalDayItems()
+                loaded += personalDayItems(refreshedSavedDays)
             }
             try Task.checkCancellation()
-            guard session.container === container, session.storeGeneration == generation else { throw CancellationError() }
+            guard session.container === container, session.storeGeneration == generation, accessKey == requestKey else { throw CancellationError() }
             items = loaded.sorted { $0.day == $1.day ? $0.id < $1.id : $0.day > $1.day }
+            loadedSavedDays = refreshedSavedDays
+            loadedAccessKey = requestKey
             isLoading = false
         } catch is CancellationError {
             return
         } catch BackupOperationError.busy {
-            failure = "انتظر انتهاء العملية الحالية ثم أعد القراءة."; isLoading = false
+            guard accessKey == requestKey else { return }
+            failure = "انتظر انتهاء العملية الحالية ثم أعد القراءة."; loadedAccessKey = requestKey; isLoading = false
         } catch {
-            failure = "تعذّرت قراءة هذا الشهر. أعد المحاولة."; isLoading = false
+            guard accessKey == requestKey else { return }
+            failure = "تعذّرت قراءة هذا الشهر. أعد المحاولة."; loadedAccessKey = requestKey; isLoading = false
         }
     }
 
-    private func personalDayItems() -> [BahwMonthItem] {
+    private static func readSavedDays(container: ModelContainer, session: AppSession) throws -> [BahwDayDraft] {
+        let context = ModelContext(container)
+        let rows = try context.fetch(FetchDescriptor<UpcomingDay>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil }))
+        let service = AppBahwService(session: session)
+        return rows.map { BahwDayDraft(service: service, row: $0) }
+    }
+
+    private func personalDayItems(_ savedDays: [BahwDayDraft]) -> [BahwMonthItem] {
         let calendarDays = AppBahwService(session: session).calendarDays
         var result: [BahwMonthItem] = []
         for draft in savedDays {
@@ -746,22 +802,36 @@ private struct BahwMonthDetailView: View {
             }
         }
         if includeHabits {
-            var eventsDescriptor = FetchDescriptor<HabitEvent>(predicate: #Predicate {
-                $0.deletedAt == nil && $0.mergedInto == nil && $0.dayKey >= lower && $0.dayKey <= upper && $0.delta > 0 && $0.habitID != nil
-            })
-            eventsDescriptor.propertiesToFetch = [\.habitID, \.dayKey, \.delta]
-            let events = try context.fetch(eventsDescriptor)
-            let activeIDs = Set(events.compactMap(\.habitID))
+            let lowerBound = lower, upperBound = upper, positiveDelta = 0
+            let eventsPredicate: Predicate<HabitEvent> = #Predicate<HabitEvent> { event in
+                event.dayKey >= lowerBound && event.dayKey <= upperBound && event.delta > positiveDelta
+            }
+            var eventsDescriptor = FetchDescriptor<HabitEvent>(predicate: eventsPredicate)
+            let eventProperties: [PartialKeyPath<HabitEvent>] = [\HabitEvent.id, \HabitEvent.habitID, \HabitEvent.dayKey, \HabitEvent.delta, \HabitEvent.deletedAt, \HabitEvent.mergedInto]
+            eventsDescriptor.propertiesToFetch = eventProperties
+            let fetchedEvents: [HabitEvent] = try context.fetch(eventsDescriptor)
+            let events = fetchedEvents.filter { $0.deletedAt == nil && $0.mergedInto == nil && $0.delta > 0 && $0.habitID != nil }
+            var activeIDs = Set<UUID>()
+            for event in events {
+                if let id = event.habitID { activeIDs.insert(id) }
+            }
             if !activeIDs.isEmpty {
                 var habitsDescriptor = FetchDescriptor<Habit>(predicate: #Predicate {
                     $0.deletedAt == nil && $0.mergedInto == nil
                 })
                 habitsDescriptor.propertiesToFetch = [\.id, \.name]
-                let names = Dictionary(uniqueKeysWithValues: try context.fetch(habitsDescriptor).filter { activeIDs.contains($0.id) }.map { ($0.id, $0.name) })
+                let storedHabits: [Habit] = try context.fetch(habitsDescriptor)
+                var names: [UUID: String] = [:]
+                for habit in storedHabits {
+                    if activeIDs.contains(habit.id) { names[habit.id] = habit.name }
+                }
                 for id in activeIDs.sorted(by: { $0.uuidString < $1.uuidString }) {
-                    let rows = events.filter { $0.habitID == id }
-                    guard let name = names[id], let day = rows.compactMap({ try? GregorianDay($0.dayKey) }).max() else { continue }
-                    let activeDays = Set(rows.map(\.dayKey)).count
+                    var rows: [HabitEvent] = []
+                    for event in events where event.habitID == id { rows.append(event) }
+                    let days: [GregorianDay] = rows.compactMap { try? GregorianDay($0.dayKey) }
+                    guard let name = names[id], let day = days.max() else { continue }
+                    let dayKeys: [String] = rows.map(\.dayKey)
+                    let activeDays = Set(dayKeys).count
                     let dayText = activeDays == 1 ? "يوم واحد" : activeDays == 2 ? "يومان" : numbers.string(activeDays) + " أيام نشطة"
                     habits.append(.init(id: "habit-\(id)", source: .habits, day: day, title: name,
                                         detail: "سُجّل إنجازها في " + dayText,

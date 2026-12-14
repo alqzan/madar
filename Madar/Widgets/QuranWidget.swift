@@ -41,7 +41,10 @@ private struct QuranWidgetView: View {
         .privacySensitive()
         .environment(\.layoutDirection, .rightToLeft)
         .widgetURL(URL(string: entry.value?.route ?? "madar://quran"))
-        .containerBackground(for: .widget) { RoomTheme(room: "quran", dark: scheme == .dark).surface }
+        .containerBackground(for: .widget) {
+            if [.accessoryCircular, .accessoryRectangular, .accessoryInline].contains(family) { Color.clear }
+            else { RoomTheme(room: "quran", dark: scheme == .dark).surface }
+        }
     }
 }
 struct QuranWidget: Widget {

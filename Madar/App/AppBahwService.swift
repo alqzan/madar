@@ -164,6 +164,20 @@ struct BahwUpcomingItem: Identifiable, Equatable {
         }
     }
 
+    /// The next boundary of the Madar day, used only by the lobby's temporary "not now" action.
+    func nextMadarDayStart() -> Date {
+        let place = prayerLocation().place
+        let nextDay = today.adding(days: 1)
+        switch DayBoundary(rawValue: session.string("core.dayStart")) ?? .fajr {
+        case .midnight:
+            return nextDay.date(in: place.timeZone)
+        case .fajr:
+            return nearbyPrayerDays().first(where: { $0.day == nextDay })?.fajr ?? nextDay.date(in: place.timeZone)
+        case .maghrib:
+            return nearbyPrayerDays().first(where: { $0.day == nextDay })?.maghrib ?? nextDay.date(in: place.timeZone)
+        }
+    }
+
     /// W2's black clock dots show elapsed time, independently of a habit's completion or reminder window.
     func habitOrbitPositions() -> [HabitFrequency: Double] {
         let key = [session.prayerRevision, Int(now.timeIntervalSince1970 / 60)]
@@ -350,7 +364,7 @@ struct BahwUpcomingItem: Identifiable, Equatable {
 
 
 struct BahwSuggestion: Identifiable {
-    enum Destination { case habit(UUID), habits, quran(route: String?), diary, money, mihbara(book: UUID?) }
+    enum Destination { case habit(UUID), habits, quran(route: String?), diary, obligation(MoneyObligationDue), moneyMessages, mihbara(book: UUID?) }
     let id: String
     let title: String
     let detail: String
@@ -402,6 +416,30 @@ extension AppBahwService {
         return suggestions(facts: facts)
     }
 
+#if DEBUG
+    /// Deletes only a synthetic UI-test obligation after its lobby suggestion was already rendered.
+    /// This exercises the stale-route path; a real room has no corresponding test hook or delete action here.
+    func deleteSyntheticObligationForUITestIfRequested(_ due: MoneyObligationDue) {
+        let environment = ProcessInfo.processInfo.environment
+        guard environment["MADAR_UI_DELETE_OBLIGATION_ON_LOBBY_OPEN"] == "1",
+              environment["MADAR_UI_MONEY_FIXTURE"] == "showcase",
+              let storeID = environment["MADAR_UI_STORE_ID"], UUID(uuidString: storeID) != nil,
+              session.pendingInbox.directory.deletingLastPathComponent().lastPathComponent == storeID,
+              session.pendingInbox.directory.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent == "UITestStores",
+              let obligationID = due.obligationID else { return }
+        do {
+            let context = ModelContext(session.container)
+            guard let obligation = try context.fetch(FetchDescriptor<Obligation>()).first(where: {
+                $0.id == obligationID && $0.deletedAt == nil && $0.mergedInto == nil
+            }) else { return }
+            obligation.deletedAt = now
+            try context.save()
+        } catch {
+            session.errorMessage = "تعذّر تجهيز اختبار الموعد المحذوف."
+        }
+    }
+#endif
+
     /// Owner 27 Oct: levels add useful in-app steps without modifying room records.
     private func suggestions(facts: SuggestionFacts) -> [BahwSuggestion] {
         guard session.protectedDataAuthorized else { return [] }
@@ -432,7 +470,7 @@ extension AppBahwService {
         }
         // T13: a bill, instalment, subscription or card statement due within two days enters the order (never an amount).
         if session.roomEnabled(.mal), let due = facts.obligation {
-            result.append(.init(id: "obligation", title: "موعد " + due.name, detail: due.due <= today ? "يستحق اليوم أو تأخّر" : "يستحق خلال يومين", symbol: "MadarMoney", destination: .money))
+            result.append(.init(id: "obligation", title: "موعد " + due.name, detail: due.due <= today ? "يستحق اليوم أو تأخّر" : "يستحق خلال يومين", symbol: "MadarMoney", destination: .obligation(due)))
         }
         if includesToday, session.roomEnabled(.quran), let quran = quranPayload(),
            quran.done < quran.total {
@@ -445,7 +483,7 @@ extension AppBahwService {
                 result.append(.init(id: "notes", title: "سطر من يومك", detail: "ما الذي تحب أن يبقى من هذا اليوم؟", symbol: "MadarDiary", destination: .diary))
             }
             if session.roomEnabled(.mal), facts.pendingBankDecisions > 0 {
-                result.append(.init(id: "money", title: "راجع رسائلك البنكية", detail: "رسائل تنتظر قرارك قبل أن تصبح حركات", symbol: "MadarMoney", destination: .money))
+                result.append(.init(id: "money", title: "راجع رسائلك البنكية", detail: "رسائل تنتظر قرارك قبل أن تصبح حركات", symbol: "MadarMoney", destination: .moneyMessages))
             }
             if session.roomEnabled(.mihbara), let book = facts.book {
                 result.append(.init(id: "mihbara", title: "أكمل «" + book.title + "»", detail: book.currentPage.map { "موضعك محفوظ عند الصفحة " + digits.string($0) } ?? "ابدأ القراءة من رحل المحبرة", symbol: "MadarMihbara", destination: .mihbara(book: book.id)))

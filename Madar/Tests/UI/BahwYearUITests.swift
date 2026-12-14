@@ -73,8 +73,17 @@ import XCTest
         october.tap()
         let detail = app.descendants(matching: .any)["bahw-month-detail-title"].firstMatch
         XCTAssertTrue(detail.waitForExistence(timeout: 8), app.debugDescription)
-        XCTAssertTrue(detail.label.contains("أكتوبر"), detail.label)
-        XCTAssertTrue(detail.label.contains("م") && detail.label.contains("هـ"), detail.label)
+        let selectedMonth = app.staticTexts["bahw-month-detail-selected-month"]
+        XCTAssertTrue(selectedMonth.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(selectedMonth.label.contains("أكتوبر"), selectedMonth.label)
+        let dualRange = app.staticTexts["bahw-month-detail-dual-range"]
+        XCTAssertTrue(dualRange.waitForExistence(timeout: 5), app.debugDescription)
+        let rangeEnds = dualRange.label.components(separatedBy: " – ")
+        XCTAssertEqual(rangeEnds.count, 2, dualRange.label)
+        for rangeEnd in rangeEnds {
+            XCTAssertTrue(rangeEnd.contains("م") && rangeEnd.contains("هـ"), rangeEnd)
+            XCTAssertLessThan(try XCTUnwrap(rangeEnd.range(of: " م")?.lowerBound), try XCTUnwrap(rangeEnd.range(of: " هـ")?.lowerBound), rangeEnd)
+        }
         XCTAssertTrue(app.staticTexts["لا أحداث مسجّلة في هذا الشهر."].waitForExistence(timeout: 10), app.debugDescription)
         capture(app, "M4-V03-year-month-detail-L")
 
@@ -83,12 +92,114 @@ import XCTest
         XCTAssertTrue(hero.exists)
         XCTAssertTrue(october.exists)
     }
+    func testMonthRemovesDiaryExcerptAfterItsEntryIsDeleted() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "MADAR_UI_STORE_ID": UUID().uuidString,
+            "MADAR_UI_DIARY_FIXTURE": "return",
+            "MADAR_UI_HABIT_FIXTURE": "empty",
+            "MADAR_UI_NOW": "2026-10-25T12:00:00+03:00",
+            "MADAR_UI_SIZE": "L",
+            "MADAR_UI_THEME": "light"
+        ]
+        app.launch()
+        let lobby = app.buttons["tab-foundation"]
+        XCTAssertTrue(lobby.waitForExistence(timeout: 10), app.debugDescription)
+        lobby.tap()
+        let yearBlock = app.descendants(matching: .any)["bahw-block-year"].firstMatch
+        XCTAssertTrue(yearBlock.waitForExistence(timeout: 20), app.debugDescription)
+        for _ in 0..<6 where !yearBlock.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(yearBlock.isHittable, app.debugDescription)
+        yearBlock.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["bahw-year-hero"].waitForExistence(timeout: 10), app.debugDescription)
+
+        let october = app.buttons["bahw-year-month-10"]
+        for _ in 0..<6 where !october.isHittable { app.swipeDown(velocity: .slow) }
+        XCTAssertTrue(october.isHittable, app.debugDescription)
+        october.tap()
+        let memory = app.buttons["bahw-month-item-diary-2026-10-20"]
+        XCTAssertTrue(memory.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(memory.label.contains("آخر سطر محفوظ قبل الانقطاع"), memory.label)
+        memory.tap()
+
+        let entry = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "diary-entry-")).firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 10), app.debugDescription)
+        entry.press(forDuration: 1)
+        let delete = app.buttons["diary-line-delete"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 5), app.debugDescription)
+        delete.tap()
+        // Opening a diary item from the year view replaces that route; after deletion the app returns to the year.
+        // Reopen the month to prove its excerpt is fetched from the current store rather than an old month cache.
+        XCTAssertTrue(app.buttons["bahw-year-month-10"].waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["bahw-year-month-10"].tap()
+        XCTAssertTrue(app.staticTexts["bahw-month-detail-selected-month"].waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(memory.waitForNonExistence(timeout: 10), app.debugDescription)
+        app.terminate()
+    }
+    func testMonthPersonalDayOpensAndSavesAnEdit() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "MADAR_UI_STORE_ID": UUID().uuidString,
+            "MADAR_UI_HABIT_FIXTURE": "empty",
+            "MADAR_UI_FIRST_CALENDAR": "gregorian",
+            "MADAR_UI_NOW": "2026-10-25T12:00:00+03:00",
+            "MADAR_UI_SIZE": "L",
+            "MADAR_UI_THEME": "light"
+        ]
+        app.launch()
+        let block = app.descendants(matching: .any)["bahw-block-year"].firstMatch
+        XCTAssertTrue(block.waitForExistence(timeout: 25), app.debugDescription)
+        for _ in 0..<6 where !block.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(block.isHittable, app.debugDescription)
+        block.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["bahw-year-hero"].waitForExistence(timeout: 10), app.debugDescription)
+
+        let add = app.buttons["bahw-add-day"]
+        for _ in 0..<6 where !add.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(add.isHittable, app.debugDescription)
+        add.tap()
+        let title = app.textFields["bahw-day-title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10), app.debugDescription)
+        title.tap(); title.typeText("ذكرى للتحرير\n")
+        let createSave = app.buttons["bahw-day-save"]
+        for _ in 0..<6 where !createSave.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(createSave.isHittable, app.debugDescription)
+        createSave.tap()
+        XCTAssertTrue(createSave.waitForNonExistence(timeout: 10), app.debugDescription)
+
+        let october = app.buttons["bahw-year-month-10"]
+        for _ in 0..<8 where !october.isHittable { app.swipeDown(velocity: .slow) }
+        XCTAssertTrue(october.isHittable, app.debugDescription)
+        october.tap()
+        let item = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "bahw-month-item-personal-")).firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(item.label.contains("ذكرى للتحرير"), item.label)
+        XCTAssertTrue(item.label.contains("هـ") && item.label.contains("م"), item.label)
+        item.tap()
+
+        let editTitle = app.textFields["bahw-day-title"]
+        XCTAssertTrue(editTitle.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertEqual(editTitle.value as? String, "ذكرى للتحرير")
+        editTitle.tap(); editTitle.typeText(" بعد التعديل")
+        let save = app.buttons["bahw-day-save"]
+        for _ in 0..<6 where !save.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(save.isHittable, app.debugDescription)
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(item.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(item.label.contains("ذكرى للتحرير بعد التعديل"), item.label)
+    }
     func testSelectedYearStillShowsItsOtherCalendar() throws {
         continueAfterFailure = false
-        for (mode, attachment) in [("hijri", "M4-V03-year-hijri-paired-L"), ("gregorian", "M4-V03-year-gregorian-paired-L")] {
+        for firstCalendar in ["gregorian", "hijri"] {
+            for (mode, attachment) in [("hijri", "M4-V03-year-hijri-paired-L"), ("gregorian", "M4-V03-year-gregorian-paired-L")] {
             let app = XCUIApplication()
-            app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L",
-                "MADAR_UI_NOW": "2026-10-09T16:20:00+03:00", "MADAR_UI_THEME": "light", "MADAR_UI_UNDO_SECONDS": "2"]
+            app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_HABIT_FIXTURE": "empty", "MADAR_UI_SIZE": "L",
+                "MADAR_UI_FIRST_CALENDAR": firstCalendar, "MADAR_UI_NOW": "2026-10-09T16:20:00+03:00",
+                "MADAR_UI_THEME": "light", "MADAR_UI_UNDO_SECONDS": "2"]
             app.launch(); finishOnboarding(app)
             // The lobby's own «خصّص مدار» door: the path a person takes.
             let customize = app.buttons["bahw-customize"]
@@ -115,8 +226,28 @@ import XCTest
             let strip = app.descendants(matching: .any)["bahw-year-strip"]
             XCTAssertTrue(strip.label.contains("هـ") && strip.label.contains("م"), strip.label)
             XCTAssertTrue(app.buttons["undo-button"].waitForNonExistence(timeout: 12), "Wait for the settings receipt before capturing the year screen.")
-            capture(app, attachment)
+            if firstCalendar == "gregorian" { capture(app, attachment) }
+            app.buttons["bahw-year-month-1"].tap()
+            let month = app.staticTexts["bahw-month-detail-selected-month"]
+            XCTAssertTrue(month.waitForExistence(timeout: 8), app.debugDescription)
+            XCTAssertTrue(month.label.contains(mode == "hijri" ? "محرم" : "يناير"), month.label)
+            let range = app.staticTexts["bahw-month-detail-dual-range"]
+            XCTAssertTrue(range.waitForExistence(timeout: 5), app.debugDescription)
+            let rangeEnds = range.label.components(separatedBy: " – ")
+            XCTAssertEqual(rangeEnds.count, 2, range.label)
+            for rangeEnd in rangeEnds {
+                XCTAssertTrue(rangeEnd.contains("هـ") && rangeEnd.contains("م"), rangeEnd)
+                let gregorianMarker = try XCTUnwrap(rangeEnd.range(of: " م", options: .backwards)?.lowerBound, rangeEnd)
+                let hijriMarker = try XCTUnwrap(rangeEnd.range(of: " هـ")?.lowerBound, rangeEnd)
+                if firstCalendar == "gregorian" {
+                    XCTAssertLessThan(gregorianMarker, hijriMarker, "core.firstCalendar controls each date range end: \(rangeEnd)")
+                } else {
+                    XCTAssertLessThan(hijriMarker, gregorianMarker, "core.firstCalendar controls each date range end: \(rangeEnd)")
+                }
+            }
+            if firstCalendar == "gregorian" && mode == "hijri" { capture(app, "M4-V03-month-detail-primary-gregorian-L") }
             app.terminate()
+            }
         }
     }
     func testOneTimeDayBeyondTwoYearsHasPreviewSavesAndRelaunches() throws {

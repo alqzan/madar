@@ -52,31 +52,47 @@ struct DiaryExportArtifact: Identifiable {
     let id=UUID()
     let url:URL
     let dayCount:Int
+    let format: String
     /// B2-3: what the file leaves out on purpose, said to the writer (nil when nothing is held back).
     var omittedNote:String?=nil
     let contents: DiaryExportContents
 }
 
 /// A privacy-safe summary for the confirmation/share step. It describes kinds of content without copying diary text or amounts.
-struct DiaryExportContents: Equatable, Sendable {
+struct DiaryExportContents: Codable, Equatable, Sendable {
     let hasWriting: Bool
     let hasMargins: Bool
+    let hasOpenedLetters: Bool
     let hasSectionLines: Bool
     let photoCount: Int
     let audioCount: Int
     let videoCount: Int
+    let documentCount: Int
+    let otherMediaCount: Int
+    let pdfReferencedAttachmentCount: Int
     let missingMediaCount: Int
 
-    init(pages: [DiaryExportPage]) {
+    init(pages: [DiaryExportPage], format: String) {
         let lines = pages.flatMap(\.lines)
         hasWriting = lines.contains { ["normal", "late", "ghad", "writing"].contains($0.kind) }
         hasMargins = lines.contains { $0.kind == "margin" }
+        hasOpenedLetters = lines.contains { $0.kind == "letter" }
         hasSectionLines = lines.contains { ["salah", "quran", "mihbara", "habits", "mal"].contains($0.kind) }
         let media = pages.flatMap(\.media)
-        photoCount = media.filter { $0.kind == "photo" }.count
-        audioCount = media.filter { $0.kind == "audio" }.count
-        videoCount = media.filter { $0.kind == "video" }.count
+        let available = media.filter { $0.kind != "missing" && !$0.data.isEmpty }
+        photoCount = available.filter { $0.kind == "photo" }.count
         missingMediaCount = media.filter { $0.kind == "missing" }.count
+        if format == "pdf" {
+            audioCount = 0; videoCount = 0; documentCount = 0; otherMediaCount = 0
+            pdfReferencedAttachmentCount = available.filter { $0.kind != "photo" }.count
+        } else {
+            audioCount = available.filter { $0.kind == "audio" }.count
+            videoCount = available.filter { $0.kind == "video" }.count
+            documentCount = available.filter { $0.kind == "doc" || $0.contentType == "application/pdf" }.count
+            let known = Set(["photo", "audio", "video", "doc"])
+            otherMediaCount = available.filter { !known.contains($0.kind) && $0.contentType != "application/pdf" }.count
+            pdfReferencedAttachmentCount = 0
+        }
     }
 }
 extension AppDiaryService {
@@ -274,8 +290,8 @@ extension AppDiaryService {
             try Task.checkCancellation()
             try authorizeRead()
             guard app.container === container else { throw CancellationError() }
-            return .init(url:file,dayCount:pages.count,omittedNote:sealed>0 ? "لا يشمل "+Self.sealedLetters(sealed,digits:digits)+" لم تُفتح بعد." : nil,
-                         contents: DiaryExportContents(pages: pages))
+            return .init(url:file,dayCount:pages.count,format:format,omittedNote:sealed>0 ? "لا يشمل "+Self.sealedLetters(sealed,digits:digits)+" لم تُفتح بعد." : nil,
+                         contents: DiaryExportContents(pages: pages, format: format))
         } catch {try? FileManager.default.removeItem(at:root);throw error}
     }
     nonisolated private static func clock(_ at:Date,zone:TimeZone,numerals:NumeralStyle)->String {
@@ -294,6 +310,11 @@ extension AppDiaryService {
                 var markdown="# "+page.title+"\n\n"+page.lines.map{ clock($0.at,zone:zone,numerals:numerals)+" — "+exportLabel($0.kind)+$0.text }.joined(separator:"\n\n")
                 var jsonText=markdown,photos:[[String:Any]]=[]
                 for (order,item) in page.media.enumerated() {
+                    if item.kind == "missing" {
+                        markdown += "\n\n[مرفق غير متاح]"
+                        jsonText += "\n\n[مرفق غير متاح]"
+                        continue
+                    }
                     let ext=(UTType(mimeType:item.contentType) ?? UTType(item.contentType))?.preferredFilenameExtension ?? "bin",path="media/"+item.id.uuidString+"."+ext
                     files[path]=item.data
                     markdown += "\n\n["+(item.kind=="photo" ? "صورة" : item.kind=="audio" ? "تسجيل صوتي" : "مرفق")+"](../"+path+")"
@@ -361,7 +382,7 @@ enum DiaryPDF {
                 if headerParts.count > 1 { text.append(NSAttributedString(string:headerParts.dropFirst().joined(separator: "، ")+"\n\n",attributes:[.font:UIFont.systemFont(ofSize:13),.foregroundColor:ink,.paragraphStyle:paragraph])) }
                 for line in page.lines {text.append(NSAttributedString(string:AppDiaryService.exportLabel(line.kind)+(line.markdown == true ? DayOneMarkdown.plain(line.text) : line.text)+"\n\n",attributes:[.font:UIFont(name:"thmanyahseriftext-Regular",size:17) ?? UIFont.systemFont(ofSize:17),.foregroundColor:line.kind=="margin" ? marginInk:ink,.paragraphStyle:paragraph]))}
                 for item in page.media where item.kind != "photo" {
-                    let label=item.kind=="audio" ? "تسجيل صوتي محفوظ في هذا اليوم" : "مرفق محفوظ في هذا اليوم"
+                    let label=item.kind=="missing" ? "مرفق غير متاح في هذا اليوم" : item.kind=="audio" ? "تسجيل صوتي محفوظ في هذا اليوم" : "مرفق محفوظ في هذا اليوم"
                     text.append(NSAttributedString(string:label+"\n\n",attributes:[.font:UIFont.systemFont(ofSize:14),.foregroundColor:ink,.paragraphStyle:paragraph]))
                 }
                 let setter=CTFramesetterCreateWithAttributedString(text);var cursor=0

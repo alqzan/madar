@@ -26,15 +26,21 @@ struct NumberExplanationTests {
         // Plan: 100 at «متجر الساحل», 40 back through a payment intermediary, then the other 60 in another month.
         let partly = AnalysisEngine.merchantTotals([
             .init(merchant: "متجر الساحل", purchaseMerchant: nil, chargeMinor: 10_000),
-            .init(merchant: "بوابة دفع", purchaseMerchant: "متجر الساحل", chargeMinor: -4_000)
+            .init(merchant: "بوابة دفع", purchaseMerchant: "متجر الساحل", chargeMinor: -4_000, isLinkedRefund: true)
         ])
         #expect(partly == [.init(name: "متجر الساحل", amountMinor: 6_000, count: 1)], "One purchase, net 60; the intermediary is not a merchant of its own")
         let fully = AnalysisEngine.merchantTotals([
             .init(merchant: "متجر الساحل", purchaseMerchant: nil, chargeMinor: 10_000),
-            .init(merchant: "بوابة دفع", purchaseMerchant: "متجر الساحل", chargeMinor: -4_000),
-            .init(merchant: "بوابة دفع", purchaseMerchant: "متجر الساحل", chargeMinor: -6_000)
+            .init(merchant: "بوابة دفع", purchaseMerchant: "متجر الساحل", chargeMinor: -4_000, isLinkedRefund: true),
+            .init(merchant: "بوابة دفع", purchaseMerchant: "متجر الساحل", chargeMinor: -6_000, isLinkedRefund: true)
         ])
         #expect(fully.isEmpty, "Net zero after the full refund: not a top merchant")
+        let missingOriginal = AnalysisEngine.merchantTotals([
+            .init(merchant: "بوابة دفع", purchaseMerchant: nil, chargeMinor: 5_000),
+            .init(merchant: "بوابة دفع", purchaseMerchant: nil, chargeMinor: -4_000, isLinkedRefund: true)
+        ])
+        #expect(missingOriginal == [.init(name: "بوابة دفع", amountMinor: 5_000, count: 1)],
+                "A linked refund with an unknown purchase merchant must not reduce an unrelated purchase at the intermediary.")
         // An unlinked refund stays with its own name and, being negative, is not listed; order is amount then name.
         let mixed = AnalysisEngine.merchantTotals([
             .init(merchant: "ب", purchaseMerchant: nil, chargeMinor: 2_000), .init(merchant: "أ", purchaseMerchant: nil, chargeMinor: 2_000),

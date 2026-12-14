@@ -699,9 +699,25 @@ extension AppDiaryService {
     }
     nonisolated static func visible(_ entries: [Entry]) -> [Entry] { let chains = revisionChains(entries); return entries.filter { chains.heads.contains($0.id) } }
     /// Returns the id a revision would take: after the freeze the corrected line is a new row with it (before, the line keeps its id).
-    @discardableResult func edit(_ line: String, text: String) async throws -> String {
+    @discardableResult func edit(_ line: String, text: String, expectedContainer: ModelContainer? = nil) async throws -> String {
         let revision = UUID().uuidString
-        try await app.executeDiaryCommand("diary.editEntry", payload: ["entryID": .string(line), "revisionID": .string(revision), "text": .string(text)])
-        return revision
+        try await app.executeDiaryCommand("diary.editEntry", payload: ["entryID": .string(line), "revisionID": .string(revision), "text": .string(text)],
+                                          expectedContainer: expectedContainer)
+        let container = expectedContainer ?? app.container
+        guard app.container === container else { throw CancellationError() }
+        guard let lineID = UUID(uuidString: line), let revisionID = UUID(uuidString: revision) else {
+            throw DataError.invalidValue("تعذّر تحديد السطر المحفوظ")
+        }
+        let context = ModelContext(container)
+        let liveRows = try context.fetch(FetchDescriptor<Entry>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil }))
+        // Before the freeze, the command edits the existing row in place; after it, it inserts the proposed revision id.
+        // Return the actual stored head so another correction in the same session never follows a phantom UUID.
+        if let savedRevision = liveRows.first(where: { $0.id == revisionID && $0.source == "revision" }) {
+            return savedRevision.id.uuidString
+        }
+        if let savedLine = liveRows.first(where: { $0.id == lineID }) {
+            return savedLine.id.uuidString
+        }
+        throw DataError.invalidValue("تعذّر العثور على السطر بعد حفظه")
     }
 }

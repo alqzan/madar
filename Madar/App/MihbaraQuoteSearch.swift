@@ -31,17 +31,50 @@ struct MihbaraQuoteHit: Identifiable, Equatable, Sendable {
         guard needle.count >= 2, app.protectedDataAuthorized else { return [] }
         let allowed = Dictionary(books.filter { $0.turathID == nil && (bookID == nil || $0.id == bookID) }.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
         guard !allowed.isEmpty else { return [] }
-        let context = ModelContext(app.container)
+        return try readHits(needle, titles: allowed, container: app.container)
+    }
+
+    /// The library calls this while the user types. The managed context and locator parsing run away from SwiftUI's
+    /// main actor; only immutable book titles and the sendable container cross the boundary.
+    static func hitsOffMain(_ query: String, in books: [MihbaraBook], within bookID: UUID? = nil,
+                            container: ModelContainer) async throws -> [MihbaraQuoteHit] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard needle.count >= 2 else { return [] }
+        let allowed = Dictionary(books.filter { $0.turathID == nil && (bookID == nil || $0.id == bookID) }.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+        guard !allowed.isEmpty else { return [] }
+        return try await readHitsOffMain(needle, titles: allowed, container: container)
+    }
+
+    @concurrent private static func readHitsOffMain(_ query: String, titles: [UUID: String],
+                                                    container: ModelContainer) async throws -> [MihbaraQuoteHit] {
+        try readHits(query, titles: titles, container: container)
+    }
+
+    nonisolated private static func readHits(_ query: String, titles: [UUID: String],
+                                             container: ModelContainer) throws -> [MihbaraQuoteHit] {
+        try Task.checkCancellation()
+        let ids: [UUID?] = Array(titles.keys).map { Optional($0) }
+        let context = ModelContext(container)
         var candidates: [Candidate] = []
-        for row in try context.fetch(FetchDescriptor<Highlight>()) where row.deletedAt == nil && row.mergedInto == nil && MihbaraHighlight.colors.contains(row.color) {
-            guard let book = row.bookID, allowed[book] != nil, let locator = String(data: row.locatorJSON, encoding: .utf8) else { continue }
+        let highlights = FetchDescriptor<Highlight>(predicate: #Predicate {
+            ids.contains($0.bookID) && $0.deletedAt == nil && $0.mergedInto == nil
+        })
+        for row in try context.fetch(highlights) where MihbaraHighlight.colors.contains(row.color) {
+            try Task.checkCancellation()
+            guard let book = row.bookID, titles[book] != nil, let locator = String(data: row.locatorJSON, encoding: .utf8) else { continue }
             candidates.append(.init(id: row.id, bookID: book, locator: locator, note: row.note, pageLabel: row.pageLabel, date: row.createdAt))
         }
-        for row in try context.fetch(FetchDescriptor<NotebookNote>()) where row.link == "page" && !row.isPrivate && row.deletedAt == nil && row.mergedInto == nil {
-            guard let book = row.targetID, allowed[book] != nil, let data = row.locatorJSON, let locator = String(data: data, encoding: .utf8) else { continue }
+        try Task.checkCancellation()
+        let notes = FetchDescriptor<NotebookNote>(predicate: #Predicate {
+            ids.contains($0.targetID) && $0.link == "page" && !$0.isPrivate && $0.deletedAt == nil && $0.mergedInto == nil
+        })
+        for row in try context.fetch(notes) {
+            try Task.checkCancellation()
+            guard let book = row.targetID, titles[book] != nil, let data = row.locatorJSON, let locator = String(data: data, encoding: .utf8) else { continue }
             candidates.append(.init(id: row.id, bookID: book, locator: locator, note: row.text, pageLabel: row.page.map { String($0) }, date: row.updatedAt))
         }
-        return match(needle, candidates: candidates, titles: allowed)
+        try Task.checkCancellation()
+        return match(query, candidates: candidates, titles: titles)
     }
 
     /// The most recent kept passages for a small set of active books. Used on the stand, without loading every book's
@@ -50,29 +83,99 @@ struct MihbaraQuoteHit: Identifiable, Equatable, Sendable {
         guard app.protectedDataAuthorized, limit > 0 else { return [] }
         let allowed = Dictionary(books.filter { $0.turathID == nil }.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
         guard !allowed.isEmpty else { return [] }
-        let ids: [UUID?] = Array(allowed.keys).map { Optional($0) }
+        let context = ModelContext(app.container)
+        var latestByBook: [MihbaraQuoteHit] = []
+        for bookID in allowed.keys.sorted(by: { $0.uuidString < $1.uuidString }) {
+            guard let title = allowed[bookID] else { continue }
+            let ids: [UUID?] = [bookID]
+            var candidates: [Candidate] = []
+
+            var highlights = FetchDescriptor<Highlight>(predicate: #Predicate {
+                ids.contains($0.bookID) && $0.deletedAt == nil && $0.mergedInto == nil
+            }, sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
+            highlights.fetchLimit = 60
+            for row in try context.fetch(highlights) where MihbaraHighlight.colors.contains(row.color) {
+                guard let locator = String(data: row.locatorJSON, encoding: .utf8) else { continue }
+                candidates.append(.init(id: row.id, bookID: bookID, locator: locator, note: row.note, pageLabel: row.pageLabel, date: row.createdAt))
+            }
+
+            var notes = FetchDescriptor<NotebookNote>(predicate: #Predicate {
+                ids.contains($0.targetID) && $0.link == "page" && !$0.isPrivate && $0.deletedAt == nil && $0.mergedInto == nil
+            }, sortBy: [SortDescriptor(\.updatedAt, order: .reverse)])
+            notes.fetchLimit = 60
+            for row in try context.fetch(notes) {
+                guard let data = row.locatorJSON, let locator = String(data: data, encoding: .utf8) else { continue }
+                candidates.append(.init(id: row.id, bookID: bookID, locator: locator, note: row.text, pageLabel: row.page.map(String.init), date: row.updatedAt))
+            }
+
+            if let latest = passages(candidates: candidates, titles: [bookID: title]).first { latestByBook.append(latest) }
+        }
+        return Array(latestByBook.sorted { lhs, rhs in
+            lhs.recordedAt == rhs.recordedAt ? lhs.id.uuidString < rhs.id.uuidString : lhs.recordedAt > rhs.recordedAt
+        }.prefix(limit))
+    }
+
+    /// Older saved passages can be surfaced occasionally without becoming a permanent extra list. The caller rotates
+    /// these over the local day and excludes passages already shown beside an active book.
+    static func older(in books: [MihbaraBook], before date: Date, app: AppSession,
+                      rotationDay: GregorianDay? = nil, limit: Int = 180) throws -> [MihbaraQuoteHit] {
+        guard app.protectedDataAuthorized, limit > 0 else { return [] }
+        let allowed = Dictionary(books.filter { $0.turathID == nil }.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+        guard !allowed.isEmpty else { return [] }
+        let orderedBookIDs = allowed.keys.sorted { $0.uuidString < $1.uuidString }
+        let cohortSize = min(10, orderedBookIDs.count, max(1, min(60, limit)))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let cohortDay = rotationDay ?? GregorianDay.containing(date, in: .gmt)
+        let ordinal = max(0, calendar.ordinality(of: .day, in: .era, for: cohortDay.date(in: .gmt)) ?? 0)
+        let startIndex = ordinal % orderedBookIDs.count
+        let cohort = (0..<cohortSize).map { orderedBookIDs[(startIndex + $0) % orderedBookIDs.count] }
+        let perBookBudget = max(1, min(60, limit) / cohortSize)
+        let extraBudget = min(cohortSize, min(60, limit) % cohortSize)
         let context = ModelContext(app.container)
         var candidates: [Candidate] = []
 
-        var highlights = FetchDescriptor<Highlight>(predicate: #Predicate {
-            ids.contains($0.bookID) && $0.deletedAt == nil && $0.mergedInto == nil
-        }, sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
-        highlights.fetchLimit = max(60, limit * 3)
-        for row in try context.fetch(highlights) where MihbaraHighlight.colors.contains(row.color) {
-            guard let book = row.bookID, allowed[book] != nil, let locator = String(data: row.locatorJSON, encoding: .utf8) else { continue }
-            candidates.append(.init(id: row.id, bookID: book, locator: locator, note: row.note, pageLabel: row.pageLabel, date: row.createdAt))
-        }
+        for (index, bookID) in cohort.enumerated() {
+            try Task.checkCancellation()
+            let ids: [UUID?] = [bookID]
+            let budget = perBookBudget + (index < extraBudget ? 1 : 0)
+            var highlights = FetchDescriptor<Highlight>(predicate: #Predicate {
+                ids.contains($0.bookID) && $0.createdAt <= date && $0.deletedAt == nil && $0.mergedInto == nil
+                    && ["yellow", "green", "rose"].contains($0.color)
+            }, sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
+            highlights.fetchLimit = budget
+            for row in try context.fetch(highlights) {
+                try Task.checkCancellation()
+                guard let locator = String(data: row.locatorJSON, encoding: .utf8) else { continue }
+                candidates.append(.init(id: row.id, bookID: bookID, locator: locator, note: row.note, pageLabel: row.pageLabel, date: row.createdAt))
+            }
 
-        var notes = FetchDescriptor<NotebookNote>(predicate: #Predicate {
-            ids.contains($0.targetID) && $0.link == "page" && !$0.isPrivate && $0.deletedAt == nil && $0.mergedInto == nil
-        }, sortBy: [SortDescriptor(\.updatedAt, order: .reverse)])
-        notes.fetchLimit = max(60, limit * 3)
-        for row in try context.fetch(notes) {
-            guard let book = row.targetID, allowed[book] != nil,
-                  let data = row.locatorJSON, let locator = String(data: data, encoding: .utf8) else { continue }
-            candidates.append(.init(id: row.id, bookID: book, locator: locator, note: row.text, pageLabel: row.page.map(String.init), date: row.updatedAt))
+            var notes = FetchDescriptor<NotebookNote>(predicate: #Predicate {
+                ids.contains($0.targetID) && $0.link == "page" && !$0.isPrivate && $0.updatedAt <= date && $0.deletedAt == nil && $0.mergedInto == nil
+            }, sortBy: [SortDescriptor(\.updatedAt, order: .reverse)])
+            notes.fetchLimit = budget
+            for row in try context.fetch(notes) {
+                try Task.checkCancellation()
+                guard let data = row.locatorJSON, let locator = String(data: data, encoding: .utf8) else { continue }
+                candidates.append(.init(id: row.id, bookID: bookID, locator: locator, note: row.text, pageLabel: row.page.map(String.init), date: row.updatedAt))
+            }
         }
         return Array(passages(candidates: candidates, titles: allowed).prefix(limit))
+    }
+
+    static func resurfaced(from hits: [MihbaraQuoteHit], excluding: Set<String>, on day: GregorianDay) -> MihbaraQuoteHit? {
+        let candidates = hits.filter { !excluding.contains(key(for: $0)) }.sorted { lhs, rhs in
+            lhs.recordedAt == rhs.recordedAt ? lhs.id.uuidString < rhs.id.uuidString : lhs.recordedAt > rhs.recordedAt
+        }
+        guard !candidates.isEmpty else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let ordinal = max(0, calendar.ordinality(of: .day, in: .era, for: day.date(in: .gmt)) ?? 0)
+        return candidates[ordinal % candidates.count]
+    }
+
+    nonisolated static func key(for hit: MihbaraQuoteHit) -> String {
+        hit.bookID.uuidString + "|" + fold(hit.passage)
     }
 
     /// Diacritics and case ignored, as the library search does; newest first; one row per passage even when it was both
@@ -123,7 +226,7 @@ private extension String {
     var nilIfEmpty: String? { isEmpty ? nil : self }
 }
 
-/// «في اقتباساتك»: the kept passages that match, above the full-text search, so what the reader marked comes first.
+/// The kept passages that match, above the full-text search, so what the reader marked comes first.
 struct MihbaraQuoteSearchSection: View {
     let query: String
     let books: [MihbaraBook]
@@ -134,12 +237,18 @@ struct MihbaraQuoteSearchSection: View {
     @Environment(\.roomTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hits: [MihbaraQuoteHit] = []
+    @State private var hitsRevision = -1
+    @State private var hitsRequestKey = ""
 
     private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var requestKey: String { trimmed + "|" + (bookID?.uuidString ?? "all") + "|" + books.map(\.id.uuidString).joined() }
+    private var mayShowHits: Bool {
+        app.protectedDataAuthorized && !app.maintenanceInProgress && hitsRevision == app.booksRevision && hitsRequestKey == requestKey
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if !hits.isEmpty {
+            if mayShowHits, !hits.isEmpty {
                 HStack(spacing: 6) {
                     Image(systemName: "quote.opening").foregroundStyle(theme.accent).accessibilityHidden(true)
                     Text("فوائد ومواضع من كتبك").font(MadarTypography.body().bold())
@@ -156,11 +265,26 @@ struct MihbaraQuoteSearchSection: View {
                 }
             }
         }
-        .task(id: trimmed + "|" + (bookID?.uuidString ?? "all") + "|" + books.map(\.id.uuidString).joined()) {
-            let next = (try? MihbaraQuoteSearch.hits(trimmed, in: books, within: bookID, app: app)) ?? []
-            guard next != hits else { return }
-            withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { hits = next }
+        .task(id: requestKey + "|\(app.booksRevision)|\(app.protectedDataAuthorized)|\(app.maintenanceInProgress)") {
+            guard app.protectedDataAuthorized, !app.maintenanceInProgress else { hits = []; hitsRevision = -1; return }
+            let revision = app.booksRevision
+            let container = app.container
+            do {
+                let next = try await MihbaraQuoteSearch.hitsOffMain(trimmed, in: books, within: bookID, container: container)
+                guard !Task.isCancelled, app.protectedDataAuthorized, !app.maintenanceInProgress,
+                      app.booksRevision == revision, app.container === container else { return }
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { hits = next }
+                hitsRevision = revision
+                hitsRequestKey = requestKey
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled, app.booksRevision == revision, app.container === container else { return }
+                hits = []; hitsRevision = revision; hitsRequestKey = requestKey
+            }
         }
+        .onChange(of: app.protectedDataAuthorized) { _, authorized in if !authorized { hits = []; hitsRevision = -1 } }
+        .onChange(of: app.maintenanceInProgress) { _, busy in if busy { hits = []; hitsRevision = -1 } }
     }
 
     private func row(_ hit: MihbaraQuoteHit) -> some View {

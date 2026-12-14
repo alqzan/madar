@@ -6,7 +6,8 @@ import MadarCore
 struct QuranHomeSessionFlow: View {
     let service: AppQuranService
     // The presenting cover owns the launch value. The live session stays here so a late save cannot present it again.
-    @State var state: QuranUISessionState
+    @State private var state: QuranUISessionState
+    let timedGoal: QuranTimedSessionGoal?
     let close: () -> Void
     @Environment(\.roomTheme) private var theme
     @State private var showExit = false
@@ -25,6 +26,14 @@ struct QuranHomeSessionFlow: View {
     @State private var showKhatmaMoment = false
     /// «معي مصحفي» (owner, 4 Dec 2026): the session keeps its steps, timer and grades but shows no mushaf text.
     private var paper: Bool { QuranMushafMode.isPaper(service.app) }
+
+    init(service: AppQuranService, state: QuranUISessionState, timedGoal: QuranTimedSessionGoal? = nil, close: @escaping () -> Void) {
+        self.service = service
+        _state = State(initialValue: state)
+        self.timedGoal = timedGoal
+        self.close = close
+    }
+
     var body: some View {
         Group {
             if showDayClose {
@@ -34,7 +43,7 @@ struct QuranHomeSessionFlow: View {
             } else if state.drill != nil {
                 QuranDrillView(service: service, initial: state, close: closeSession, paper: paper)
             } else if let coach = state.coach {
-                QuranHifzCoachView(state: state, coach: coach, busy: busy, action: perform, close: keepDraft, paper: paper)
+                QuranHifzCoachView(state: state, coach: coach, busy: busy, action: perform, close: keepDraft, timedGoal: timedGoal, paper: paper)
             } else { legacyBody }
         }
         .alert("لم تكتمل العملية", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("تمّ") { error = nil } } message: { Text(error ?? "") }

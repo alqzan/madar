@@ -70,9 +70,16 @@ struct DiaryExportView:View {
                 Text("محتوى الملف").font(DiaryType.label).foregroundStyle(theme.color("ink3Text"))
                 if file.contents.hasWriting { Text("كتابات المذكرات").font(MadarTypography.body()) }
                 if file.contents.hasMargins { Text("هوامش الأيام المختارة").font(MadarTypography.body()) }
+                if file.contents.hasOpenedLetters { Text("رسائل فُتحت").font(MadarTypography.body()) }
                 if file.contents.photoCount > 0 { Text("صور: \(service.digits.string(file.contents.photoCount))").font(MadarTypography.body()) }
                 if file.contents.audioCount > 0 { Text("تسجيلات صوتية: \(service.digits.string(file.contents.audioCount))").font(MadarTypography.body()) }
                 if file.contents.videoCount > 0 { Text("مقاطع فيديو: \(service.digits.string(file.contents.videoCount))").font(MadarTypography.body()) }
+                if file.contents.documentCount > 0 { Text("وثائق: \(service.digits.string(file.contents.documentCount))").font(MadarTypography.body()) }
+                if file.contents.otherMediaCount > 0 { Text("مرفقات أخرى: \(service.digits.string(file.contents.otherMediaCount))").font(MadarTypography.body()) }
+                if file.contents.pdfReferencedAttachmentCount > 0 {
+                    Text("مرفقات غير الصور مذكورة داخل صفحات PDF؛ الملفات الأصلية تُضمّن في صيغ الأرشيف فقط.")
+                        .font(DiaryType.label).foregroundStyle(theme.color("ink3Text"))
+                }
                 if file.contents.missingMediaCount > 0 { Text("مرفقات غير متاحة: \(service.digits.string(file.contents.missingMediaCount))").font(MadarTypography.body()) }
                 if file.contents.hasSectionLines {
                     Text("سطور الأقسام مُضمّنة، وقد تحتوي سطور المال على مبالغ. لا يعرض هذا الملخص أي مبالغ.")

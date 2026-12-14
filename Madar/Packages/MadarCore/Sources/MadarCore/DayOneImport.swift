@@ -27,6 +27,8 @@ public struct DayOneMediaRef: Codable, Equatable, Hashable, Sendable {
     /// Archive member path when the file exists in the ZIP; nil = missing (recorded, never invented).
     public let path: String?
     public let size: Int
+    /// More than one different archive member matched this reference. Keep the gap unresolved instead of choosing by ZIP order.
+    public var pathAmbiguous: Bool? = nil
     /// True when the Markdown text references it in place.
     public let inline: Bool
     /// Pixel size from the export's JSON (`width`/`height`), when Day One wrote it. Used only for the preview's estimate.
@@ -156,11 +158,27 @@ public enum DayOneParser {
             let items = (object[field] as? [[String: Any]] ?? []).enumerated().sorted { ($0.element["orderInEntry"] as? Int ?? $0.offset) < ($1.element["orderInEntry"] as? Int ?? $1.offset) }.map(\.element)
             for item in items {
                 let identifier = item["identifier"] as? String, md5 = item["md5"] as? String
-                let candidates = [md5, identifier].compactMap { $0?.lowercased() }.flatMap { byStem[$0] ?? [] }
-                let file = candidates.first { $0.path.lowercased().hasPrefix(folder + "/") || $0.path.lowercased().contains("/" + folder + "/") } ?? candidates.first
+                func candidates(for key: String?) -> [DayOneArchiveMember] {
+                    guard let key = key?.lowercased(), !key.isEmpty else { return [] }
+                    return byStem[key] ?? []
+                }
+                func inExpectedFolder(_ members: [DayOneArchiveMember]) -> [DayOneArchiveMember] {
+                    members.filter { $0.path.lowercased().hasPrefix(folder + "/") || $0.path.lowercased().contains("/" + folder + "/") }
+                }
+                let md5Members = candidates(for: md5), identifierMembers = candidates(for: identifier)
+                // Day One names files by content hash. Use a same-folder hash first; an identifier path is a
+                // fallback only when that export omits the hash-named member. The bytes are still verified later.
+                let expectedHashMembers = inExpectedFolder(md5Members)
+                let identifierFolderMembers = inExpectedFolder(identifierMembers)
+                let possible = !expectedHashMembers.isEmpty ? expectedHashMembers
+                    : !identifierFolderMembers.isEmpty ? identifierFolderMembers
+                    : !md5Members.isEmpty ? md5Members : identifierMembers
+                let distinctPaths = Dictionary(grouping: possible, by: \.path).values.compactMap(\.first).sorted { $0.path < $1.path }
+                let file = distinctPaths.count == 1 ? distinctPaths.first : nil
                 let fileExtension = ((item["type"] as? String) ?? (item["format"] as? String) ?? file.map { String($0.path.split(separator: ".").last ?? "") } ?? "").lowercased()
                 let duration = (item["duration"] as? Double).map { Int($0.rounded()) } ?? item["duration"] as? Int
                 refs.append(.init(kind: kind, identifier: identifier, md5: md5, fileExtension: fileExtension, durationS: duration, path: file?.path, size: file?.size ?? 0,
+                                  pathAmbiguous: distinctPaths.count > 1,
                                   inline: identifier.map(inline.contains) ?? false,
                                   pixelWidth: positive(item["width"]), pixelHeight: positive(item["height"])))
             }

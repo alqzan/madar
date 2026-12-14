@@ -29,6 +29,8 @@ public enum MediaGapReason: String, Codable, Sendable, CaseIterable, Comparable 
     case waitingForCloud
     /// An import from before this change left it out without recording why.
     case unknown
+    /// More than one different archive member matches the same Day One media reference.
+    case ambiguousInExport
 
     /// One short line, shown only where the attachment would be and in «استكمال المرفقات».
     public var text: String {
@@ -42,6 +44,7 @@ public enum MediaGapReason: String, Codable, Sendable, CaseIterable, Comparable 
         case .lostOnDevice: "نسخته على هذا الجهاز مفقودة"
         case .waitingForCloud: "يُنزَّل من iCloud عند فتحه"
         case .unknown: "تعذّر تحديد السبب"
+        case .ambiguousInExport: "توجد أكثر من نسخة محتملة في ملف التصدير"
         }
     }
     /// Whether a source (the Day One export again, a fuller export, the Photos library) can bring it back.
@@ -49,7 +52,10 @@ public enum MediaGapReason: String, Codable, Sendable, CaseIterable, Comparable 
     public static func < (a: Self, b: Self) -> Bool { allCases.firstIndex(of: a)! < allCases.firstIndex(of: b)! }
 
     /// The import-time reason for a reference the export did not contain.
-    static func absent(_ ref: DayOneMediaRef) -> MediaGapReason { (ref.md5 ?? "").isEmpty ? .unnamedInExport : .notInExport }
+    static func absent(_ ref: DayOneMediaRef) -> MediaGapReason {
+        if ref.pathAmbiguous == true { return .ambiguousInExport }
+        return (ref.md5 ?? "").isEmpty ? .unnamedInExport : .notInExport
+    }
 }
 
 /// The stored facts one reason is computed from. Values only: building them never reads a medium's bytes or starts a download.
@@ -189,9 +195,11 @@ public struct MediaGap: Identifiable, Equatable, Sendable {
     public let reason: MediaGapReason
     /// The Day One key (md5 or identifier) the restore matches on; nil for a medium that did not come from Day One.
     public let sourceKey: String?
-    /// Day One's entry identity when the owning diary line still carries it. This prevents identifier-only media from being
-    /// restored from a different entry that happens to reuse the same attachment identifier.
-    public let sourceEntryID: String?
+    /// Every original Day One entry that still references this medium, following local revision rows back to their source.
+    /// Keeping all references lets a shared attachment match without borrowing an identifier from an unrelated entry.
+    public let sourceEntryIDs: [String]
+    /// Compatibility convenience for a single-source gap.
+    public var sourceEntryID: String? { sourceEntryIDs.count == 1 ? sourceEntryIDs[0] : nil }
     public let entryID: UUID
     public let dayKey: String
     public let eventAt: Date
@@ -199,8 +207,9 @@ public struct MediaGap: Identifiable, Equatable, Sendable {
     public let leftAsIs: Bool
 
     public init(id: UUID, kind: String, reason: MediaGapReason, sourceKey: String?, sourceEntryID: String? = nil,
-                entryID: UUID, dayKey: String, eventAt: Date, tzID: String, leftAsIs: Bool) {
-        self.id = id; self.kind = kind; self.reason = reason; self.sourceKey = sourceKey; self.sourceEntryID = sourceEntryID
+                sourceEntryIDs: [String] = [], entryID: UUID, dayKey: String, eventAt: Date, tzID: String, leftAsIs: Bool) {
+        self.id = id; self.kind = kind; self.reason = reason; self.sourceKey = sourceKey
+        self.sourceEntryIDs = Array(Set(sourceEntryIDs + (sourceEntryID.map { [$0] } ?? []))).sorted()
         self.entryID = entryID; self.dayKey = dayKey; self.eventAt = eventAt; self.tzID = tzID; self.leftAsIs = leftAsIs
     }
 }
@@ -235,19 +244,35 @@ public enum MediaGaps {
         let media = try rows(context)
         var descriptor = FetchDescriptor<Entry>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil })
         descriptor.propertiesToFetch = [\.id, \.dayKey, \.eventAt, \.tzID, \.attachmentMediaIDs, \.mediaID, \.createdAt, \.source, \.sourceID]
-        // The newest live entry naming a medium carries it (an edited line's revision keeps its attachments).
+        // The newest live entry naming a medium carries its page position; all live references retain their restore identity.
         var owner: [UUID: Entry] = [:]
-        for entry in try context.fetch(descriptor) {
+        var references: [UUID: [Entry]] = [:]
+        let entries = try context.fetch(descriptor)
+        let entriesByID = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for entry in entries {
             for id in entry.attachmentMediaIDs + (entry.mediaID.map { [$0] } ?? []) where media[id] != nil {
+                references[id, default: []].append(entry)
                 if let current = owner[id], current.createdAt >= entry.createdAt { continue }
                 owner[id] = entry
             }
+        }
+        func dayOneSourceID(_ entry: Entry) -> String? {
+            var current: Entry? = entry
+            var visited = Set<UUID>()
+            while let row = current {
+                guard visited.insert(row.id).inserted else { return nil }
+                if row.source == "dayOne" { return row.sourceID }
+                guard row.source == "revision", let parent = row.sourceID.flatMap(UUID.init(uuidString:)) else { return nil }
+                current = entriesByID[parent]
+            }
+            return nil
         }
         var gaps: [MediaGap] = []
         for (id, entry) in owner {
             guard let row = media[id], let reason = MediaGapReason.of(facts(row, store: store, reasons: reasons, ledger: ledger)) else { continue }
             gaps.append(.init(id: id, kind: row.kind, reason: reason, sourceKey: row.sourceID,
-                              sourceEntryID: entry.source == "dayOne" ? entry.sourceID : nil, entryID: entry.id, dayKey: entry.dayKey,
+                              sourceEntryIDs: Array(Set((references[id] ?? []).compactMap(dayOneSourceID))).sorted(),
+                              entryID: entry.id, dayKey: entry.dayKey,
                               eventAt: entry.eventAt, tzID: entry.tzID, leftAsIs: ledger.leftAsIs.contains(id)))
         }
         return gaps.sorted { ($0.dayKey, $0.eventAt, $0.id.uuidString) > ($1.dayKey, $1.eventAt, $1.id.uuidString) }

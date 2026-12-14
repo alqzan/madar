@@ -8,15 +8,17 @@ import MadarSnapshots
 /// A widget may queue the existing blind-write habit command only while its period is current.
 struct WidgetCompleteHabitIntent: AppIntent {
     static let title: LocalizedStringResource = "سجّل خطوة من العادة"
+    static let isDiscoverable = false
     static let supportedModes: IntentModes = .background
+    static var allowedExecutionTargets: ExecutionTargets { .main }
     @Parameter(title: "العادة") var habitID: String
     init() {}
     init(habitID: UUID) { self.habitID = habitID.uuidString }
-    func perform() async throws -> some IntentResult {
+    func perform() async throws -> some IntentResult & ProvidesDialog {
         guard let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.alqzan.madar2"), let id = UUID(uuidString: habitID) else { throw WidgetHabitError.openApp }
         try Self.enqueue(habitID: id, root: root, now: Date())
         WidgetCenter.shared.reloadAllTimelines()
-        return .result()
+        return .result(dialog: "أُضيفت الخطوة لقائمة مدار؛ افتحه لإتمام التسجيل.")
     }
 
     static func enqueue(habitID id: UUID, root: URL, now: Date) throws {

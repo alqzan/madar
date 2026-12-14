@@ -4,6 +4,20 @@ import MadarCore
 import MadarData
 @testable import Madar
 @MainActor final class DiaryTravelIntegrationTests:XCTestCase {
+    func testMonthTravelKeepsAnArrivalAndReturnInTheirOwnMonths() throws {
+        let tripID = UUID(), arrival = try GregorianDay("2026-10-31"), departure = try GregorianDay("2026-11-01")
+        let stamp = DiaryTravelStamp(id: tripID, city: "الدوحة", arrival: arrival, departure: departure)
+        let october = try GregorianDay("2026-10-01")...GregorianDay("2026-10-31")
+        let november = try GregorianDay("2026-11-01")...GregorianDay("2026-11-30")
+
+        let octoberEvents = bahwMonthTravelEvents([stamp], in: october)
+        let novemberEvents = bahwMonthTravelEvents([stamp], in: november)
+        XCTAssertEqual(octoberEvents.map(\.day), [arrival])
+        XCTAssertEqual(octoberEvents.map(\.title), ["وصلت إلى الدوحة"])
+        XCTAssertEqual(novemberEvents.map(\.day), [departure])
+        XCTAssertEqual(novemberEvents.map(\.title), ["عدت من الدوحة"])
+    }
+
     // §10: a write inside [trip.start, trip.end) is stamped in the trip zone; at or after end it is home again.
     // The diary never creates or edits the Trip; it only reads it.
     func testTripZoneStampsWritesAndDiaryReadsTheSharedTrip() async throws {

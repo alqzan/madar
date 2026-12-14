@@ -82,6 +82,18 @@ struct HabitEngineTests {
         let b = try HabitEngine.evaluate(rules: [count], facts: [], today: day("2026-10-08"), days: days)
         #expect(b.current?.target == 3) // Wednesday–Friday: 3 of a seven-day target.
     }
+    @Test func designatedDayGoalCountsDistinctDaysNotRepeatedEntries() throws {
+        var r = rule("2026-10-03", frequency: .weekly); r.measure = .count; r.target = 12; r.weekdays = [2,5]
+        let mondayEntries = [fact("2026-10-05", key: "2026-10-03"), fact("2026-10-05", key: "2026-10-03"), fact("2026-10-05", key: "2026-10-03")]
+        let mondayOnly = try HabitEngine.evaluate(rules: [r], facts: mondayEntries, today: day("2026-10-09"), days: days)
+        #expect(mondayOnly.current?.target == 2 && mondayOnly.current?.value == 1)
+        #expect(mondayOnly.current?.met == false, "Three entries on Monday complete one selected day, not the Monday-and-Thursday goal.")
+
+        let mondayAndThursday = try HabitEngine.evaluate(
+            rules: [r], facts: mondayEntries + [fact("2026-10-08", key: "2026-10-03")], today: day("2026-10-09"), days: days
+        )
+        #expect(mondayAndThursday.current?.target == 2 && mondayAndThursday.current?.value == 2 && mondayAndThursday.current?.met == true)
+    }
     @Test func weekStartChangeKeepsCurrentWeekAndAbsorbsGapExactlyOnce() throws {
         let r = rule("2026-10-03", frequency: .weekly)
         let a = try HabitEngine.evaluate(rules: [r], facts: [], today: day("2026-10-19"), days: days, weekChanges: [.init(day: day("2026-10-06"), start: .sunday)])

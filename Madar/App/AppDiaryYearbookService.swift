@@ -61,7 +61,7 @@ extension AppDiaryService {
             try Task.checkCancellation()
             try authorizeRead()
             guard generation == app.storeGeneration else { throw CancellationError() }
-            return .init(url: url, dayCount: pages.count)
+            return .init(url: url, dayCount: pages.count, format: "pdf", contents: DiaryExportContents(pages: pages, format: "pdf"))
         } catch {
             try? FileManager.default.removeItem(at: root)
             throw error

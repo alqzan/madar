@@ -219,6 +219,7 @@ struct MihbaraHomeView: View {
     @ViewBuilder private func inHand(_ reading: MihbaraHomeReading) -> some View {
         MihbaraReadingNow(
             app: app, books: reading.books, shapes: shapes, digits: service.digits,
+            madarDay: reading.day,
             secondsPerPage: readingGoal?.secondsPerPage,
             open: { book, locator in openBook(book, locatorJSON: locator) }
         )

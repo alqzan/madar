@@ -143,6 +143,16 @@ extension AppSession {
             let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(), mediaID = StableIdentity.uuid(for: "mihbara-reader-fixture-media")
             let media = Media(); media.id = mediaID; media.kind = "doc"; media.contentType = "org.idpf.epub-container"; media.data = data; media.sizeBytes = data.count; media.sha256 = hash; c.insert(media)
             let book = Book(); book.id = StableIdentity.uuid(for: "mihbara-reader-fixture-book"); book.title = "كتاب اختبار القارئ"; book.author = "نص اختباري أصلي"; book.kind = "file"; book.format = "epub"; book.shelf = "reading"; book.locatorJSON = nil; book.mediaID = mediaID; book.fileHash = hash; book.updatedAt = now; c.insert(book)
+            if ProcessInfo.processInfo.environment["MADAR_UI_MIHBARA_QUOTE_SEARCH"] == "1" {
+                let passage = "القراءة باب يدخل منه الإنسان إلى خبرات من سبقه. يفتح الكتاب نافذة هادئة، فيرى القارئ فكرة كانت بعيدة، ويعيد النظر في أمر ظنه واضحًا. لا تقاس قيمة الصفحة بسرعة عبورها، بل بما يبقى منها في النفس بعد إغلاقها."
+                let highlight = Highlight(); highlight.bookID = book.id; highlight.color = "yellow"; highlight.pageLabel = "٤٥٤"
+                highlight.locatorJSON = try JSONSerialization.data(withJSONObject: [
+                    "href": "OEBPS/chapter.xhtml", "type": "application/xhtml+xml",
+                    "locations": ["position": 2, "progression": 0.55, "totalProgression": 0.55],
+                    "text": ["highlight": passage]
+                ])
+                c.insert(highlight)
+            }
         }
         if variant == "reader", let encoded = ProcessInfo.processInfo.environment["MADAR_UI_MIHBARA_IMPORT_PDF"],
            let pdf = Data(base64Encoded: encoded), !pdf.isEmpty,

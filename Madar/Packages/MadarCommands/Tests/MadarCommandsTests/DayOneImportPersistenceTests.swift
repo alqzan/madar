@@ -63,7 +63,10 @@ import MadarData
     @Test func importKeepsOriginalZoneTagsInlineMediaAndMarksMissing() async throws {
         let (container, root) = try store(); defer { try? FileManager.default.removeItem(at: root) }
         let context = ModelContext(container)
-        let receipt = try await run(try archive(), context)
+        let zip = try archive()
+        let sourcePhoto = try #require(zip.members.first { $0.path.hasPrefix("photos/") })
+        let expectedPhotoMD5 = Insecure.MD5.hash(data: try zip.read(sourcePhoto)).map { String(format: "%02x", $0) }.joined()
+        let receipt = try await run(zip, context)
         #expect(receipt.status == "partial" && receipt.summary.added == 5 && receipt.summary.missing.map(\.kind) == ["video"])
         #expect(receipt.summary.firstDay == "2025-01-11" && receipt.summary.lastDay == "2025-07-15" && receipt.summary.days == 5)
         let rows = try entries(context), london = try #require(rows.first { $0.sourceID == "A1000000000000000000000000000001" })
@@ -81,7 +84,7 @@ import MadarData
         let photo = try #require(byID[london.attachmentMediaIDs[0]])
         // P4: the bytes live in the media file store, named by their hash; the row keeps only the hash, the size and storage "file".
         let photoBytes = try files.read(sha256: photo.sha256)
-        #expect(photo.state == "ok" && photo.contentType == "image/jpeg" && photo.sourceID == "1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f" && photoBytes.prefix(2) == Data([0xFF, 0xD8]))
+        #expect(photo.state == "ok" && photo.contentType == "image/jpeg" && photo.sourceID == expectedPhotoMD5 && photoBytes.prefix(2) == Data([0xFF, 0xD8]))
         #expect(photo.storage == "file" && photo.data == nil)
         #expect(photo.sha256 == SHA256.hash(data: photoBytes).map { String(format: "%02x", $0) }.joined() && photo.sizeBytes == photoBytes.count)
         // The second journal points at the same file: one Media row serves both entries.
