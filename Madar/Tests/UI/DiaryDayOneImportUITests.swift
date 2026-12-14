@@ -25,6 +25,23 @@ import XCTest
         let done = app.descendants(matching: .any)["dayone-done"]; XCTAssertTrue(done.waitForExistence(timeout: 30))
         XCTAssertTrue(app.descendants(matching: .any)["dayone-done-added"].label.contains("٥"))
         capture(app, "M3-V09-done-L")
+        // Review 02 item 0: the new files are opened right after the import, and the one video the export did not carry is listed under
+        // its own reason in «استكمال المرفقات» (one reason per gap, not one phrase for all).
+        // The bundled export carries a real JPEG, a one-second AAC recording and a one-page PDF, and names a video it does not hold.
+        let gaps = app.buttons["dayone-gaps"]; XCTAssertTrue(gaps.waitForExistence(timeout: 20)); reveal(gaps, app)
+        let opened = app.descendants(matching: .any)["dayone-done-opened"]
+        XCTAssertTrue(opened.exists); XCTAssertTrue(opened.label.contains("تُفتح ٣ من ٣"), opened.label)
+        XCTAssertTrue(gaps.label.contains("مرفق واحد"), gaps.label)
+        gaps.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["gaps-group-notInExport"].waitForExistence(timeout: 10)); capture(app, "item0-gaps-L")
+        // From the list to the day: the missing video holds its own place there, with its reason and the way back.
+        app.buttons["gaps-open-day"].firstMatch.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["diary-media-gap-notInExport"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["diary-media-restore"].exists)
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "مع الاستيراد")).firstMatch.exists)
+        capture(app, "item0-day-gap-L")
+        app.swipeDown(velocity: .fast)
+        let close = app.buttons["gaps-close"]; XCTAssertTrue(close.waitForExistence(timeout: 10)); close.tap()
         // The last imported day (London, 15 July 2025) opens with its Day One line and the shared photo.
         let open = app.buttons["dayone-open-day"]; reveal(open, app); open.tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "الصورة نفسها مرة أخرى")).firstMatch.waitForExistence(timeout: 15))

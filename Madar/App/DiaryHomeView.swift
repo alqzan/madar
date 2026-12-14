@@ -430,15 +430,12 @@ struct DiaryHomeView: View {
                     if let words = excerpt(page) {
                         Text(words).font(DiaryType.writing).lineSpacing(4).lineLimit(typeSize.isAccessibilitySize ? nil : 3)
                             .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
-                    } else if !page.media.isEmpty {
+                    } else if case let shown = page.media.filter({ $0.kind != "missing" && $0.kind != "unavailable" }), !shown.isEmpty {
                         // A media-only memory names what the day holds (a photo, a recording, a video) instead of an empty card.
-                        Text(service.attachmentSummary(page.media.filter { $0.kind != "missing" })).font(DiaryType.label).foregroundStyle(theme.color("ink3Text"))
+                        Text(service.attachmentSummary(shown)).font(DiaryType.label).foregroundStyle(theme.color("ink3Text"))
                     }
-                    if page.photo == nil, page.missingPhotos > 0 {
-                        // A photo the import did not carry is named, never invented.
-                        Label(page.missingPhotos == 1 ? "صورة هذا اليوم لم تصل مع الاستيراد" : "صور هذا اليوم لم تصل مع الاستيراد", systemImage: "photo.badge.exclamationmark")
-                            .font(DiaryType.label).foregroundStyle(theme.color("ink3Text"))
-                    }
+                    // Owner, 13 Dec 2026: a memory shows what it has. A missing photo is named only in its own place on the day's page and in
+                    // «استكمال المرفقات», never as a warning on every memory.
                     MadarDateLabel(app.dateLabels(page.day, first: app.diaryFirstCalendar), primaryFont: DiaryType.label, secondaryFont: MadarTypography.fine())
                         .foregroundStyle(theme.color("ink3Text"))
                 }.frame(maxWidth: .infinity, alignment: .leading)
@@ -476,7 +473,7 @@ struct DiaryHomeView: View {
     private func dockState(_ page: DiaryDisplayDay) -> String {
         let own = page.lines.filter { ($0.kind == "normal" || $0.kind == "late") && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         guard let last = own.max(by: { $0.at < $1.at }) else {
-            let media = page.media.filter { $0.kind != "missing" }
+            let media = page.media.filter { $0.kind != "missing" && $0.kind != "unavailable" }
             return media.isEmpty ? "لم تكتب بعد" : service.attachmentSummary(media)
         }
         let time = service.time(last.at, zone: last.tzID), count = own.count

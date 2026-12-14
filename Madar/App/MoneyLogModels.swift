@@ -16,7 +16,10 @@ struct MoneyLogMovement: Identifiable, Sendable {
     var cardID: UUID?
     var cash: Bool
     var bnpl: Bool
+    /// The home-currency figure; 0 when it is not known yet (see `unknownHome`), so sums never take an invented value.
     var amountMinor: Int
+    /// Review 02 ١٠: a foreign draft with no rate has no home figure yet. Its own amount and currency are shown instead; never «٠».
+    var unknownHome: (minor: Int, currency: String)? = nil
     var confirmed: Bool
     var budgetLabel: String
     var detail: MoneySourceDetail
@@ -238,16 +241,22 @@ enum MoneyLogReadingBuilder {
             let payment = row.cardID.flatMap { cardByID[$0] }?.name ?? paymentAccount?.name ?? "طريقة الدفع غير معروفة"
             let searchText = title + category + payment
             let searchIndex = normalizedSearch(searchText)
-            let searchIndexWithAmount = normalizedSearch(searchText + formattedAmount(row.homeAmountMinor, request: request))
+            // Review 02 ١٠: one definition of a known home figure; search finds the original amount and the home figure only when known.
+            let knownHome = HomeAmount.known(amountMinor: row.amountMinor, currency: row.currency, homeCurrency: row.homeCurrency,
+                                             homeAmountMinor: row.homeAmountMinor, rate: row.rateAtTime)
+            let originalText = row.currency == row.homeCurrency ? "" : " " + formattedAmount(row.amountMinor, currency: row.currency, request: request)
+            let searchIndexWithAmount = normalizedSearch(searchText + (knownHome.map { formattedAmount($0, request: request) } ?? "") + originalText)
             let budgetLabel = !confirmed ? "ينتظر قرارك" : row.ignoredFromBudget ? "خارج الميزانية" : row.kind == "refund" ? "عاد إلى يوم الأصل" : ["cardPayment", "repayment", "income", "salary", "cashback"].contains(row.kind) || effect?.budgetChargeMinor == 0 ? "محايد لليومية" : ownParts.contains { $0.target == "daily" } ? "من يومك" : ownParts.isEmpty ? "التخصيص غير مكتمل" : "من المظاريف"
             let explanation = !confirmed ? "هذه حركة تنتظر قرارك؛ لم تدخل الأرقام المؤكدة بعد." : "حركة مؤكّدة: " + budgetLabel + ". " + (row.kind == "cardPayment" ? "السداد تحويل ينقص النقد والدين، ولا يخصم اليومية مرة أخرى." : "التخصيصات الفعلية هي مصدر صرف اليومية والمظاريف.")
-            var detail = MoneySourceDetail(id: row.id.uuidString, title: title, amountMinor: row.homeAmountMinor, explanation: explanation, message: row.messageID.flatMap { messageByID[$0] }?.text, date: day)
+            var detail = MoneySourceDetail(id: row.id.uuidString, title: title, amountMinor: knownHome ?? 0, explanation: explanation, message: row.messageID.flatMap { messageByID[$0] }?.text, date: day,
+                valueText: knownHome == nil ? formattedAmount(row.amountMinor, currency: row.currency, request: request) + " " + row.currency : nil)
+            if knownHome == nil { detail.explanation += " مقابلها بعملة البيت غير معروف بعد؛ لا سعر صرف لها." }
             if let original, let originalDay = try? GregorianDay(original.dayKey) {
                 detail.explanation += " الرد يعود إلى يوم الأصل: " + dateLabels(originalDay, request: request).combined + "."
             }
             movements.append(.init(id: row.id, day: day, at: row.eventAt, title: title, category: category, payment: payment, kind: row.kind, cardID: row.cardID,
-                cash: row.fromAccountID.map(cashAccountIDs.contains) ?? false, bnpl: row.method == "bnpl" || row.kind == "repayment", amountMinor: row.homeAmountMinor,
-                confirmed: confirmed, budgetLabel: budgetLabel, detail: detail, searchIndex: searchIndex, searchIndexWithAmount: searchIndexWithAmount,
+                cash: row.fromAccountID.map(cashAccountIDs.contains) ?? false, bnpl: row.method == "bnpl" || row.kind == "repayment", amountMinor: knownHome ?? 0,
+                unknownHome: knownHome == nil ? (row.amountMinor, row.currency) : nil, confirmed: confirmed, budgetLabel: budgetLabel, detail: detail, searchIndex: searchIndex, searchIndexWithAmount: searchIndexWithAmount,
                 edit: !confirmed ? nil : .init(merchant: row.merchant, categoryID: row.categoryID, currency: row.currency, amountMinor: row.amountMinor, lockReason: {
                     if !["expense", "fee", "withdrawal", "transfer", "income"].contains(row.kind) { return "هذا النوع من الحركات لا يتغيّر مبلغه ولا وقته." }
                     if row.obligationID != nil || row.installmentID != nil { return "مرتبطة بالتزام، فمبلغها ووقتها ثابتان." }
@@ -311,8 +320,8 @@ enum MoneyLogReadingBuilder {
             .filter { $0.isLetter || $0.isNumber }
     }
 
-    private static func formattedAmount(_ minor: Int, request: MoneyLogReadRequest) -> String {
-        let exponent = CurrencyExponents.specified.exponent(request.currency) ?? 2
+    private static func formattedAmount(_ minor: Int, currency: String? = nil, request: MoneyLogReadRequest) -> String {
+        let exponent = CurrencyExponents.specified.exponent(currency ?? request.currency) ?? 2
         var scale = 1
         for _ in 0..<exponent { scale *= 10 }
         let showFractions = minor % scale != 0

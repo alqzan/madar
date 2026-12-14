@@ -45,7 +45,8 @@ struct DiaryDisplayDay: Identifiable, Sendable {
     var hasSavedContent: Bool {
         let roomKinds: Set<String> = ["quran", "mal", "mihbara", "habits", "salah"]
         let wrote = lines.contains { !roomKinds.contains($0.kind) && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        return wrote || photo != nil || media.contains { $0.kind != "missing" }
+        // An attachment that cannot be shown (missing, or found not to open) is not content a memory can show.
+        return wrote || photo != nil || media.contains { $0.kind != "missing" && $0.kind != "unavailable" }
     }
 }
 struct DiaryLobbySummary {
@@ -430,6 +431,8 @@ struct DiaryDayReadConfiguration: Sendable {
             mediaRows = try context.fetch(descriptor)
         }
         let mediaByID = Dictionary(mediaRows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        // One reason per attachment that cannot be shown (owner, 13 Dec 2026), from stored facts only: never a download, never a decode here.
+        let gaps = mediaRows.isEmpty ? nil : try? MediaGapLookup(context: context, store: MediaFileStore.shared, rows: mediaRows)
         let ownRecordingIDs = Set(entries.compactMap(\.mediaID))
         var attachments: [DiaryDisplayMedia] = []
         for (entry, id) in mediaLinks {
@@ -437,6 +440,13 @@ struct DiaryDayReadConfiguration: Sendable {
             guard let row = mediaByID[id] else { continue }
             // Owner setting «عرض الصور»: a photo the setting hides never reaches the page, on any entry.
             if row.kind == "photo", !configuration.showPhoto { continue }
+            let gap = gaps?.reason(row)
+            // Bytes that are here but were found not to open (or are empty) take the attachment's place with their reason, not a blank tile.
+            if row.state != "missing", let gap, gap == .doesNotOpen || gap == .emptyInExport {
+                attachments.append(.init(id: row.id, entryID: entry, kind: "unavailable", contentType: row.kind, data: Data(), duration: row.durationS, title: row.title,
+                                         ownsLine: ownRecordingIDs.contains(row.id), availability: gap.rawValue))
+                continue
+            }
             // A stored video is opened by its file, never read whole into the day (the viewer loads it on open).
             if row.kind == "video", row.isFileBacked, let url = row.fileURL() {
                 attachments.append(.init(id: row.id, entryID: entry, kind: "video", contentType: row.contentType, data: Data(), duration: row.durationS, title: row.title,
@@ -448,11 +458,13 @@ struct DiaryDayReadConfiguration: Sendable {
                 attachments.append(.init(id: row.id, entryID: entry, kind: row.kind, contentType: row.contentType, data: data, duration: row.durationS, assetID: DiaryPhotoLink.assetID(sourceID: row.sourceID), title: row.title, levelSamples: levels, ownsLine: ownRecordingIDs.contains(row.id)))
             }
             // N01: an attachment the export did not contain is shown as missing, never invented.
-            else if row.state == "missing" { attachments.append(.init(id: row.id, entryID: entry, kind: "missing", contentType: row.kind, data: Data(), duration: nil)) }
+            else if row.state == "missing" {
+                attachments.append(.init(id: row.id, entryID: entry, kind: "missing", contentType: row.kind, data: Data(), duration: nil, availability: (gap ?? .unknown).rawValue))
+            }
             // The file is in the archive but has no bytes here: it stays on the page as an unavailable card, never vanishes.
             else {
                 attachments.append(.init(id: row.id, entryID: entry, kind: "unavailable", contentType: row.kind, data: Data(), duration: row.durationS, title: row.title,
-                                         ownsLine: ownRecordingIDs.contains(row.id), availability: row.isWaitingForCloud() ? "waitingCloud" : "unreadable"))
+                                         ownsLine: ownRecordingIDs.contains(row.id), availability: row.isWaitingForCloud() ? MediaGapReason.waitingForCloud.rawValue : (gap ?? .lostOnDevice).rawValue))
             }
         }
         var photos = attachments.filter { $0.kind == "photo" }.map { DiaryDisplayPhoto(id: $0.id, data: $0.data) }
@@ -464,7 +476,7 @@ struct DiaryDayReadConfiguration: Sendable {
         if configuration.showPhoto {
             for id in photoIDs {
                 try Task.checkCancellation()
-                if let item = mediaByID[id], item.kind == "photo", let data = item.content() {
+                if let item = mediaByID[id], item.kind == "photo", gaps?.reason(item) == nil, let data = item.content() {
                     photo = data; photoID = id; break
                 }
             }

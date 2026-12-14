@@ -232,8 +232,9 @@ struct DiaryDayView: View {
                                         // Owner, 10 Dec 2026: an entry that is only a photo (Day One brings many) shows its time on the photo
                                         // itself, not as a time over an empty line.
                                         let silent = !attached.isEmpty && line.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                        let cards = attached.filter { $0.kind != "missing" && !(pagerLine != nil && $0.kind == "photo" && !lateMedia.contains($0.id)) }
-                                        let timedCard = silent ? (cards.first?.id ?? (cards.isEmpty && line.id != pagerLine ? attached.first(where: { $0.kind == "missing" })?.id : nil)) : nil
+                                        // Owner, 13 Dec 2026: a missing attachment keeps its own slot in the entry's order (Day One's inline order), each with its reason.
+                                        let cards = attached.filter { !(pagerLine != nil && $0.kind == "photo" && !lateMedia.contains($0.id)) }
+                                        let timedCard = silent ? cards.first?.id : nil
                                         // A recording's text is its transcript: the card below shows it whole and editable, so the line itself is not repeated.
                                         if let label = periodLabels[line.id] { DiaryPeriodHeadingRow(label: label) }
                                         if let run = runs[line.id], run.texts.count >= 2, !expandedRuns.contains(run.id) {
@@ -254,7 +255,8 @@ struct DiaryDayView: View {
                                                 .id("diary-photos-" + line.id)
                                         }
                                         ForEach(cards) { media in
-                                            DiaryMediaCard(app: app, media: media, transcript: media.ownsLine ? line.text : "", openPhoto: { photoViewer = .init(id: $0.id.uuidString) }, onRetry: { retry += 1 })
+                                            DiaryMediaCard(app: app, media: media, transcript: media.ownsLine ? line.text : "", onFilled: { Task { await refreshLines() } },
+                                                           openPhoto: { photoViewer = .init(id: $0.id.uuidString) }, onRetry: { retry += 1 })
                                                 .overlay(alignment: .topLeading) {
                                                     if media.kind == "audio" || media.id == timedCard { Text(service.time(line.at, zone: line.tzID)).font(DiaryType.label).lineLimit(1).minimumScaleFactor(0.92).foregroundStyle(theme.color("ink3Text")).frame(width: DiaryDayMetrics.timeColumn).padding(.leading, 6).padding(.top, 20) }
                                                 }
@@ -264,20 +266,6 @@ struct DiaryDayView: View {
                                         }
                                         // A line with words shows «أُضيف في» inside its own row; a recording or a photo-only entry shows it under its card.
                                         if page.added[line.id] != nil, silent || hasAudio { addedLine(line, page: page).padding(.leading, DiaryDayMetrics.contentLeading).padding(.trailing, 18).padding(.bottom, 6) }
-                                        // Owner real-data trial, 24 Oct 2026: one line for the entry's missing files, not one per file.
-                                        if let first = attached.first(where: { $0.kind == "missing" }) {
-                                            DiaryMediaCard(
-                                                app: app, media: first, transcript: line.text,
-                                                missingCount: attached.filter { $0.kind == "missing" }.count,
-                                                onFilled: { Task { await refreshLines() } })
-                                                .overlay(alignment: .topLeading) {
-                                                    if first.id == timedCard {
-                                                        Text(service.time(line.at, zone: line.tzID)).font(DiaryType.label).lineLimit(1).minimumScaleFactor(0.92)
-                                                            .foregroundStyle(theme.color("ink3Text")).frame(width: DiaryDayMetrics.timeColumn).padding(.leading, 6).padding(.top, 18)
-                                                    }
-                                                }
-                                                .contextMenu { lineActions(line, page: page) }
-                                        }
                                     }
                                     sealedLetterRows
                                     if pagerLine == nil, !page.media.contains(where: { $0.id == page.photoID }), let data = page.photo {

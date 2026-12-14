@@ -27,6 +27,9 @@ struct MoneyExpenseView: View {
     @State private var details = false
     @State private var date = Date()
     @State private var expenseDay: GregorianDay?
+    /// The currency the typed amount was written in (nil while nothing is typed): a new purchase time never re-reads it as another one.
+    @State private var amountCurrency: String?
+    @State private var contextNote: String?
     @State private var preparedDraft = false
     @State private var paymentChosen = false
     @State private var focusMerchantOnAppear = false
@@ -165,7 +168,12 @@ struct MoneyExpenseView: View {
                 guard !Task.isCancelled else { return }
                 load()
             }
-            .onChange(of: date) { expenseDay = try? service.expenseDay(at: date) }
+            .onChange(of: date) { expenseDay = try? service.expenseDay(at: date); refreshContext() }
+            .onChange(of: raw) {
+                amountCurrency = raw.trimmingCharacters(in: .whitespaces).isEmpty ? nil : inputCurrency
+                if amountCurrency != nil { contextNote = nil }
+            }
+            .onChange(of: foreign) { if amountCurrency != nil { amountCurrency = inputCurrency } }
             .sheet(item: $newAccount, onDismiss: refreshPaymentSources) { account in
                 MoneyAccountSheet(app: app, original: account, visible: visible, revealed: $revealed) {
                     savedAccountID = account.id
@@ -199,6 +207,8 @@ struct MoneyExpenseView: View {
         return VStack(spacing: 6) {
             if let failure {
                 Text(failure).font(MadarTypography.caption()).foregroundStyle(theme.color("dueText"))
+            } else if let contextNote {
+                Text(contextNote).font(MadarTypography.caption()).foregroundStyle(theme.color("dueText")).accessibilityIdentifier("money-expense-context-note")
             } else if duplicate {
                 Label("تبدو مسجّلة من قبل؛ راجع السجل قبل تسجيلها مرة أخرى.", systemImage: "doc.on.doc")
                     .font(MadarTypography.caption()).foregroundStyle(theme.color("dueText")).accessibilityIdentifier("money-expense-duplicate")
@@ -458,6 +468,8 @@ struct MoneyExpenseView: View {
                 selectPayment(payment, r)
             }
             expenseDay = r.today; date = app.prayerNow(); failure = nil
+            // A seeded amount was typed before the reading knew the trip's currency.
+            if amountCurrency != nil { amountCurrency = inputCurrency }
             if let id = r.tripEnvelopeID { envelopeID = id; share = .envelope }
             if let suggestion = currentMerchantLearning?.suggestedCategoryID, categorySource != "manual" {
                 categoryID = suggestion; categorySource = "learned"
@@ -465,10 +477,39 @@ struct MoneyExpenseView: View {
         }
         catch { failure = "لم تكتمل قراءة مصادر الدفع. حاول مرة أخرى." }
     }
+    /// Review 02 ٩: a new purchase time brings its own trip (currency, price, envelope) and its own nearby purchases, all at once.
+    /// Compatible choices stay; an amount written in a currency the new time does not offer is cleared, never re-read.
+    private func refreshContext() {
+        guard let old = reading else { return }
+        do {
+            let found = try service.expenseContext(at: date)
+            guard found.entry == old.entryContext else {
+                let next = try service.loadExpense(eventAt: date)
+                let carried = ExpenseEntry.carry(.init(amountCurrency: amountCurrency, foreign: foreign, share: share, envelopeID: envelopeID),
+                                                 from: old.entryContext, to: next.entryContext)
+                reading = next
+                foreign = carried.foreign; share = carried.share; envelopeID = carried.envelopeID
+                if !carried.amountKept, let written = amountCurrency {
+                    raw = ""; amountCurrency = nil
+                    contextNote = "المبلغ كان بـ" + service.currencyName(written) + " ووقت الشراء الجديد لا يقبله؛ اكتبه من جديد."
+                } else { contextNote = nil }
+                if let method, !canUse(method, next) { methodID = "" }
+                if !methodID.isEmpty, !next.methods.contains(where: { $0.id == methodID }) { methodID = "" }
+                return
+            }
+            reading?.nearby = found.nearby.map { n in
+                MoneyExpenseNearby(methodID: old.methods.first { ($0.cardID != nil && $0.cardID == n.cardID) || (n.cardID == nil && $0.cardID == nil && $0.accountID == n.fromAccountID) }?.id,
+                    amountMinor: n.amountMinor, currency: n.currency, at: n.at, merchant: n.merchant, fromMessage: n.fromMessage)
+            }
+        } catch {
+            contextNote = "تعذّرت قراءة الرحلة والحركات القريبة لهذا الوقت؛ غيّر الوقت أو أعد فتح الصفحة."
+        }
+    }
     private func refreshPaymentSources() {
         guard let savedAccountID else { return }
         do {
-            let updated = try service.loadExpense()
+            // The purchase time the owner chose keeps its trip context (review 02 ٩).
+            let updated = try service.loadExpense(eventAt: date)
             reading = updated
             self.savedAccountID = nil
             if let payment = updated.methods.first(where: { $0.accountID == savedAccountID && canUse($0, updated) }) {

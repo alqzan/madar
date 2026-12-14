@@ -30,8 +30,9 @@ struct MoneyMessagesView: View {
     @State private var salary: SalaryRoute?
     private struct SalaryRoute: Identifiable, Hashable { var id: UUID }
     @State private var bigExpense: MoneyBigExpenseRoute?
-    /// Ready rows picked for one batch approval («اعتمد المحدد»); empty means «اعتمد الواضح».
-    @State private var selection: Set<UUID> = []
+    /// Ready rows picked for one batch approval («اعتمد المحدد») or every ready row («اعتمد الواضح»). A picked set that empties
+    /// because its rows left the list stays «المحدد»; only the owner's own untick returns to «الكل» (review 02 ٧).
+    @State private var batch: BatchApproval.Mode = .all
     @State private var saving = false
     /// Unreadable messages stay hidden until the user asks for one (never in an accessibility label while hidden).
     @State private var looksRevealed = false
@@ -78,7 +79,9 @@ struct MoneyMessagesView: View {
             .sheet(item: $categorizing) { draft in
                 // Owner, 10 Dec 2026 («ضغطة زر»): one tap on a category also approves a plain draft; salaries, big expenses,
                 // incoming, refunds and possible duplicates keep their own step.
+                // Review 02 ٦: choosing a category is never agreeing to a disputed or unchecked figure.
                 let plain = !draft.isSalary && !draft.isBigExpense && !draft.isIncomingBankDraft && draft.refund == nil && !draft.possibleDuplicate && !draft.needsRate
+                    && draft.disagreement == nil && !draft.amountUnchecked
                 MoneyCategorizeSheet(app: app, draft: draft, confirmPayload: plain ? MoneyPhase3Reader.confirmPayload(draft, choice: nil) : nil).environment(\.roomTheme, theme)
             }
             .fullScreenCover(item: $bigExpense) { route in MoneyBigExpenseView(app: app, route: route, revealed: $revealed) { bigExpense = nil; load() } }
@@ -240,7 +243,7 @@ struct MoneyMessagesView: View {
     private func draftRow(_ d: MoneyMessageDraft) -> some View {
         let sign = d.direction == .out ? "−" : d.direction == .incoming ? "+" : "⇄"
         let tint = d.direction == .neutral ? theme.color("accent") : d.direction == .incoming ? theme.color("surplusText") : theme.ink
-        let picked = selection.contains(d.id)
+        let picked: Bool = if case .picked(let ticked) = batch { ticked.contains(d.id) } else { false }
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
                 if d.clear { selectMark(d, picked: picked) }
@@ -254,10 +257,13 @@ struct MoneyMessagesView: View {
                     }
                     if d.needsRate { needsRateLine(d) }
                     if let disagreement = d.disagreement {
-                        // Nothing is rewritten automatically: the stored figure and the fresh reading are both shown, and the draft waits.
-                        Text("المبلغ المقروء يختلف عن نص الرسالة: المحفوظ " + amount(disagreement.storedMinor, currency: disagreement.storedCurrency)
-                             + "، والمقروء " + (disagreement.readMinor.map { amount($0, currency: disagreement.readCurrency) } ?? "غير واضح"))
+                        // Nothing is rewritten automatically: the stored figure and the fresh reading are both shown (only while the
+                        // numbers are revealed), and the draft waits for «راجع المبلغ».
+                        Text(disagreementText(disagreement))
                             .font(MadarTypography.fine()).foregroundStyle(theme.color("dueText")).accessibilityIdentifier("money-draft-disagreement")
+                    } else if d.amountUnchecked {
+                        Text("تعذّر فحص المبلغ من نص الرسالة؛ لا يُعتمد قبل الفحص.")
+                            .font(MadarTypography.fine()).foregroundStyle(theme.color("dueText")).accessibilityIdentifier("money-draft-unchecked")
                     }
                     if let note = d.note {
                         Text(note).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
@@ -270,7 +276,7 @@ struct MoneyMessagesView: View {
             }
             HStack(spacing: 8) {
                 primaryAction(d)
-                if d.canCategorize, d.categoryName != nil, !d.isSalary, !d.isBigExpense, !d.isIncomingBankDraft {
+                if d.canCategorize, d.categoryName != nil, !d.isSalary, !d.isBigExpense, !d.isIncomingBankDraft, d.disagreement == nil, !d.amountUnchecked {
                     Button { categorizing = d } label: {
                         Text("غيّر").font(MadarTypography.caption()).foregroundStyle(theme.color("reserveText"))
                             .padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
@@ -299,7 +305,10 @@ struct MoneyMessagesView: View {
     }
     /// One primary action per row: approve (with the category already chosen), pick a category, or open the special flow.
     @ViewBuilder private func primaryAction(_ d: MoneyMessageDraft) -> some View {
-        if d.isIncomingBankDraft {
+        if d.disagreement != nil || d.amountUnchecked {
+            // Review 02 ٦: checked before every special flow (income, salary, big expense): a disputed figure opens no cycle and no split.
+            reviewAmount(d)
+        } else if d.isIncomingBankDraft {
             Menu {
                 Button("اعتمده كدخل") { run("money.confirmTransaction", ["id": .string(d.id.uuidString)]) }
                 Button(d.isSalarySuggestion ? "راجع الراتب المقترح" : "اعتبره راتبًا") { salary = .init(id: d.id) }
@@ -309,8 +318,8 @@ struct MoneyMessagesView: View {
             Button { if d.isSalary { salary = .init(id: d.id) } else { bigExpense = .init(transactionID: d.id) } } label: {
                 actionLabel(d.isSalary ? "نزّل الراتب" : "راجِعه", filled: true)
             }.buttonStyle(.madarPlain).accessibilityIdentifier("money-draft-confirm")
-        } else if d.needsRate || d.disagreement != nil {
-            // Waits for its one reason: the rate, or a figure the stored draft no longer matches (nothing approves it).
+        } else if d.needsRate {
+            // Waits for its one reason: the rate (its own line carries the action).
             EmptyView()
         } else if d.canCategorize && d.categoryName == nil, let usual = d.suggestedCategoryName {
             Button { approveWithUsual(d) } label: { actionLabel("اعتمد كـ" + usual, filled: true) }
@@ -323,6 +332,29 @@ struct MoneyMessagesView: View {
                 actionLabel(d.categoryName.map { "اعتمد كـ" + $0 } ?? "اعتمد", filled: true)
             }.buttonStyle(.madarPlain).accessibilityIdentifier("money-draft-confirm")
         }
+    }
+    /// «راجع المبلغ»: the owner's explicit choice. The message's own reading replaces the stored figure (undoable, still unconfirmed),
+    /// or the draft is deleted. A reading in the other direction or without an amount cannot replace it. An unchecked draft is checked again.
+    @ViewBuilder private func reviewAmount(_ d: MoneyMessageDraft) -> some View {
+        if let disagreement = d.disagreement {
+            Menu {
+                if disagreement.adoptable, let read = disagreement.readMinor {
+                    Button("استخدم المقروء: " + amount(read, currency: disagreement.readCurrency)) { run("money.adoptReading", ["id": .string(d.id.uuidString)]) }
+                        .accessibilityIdentifier("money-draft-adopt-reading")
+                }
+                Button("احذف الحركة", role: .destructive) { run("money.deleteTransaction", ["id": .string(d.id.uuidString)]) }
+            } label: { actionLabel("راجع المبلغ", filled: true) }
+                .accessibilityIdentifier("money-draft-review-amount")
+        } else {
+            Button { load() } label: { actionLabel("أعد الفحص", filled: false) }
+                .buttonStyle(.madarPlain).accessibilityIdentifier("money-draft-recheck")
+        }
+    }
+    private func disagreementText(_ d: MoneyDraftRecheck.Disagreement) -> String {
+        if d.directionChanged { return "الرسالة تقرأ الحركة في الاتجاه المعاكس للمحفوظ؛ لا تُعتمد كما هي." }
+        guard visible else { return "المبلغ المحفوظ يختلف عن نص الرسالة؛ أظهر الأرقام لترى الفرق." }
+        return "المبلغ المحفوظ يختلف عن نص الرسالة: المحفوظ " + amount(d.storedMinor, currency: d.storedCurrency)
+            + "، والمقروء " + (d.readMinor.map { amount($0, currency: d.readCurrency) } ?? "غير واضح")
     }
     /// The merchant's usual category, then the approval. A failed approval keeps the category: the row then offers only «اعتمد كـ…».
     private func approveWithUsual(_ d: MoneyMessageDraft) {
@@ -349,7 +381,7 @@ struct MoneyMessagesView: View {
     }
     private func selectMark(_ d: MoneyMessageDraft, picked: Bool) -> some View {
         Button {
-            if picked { selection.remove(d.id) } else { selection.insert(d.id) }
+            batch = BatchApproval.toggled(batch, d.id)
         } label: {
             Image(systemName: picked ? "checkmark.circle.fill" : "circle").font(.title3)
                 .foregroundStyle(picked ? theme.color("surplusText") : theme.secondaryInk)
@@ -428,17 +460,33 @@ struct MoneyMessagesView: View {
     /// OR-23 (owner: lighter, smoother): one batch approval under the summary. Ticked ready rows go together; without a
     /// tick it approves every ready row («اعتمد الواضح»). Exceptions are never in the batch.
     @ViewBuilder private func clearButton(_ reading: MoneyMessagesReading) -> some View {
-        let ready = reading.clearIDs
-        let ids = selection.isEmpty ? ready : ready.filter { selection.contains($0) }
-        let left = reading.drafts.count - reading.drafts.filter(\.clear).count
-        if !ready.isEmpty {
-            Button { run("money.confirmClear", ["ids": .array(ids.map { .string($0.uuidString) })]) } label: {
-                VStack(spacing: 2) {
-                    Text((selection.isEmpty ? "اعتمد الواضح (" : "اعتمد المحدد (") + service.digits.string(ids.count) + ")")
-                        .font(.custom("thmanyahsans-Bold", size: 17, relativeTo: .headline))
-                    if selection.isEmpty, left > 0 { Text("ويبقى " + service.counted(left, ("قرار واحد", "قراران", "قرارات", "قرارًا")) + " لقرارك").font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk) }
-                }.frame(maxWidth: .infinity, minHeight: 60).overlay { Rectangle().stroke(theme.color("reserveText"), lineWidth: 1.2) }
-            }.buttonStyle(.madarPlain).disabled(ids.isEmpty).accessibilityIdentifier("money-confirm-clear")
+        // Review 02 ٧: the ticks meet every ready row, then the command's limit applies, and what stays out is said before the press.
+        let plan = BatchApproval.plan(ready: reading.readyIDs, mode: batch, limit: MoneyCommandPayload.maxConfirmClear)
+        let picking: Bool = if case .picked = batch { true } else { false }
+        let left = reading.drafts.count - reading.readyIDs.count
+        if !reading.readyIDs.isEmpty || picking {
+            VStack(spacing: 4) {
+                Button { run("money.confirmClear", ["ids": .array(plan.send.map { .string($0.uuidString) })]) } label: {
+                    VStack(spacing: 2) {
+                        Text((picking ? "اعتمد المحدد (" : "اعتمد الواضح (") + service.digits.string(plan.send.count) + ")")
+                            .font(.custom("thmanyahsans-Bold", size: 17, relativeTo: .headline))
+                        if plan.leftOver > 0 {
+                            Text(service.digits.string(plan.send.count) + " من " + service.digits.string(plan.covered) + "، تبقى "
+                                 + service.counted(plan.leftOver, ("حركة", "حركتان", "حركات", "حركة")) + " للضغطة التالية")
+                                .font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk).accessibilityIdentifier("money-confirm-clear-limit")
+                        } else if picking, plan.send.isEmpty {
+                            Text("لم تعد الحركات المحددة جاهزة").font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
+                        } else if !picking, left > 0 {
+                            Text("ويبقى " + service.counted(left, ("قرار واحد", "قراران", "قرارات", "قرارًا")) + " لقرارك").font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
+                        }
+                    }.frame(maxWidth: .infinity, minHeight: 60).overlay { Rectangle().stroke(theme.color("reserveText"), lineWidth: 1.2) }
+                }.buttonStyle(.madarPlain).disabled(plan.send.isEmpty).accessibilityIdentifier("money-confirm-clear")
+                if picking {
+                    Button { batch = .all } label: {
+                        Text("ألغِ التحديد").font(MadarTypography.caption()).foregroundStyle(theme.color("reserveText")).frame(minHeight: 44).contentShape(Rectangle())
+                    }.buttonStyle(.madarPlain).accessibilityIdentifier("money-confirm-clear-unpick")
+                }
+            }
         }
     }
     /// The summary under the header: what waits, and the note of the last action (kept out of the collapsed area).
@@ -520,7 +568,7 @@ struct MoneyMessagesView: View {
                 #endif
                 try await app.executeMoneyCommand(name, payload: payload)
                 if name == "money.deleteTransaction" { deleteFailureID = nil }
-                if name == "money.confirmClear" { selection = [] }
+                if name == "money.confirmClear" { batch = .all }
                 note = successNote
             } catch {
                 if name == "money.deleteTransaction" {
@@ -545,8 +593,8 @@ struct MoneyMessagesView: View {
         Task { if let found = try? await service.loadTailQuestionsOffMain() { tailQuestions = found } }
         do {
             let found = try service.loadMessages(); reading = found; failure = nil
-            // A ticked row that is no longer ready (or gone) leaves the batch.
-            selection = selection.intersection(Set(found.clearIDs))
+            // A ticked row that is no longer ready (or gone) leaves the batch; the batch never widens to every row on its own.
+            batch = BatchApproval.refreshed(batch, ready: found.readyIDs)
         }
         catch { reading = nil; failure = "تعذّرت قراءة الرسائل. يمكنك إعادة المحاولة." }
     }

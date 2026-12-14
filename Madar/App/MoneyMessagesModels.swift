@@ -39,6 +39,8 @@ struct MoneyMessageDraft: Identifiable, Equatable {
     var suggestedCategoryName: String? = nil
     /// The stored figures disagree with a fresh read of the message (an old draft that read a card tail): never one-tap approvable.
     var disagreement: MoneyDraftRecheck.Disagreement? = nil
+    /// Review 02 ٦: the message behind the draft could not be read back, so «متطابق» is not known either; it waits like a disagreement.
+    var amountUnchecked = false
     /// A refund names the purchase it undoes (Phase 3): the linked one and the others it could be.
     var refund: MoneyRefundLink? = nil
     /// A Tamara/Tabby instalment payment not yet tied to one of the owner's instalments: the engine links it alone only on an exact match.
@@ -77,8 +79,9 @@ struct MoneyMessagesReading: Equatable {
     var statements: [MoneyMessageStatement]
     var drafts: [MoneyMessageDraft]
     var looks: [MoneyMessageLook]
-    /// money.confirmClear takes at most 100 ids; a longer paste is confirmed in more than one press.
-    var clearIDs: [UUID] { Array(drafts.filter(\.clear).map(\.id).prefix(100)) }
+    /// Every row ready for a one-tap approval, in list order and never shortened: the ticks are matched against all of them, and
+    /// `BatchApproval.plan` applies money.confirmClear's limit afterwards (review 02 ٧).
+    var readyIDs: [UUID] { drafts.filter(\.clear).map(\.id) }
 }
 
 extension AppMoneyService {
@@ -132,7 +135,9 @@ extension AppMoneyService {
         func accountName(_ id: UUID?) -> String? { accounts.first { $0.id == id }?.name }
         let confirmable = MoneyMutationHandler.confirmableAsRead(rows.filter { $0.reviewState == "needsLook" }.map(\.id), container: app.container, now: now)
         var drafts: [MoneyMessageDraft] = []
-        let disagreements = (try? MoneyDraftRecheck.disagreements(in: context, timeZone: zone, home: home)) ?? [:]
+        // Review 02 ٦: «متطابق», «مختلف» and «تعذّر الفحص» stay three answers; a failed check never reads as «no disagreement».
+        let checks: [UUID: MoneyDraftRecheck.Outcome], checkFailed: Bool
+        do { checks = try MoneyDraftRecheck.review(in: context, home: home); checkFailed = false } catch { checks = [:]; checkFailed = true }
         // The merchant learning index is built once per read, not once per row.
         let learnAfter = Int((try? SettingsStore(context: context).value(for: "mal.merchantLearnAfter").number) ?? 3)
         let learning = MerchantCategoryLearning.makeIndex(samples: try repo.confirmedTransactions().map { row in
@@ -161,8 +166,9 @@ extension AppMoneyService {
                 let entered = (try? repo.enteredRate(for: row.currency, at: row.eventAt, home: row.homeCurrency)) ?? (try? repo.enteredRate(for: row.currency, at: now, home: row.homeCurrency))
                 needsRate = tripRate == nil && entered == nil
             }
-            let disagreement = disagreements[row.id]
-            let clear = row.reviewState == "needsLook" && resolvable && !incomingBankDraft && !big && !needsRate && disagreement == nil
+            let disagreement = checks[row.id]?.disagreement
+            let unchecked = checks[row.id] == .unchecked || (checkFailed && row.source == "bank" && row.messageID != nil)
+            let clear = row.reviewState == "needsLook" && resolvable && !incomingBankDraft && !big && !needsRate && disagreement == nil && !unchecked
                 && (row.kind != "expense" || bigFrom != nil) && row.currency == home
             let usual = row.categoryID == nil ? learning.result(for: row.merchant ?? row.counterparty ?? "", threshold: learnAfter).suggestedCategoryID : nil
             let salarySuggestion = incomingBankDraft && SalarySourceMatcher.matches(row.counterparty, learnedKeys: learnedSalarySources)
@@ -176,7 +182,7 @@ extension AppMoneyService {
                 canCategorize: ["expense", "fee", "withdrawal"].contains(row.kind) && !categories.isEmpty, isSalary: row.kind == "salary",
                 isIncomingBankDraft: incomingBankDraft, isSalarySuggestion: salarySuggestion,
                 isBigExpense: big && row.kind == "expense" && !row.ignoredFromBudget && row.obligationID == nil, needsRate: needsRate,
-                suggestedCategoryID: usual, suggestedCategoryName: usualName, disagreement: disagreement, refund: refundLink,
+                suggestedCategoryID: usual, suggestedCategoryName: usualName, disagreement: disagreement, amountUnchecked: unchecked, refund: refundLink,
                 needsInstalmentLink: row.kind == "repayment" && row.installmentID == nil))
         }
         drafts.sort { $0.clear == $1.clear ? $0.at > $1.at : !$0.clear }

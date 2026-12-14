@@ -9,9 +9,11 @@ public enum MoneyCommandPayload {
         "money.confirmTransaction", "money.deleteTransaction", "money.saveAccount", "money.saveCard", "money.accruePlans", "money.setReserveGoal", "money.repayEnvelopeNow", "money.setEnvelopeSaving", "money.adoptRepayment",
         "money.applyStatement", "money.ignoreMessage", "money.removeAccount", "money.confirmClear", "money.markVisit", "money.seedCategories", "money.rereadStoredMessages",
         "money.categorize", "money.saveMerchantRule", "money.forgetMerchantRule", "money.confirmSalary", "money.saveObligation", "money.editObligation", "money.renameEnvelope", "money.setCategoryLimit", "money.setCategoryPreferredCard", "money.setBudgetExclusion", "money.reconcile", "money.setCardCashback", "money.distributeBigExpense", "money.configureTrip", "money.fundTrip", "money.repriceTrip", "money.saveZakat", "money.prepareGoal", "money.logTransfer", "money.moveEnvelope", "money.attachTail", "money.dismissDue", "money.linkRefund",
-        "money.setCurrencyRate", "money.editTransaction", "money.logIncome", "money.saveCategory", "money.removeCategory"]
+        "money.setCurrencyRate", "money.editTransaction", "money.logIncome", "money.saveCategory", "money.removeCategory", "money.adoptReading"]
     /// §7.5 maxRepayCycles: the longest salary repayment (the envelope sheet offers 1–6).
     public static let maxRepaySalaries = 12
+    /// money.confirmClear: the most rows one press approves (review 02 ٧: the inbox counts what stays for the next press).
+    public static let maxConfirmClear = 100
     /// M5-X00: the budget-ignore stamp's optional reason.
     public static let maxReasonLength = 120
     public static let maxObligationInstallments = 120
@@ -108,9 +110,9 @@ public enum MoneyCommandPayload {
         case "money.setEnvelopeSaving": return Set(p.keys) == ["id", "amountMinor", "expectedMinor"] && id("id") && integer(p["expectedMinor"]) != nil && (integer(p["amountMinor"]).map { $0 >= 0 } ?? false)
         case "money.adoptRepayment": return Set(p.keys) == ["id", "debtMinor", "salaries"] && id("id") && positive("debtMinor") && (integer(p["salaries"]).map { (1...maxRepaySalaries).contains($0) } ?? false)
         case "money.repayEnvelopeNow": return Set(p.keys) == ["id", "source", "debtMinor"] && id("id") && choices("source", ["surplus", "reserve"]) && positive("debtMinor")
-        case "money.applyStatement", "money.ignoreMessage", "money.removeAccount": return Set(p.keys) == ["id"] && id("id")
+        case "money.applyStatement", "money.ignoreMessage", "money.removeAccount", "money.adoptReading": return Set(p.keys) == ["id"] && id("id")
         case "money.confirmClear":
-            guard Set(p.keys) == ["ids"], case .array(let rows) = p["ids"], !rows.isEmpty, rows.count <= 100 else { return false }
+            guard Set(p.keys) == ["ids"], case .array(let rows) = p["ids"], !rows.isEmpty, rows.count <= maxConfirmClear else { return false }
             let ids = rows.compactMap { if case .string(let raw) = $0 { UUID(uuidString: raw) } else { nil } }
             return ids.count == rows.count && Set(ids).count == ids.count
         case "money.accruePlans", "money.markVisit", "money.seedCategories", "money.rereadStoredMessages": return p.isEmpty

@@ -50,6 +50,7 @@ struct DiaryDayOneImportView: View {
                     else {
                         if let saved { resumeCard(saved) }
                         picker
+                        DiaryAttachmentGapsEntry(app: app)
                     }
                     if let failure { Text(failure).font(MadarTypography.caption()).foregroundStyle(theme.ink).padding(14).frame(maxWidth: .infinity, alignment: .leading).background(theme.surface, in: .rect(cornerRadius: 14)).accessibilityIdentifier("dayone-failure") }
                 }.padding(.horizontal, 21).padding(.top, 4).padding(.bottom, 32)
@@ -244,6 +245,7 @@ struct DiaryDayOneImportView: View {
                             .font(DiaryType.label).foregroundStyle(theme.color("ink3Text")).fixedSize(horizontal: false, vertical: true)
                     }.accessibilityElement(children: .combine).accessibilityIdentifier("dayone-done-left-in-export")
                 }
+                DiaryAttachmentGapsEntry(app: app, batch: r.batchID)
                 if let read = r.summary.mediaBytesRead, let stored = r.summary.mediaBytesStored, read > 0 {
                     Divider().overlay(theme.line)
                     row("المرفقات في دفترك", read - stored >= 1_000_000 ? "\(DayOneImportText.bytes(stored, digits: digits)) بدل \(DayOneImportText.bytes(read, digits: digits))" : DayOneImportText.bytes(stored, digits: digits))

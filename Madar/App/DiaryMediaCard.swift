@@ -12,10 +12,8 @@ struct DiaryMediaCard: View {
     @Bindable var app: AppSession
     let media: DiaryDisplayMedia
     let transcript: String
-    var missingCount = 1
-    /// A missing photo was put back from the Photos library: the page reads its day again.
+    /// A missing attachment was put back (Photos library or an export): the page reads its day again.
     var onFilled: (() -> Void)? = nil
-    @State private var findingPhoto = false
     /// The day page opens its photo viewer (swipe through the day, comment); elsewhere a photo opens on its own.
     var openPhoto: ((DiaryDisplayMedia) -> Void)? = nil
     /// Re-reads the day's attachments (the page reloads; a file that arrived from iCloud or became readable shows up).
@@ -133,40 +131,9 @@ struct DiaryMediaCard: View {
             } else if media.kind == "video", let url = media.fileURL {
                 // The poster and the duration sit on the page; the tap opens the in-app viewer, not a one-off file preview.
                 DiaryVideoTile(media: media) { videoOpen = .init(url: url) }
-            } else if media.kind == "unavailable" {
-                // The rest of the day stays usable; this card says why the file is not here and offers one retry.
-                VStack(alignment: .leading, spacing: 6) {
-                    Label(media.availability == "waitingCloud" ? "ينتظر تنزيله من iCloud" : "تعذّرت قراءة هذا المرفق على هذا الجهاز",
-                          systemImage: media.availability == "waitingCloud" ? "icloud.and.arrow.down" : "exclamationmark.triangle")
-                        .font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk)
-                    if let onRetry {
-                        Button { onRetry() } label: {
-                            Label("أعِد المحاولة", systemImage: "arrow.clockwise").font(DiaryType.label).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(Rectangle())
-                        }.buttonStyle(.madarPlain).accessibilityIdentifier("diary-media-retry-" + media.id.uuidString)
-                    }
-                }
-                .padding(.horizontal, 14).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
-                .overlay { RoundedRectangle(cornerRadius: 12).stroke(theme.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3])) }
-                .accessibilityElement(children: .contain).accessibilityIdentifier("diary-media-unavailable")
-            } else if media.kind == "missing" {
-                // N01: the export referenced this file but the entry has no copy of it. Never invented; a photo can be looked for in
-                // the Photos library by the entry's time (owner, 10 Dec 2026), and a fresh export fills it on its own.
-                VStack(alignment: .leading, spacing: 6) {
-                    Label(missingText, systemImage: "photo.badge.exclamationmark")
-                        .font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk)
-                    if media.contentType == "photo" {
-                        Button { findingPhoto = true } label: {
-                            Label(missingCount > 1 ? "ابحث عن الأولى في صورك" : "ابحث عنها في صورك", systemImage: "magnifyingglass")
-                                .font(DiaryType.label).foregroundStyle(theme.accent).frame(minHeight: 40).contentShape(Rectangle())
-                        }.buttonStyle(.madarPlain).accessibilityIdentifier("diary-missing-find")
-                    }
-                }
-                .padding(.horizontal, 14).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
-                .overlay { RoundedRectangle(cornerRadius: 12).stroke(theme.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3])) }
-                .accessibilityElement(children: .contain).accessibilityIdentifier("diary-media-missing")
-                .sheet(isPresented: $findingPhoto) {
-                    DiaryMissingPhotoSheet(app: app, media: media, filled: { onFilled?() }).environment(\.roomTheme, theme)
-                }
+            } else if media.kind == "unavailable" || media.kind == "missing" {
+                // Owner, 13 Dec 2026: one quiet slot in the attachment's own place, its own reason under it, and the way to bring it back.
+                DiaryMediaGapSlot(app: app, media: media, onRetry: onRetry, onFilled: onFilled)
             } else {
                 Button { open() } label: { Label(media.kind == "video" ? "افتح المقطع" : "افتح المرفق", systemImage: media.kind == "video" ? "play.rectangle" : "doc").font(MadarTypography.caption()).padding(.horizontal, 14).frame(minHeight: 44).background(theme.surface, in: .rect(cornerRadius: 10)).overlay { RoundedRectangle(cornerRadius: 10).stroke(theme.line) } }
                     .buttonStyle(.madarPlain).accessibilityIdentifier("diary-media-" + media.id.uuidString)
@@ -204,13 +171,6 @@ struct DiaryMediaCard: View {
     }
     private func seconds(_ n: Int) -> String {
         DiaryDurationFormat.elapsed(n, digits: AppDiaryService(app: app).digits)
-    }
-    private var missingText: String {
-        let digits = AppDiaryService(app: app).digits
-        guard missingCount > 1 else { return media.contentType == "photo" ? "صورة لم تصل مع الاستيراد" : (["audio": "تسجيل صوتي", "video": "مقطع"][media.contentType] ?? "مرفق") + " لم يصل مع الاستيراد" }
-        let noun = media.contentType == "photo" ? arabicCount(missingCount, ["صورة واحدة", "صورتان", "صور", "صورة"], digits)
-            : arabicCount(missingCount, ["مرفق واحد", "مرفقان", "مرفقات", "مرفقًا"], digits)
-        return noun + (missingCount == 2 ? (media.contentType == "photo" ? " لم تصلا" : " لم يصلا") : " لم تصل") + " مع الاستيراد"
     }
     private func togglePlayback() {
         do {

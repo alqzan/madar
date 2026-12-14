@@ -58,6 +58,9 @@ public struct DayOneBatchSummary: Codable, Equatable, Sendable {
     /// P4: files that could neither be shrunk nor kept (a failed transcode above 1 GB). Their rows say «missing»; the summary lists
     /// them as «بقي في تصدير داي ون».
     public var leftInExport: [Missing]? = nil
+    /// Media key → why this import left it without a file (`MediaGapReason` raw value). Kept across the runs of one batch; a key whose
+    /// file arrived later is removed. Owner 13 Dec 2026: one reason per gap instead of one phrase for all.
+    public var mediaReasons: [String: String]? = nil
     /// P4: bytes of the originals this batch read, and of what the diary keeps of them.
     public var mediaBytesRead: Int? = nil
     public var mediaBytesStored: Int? = nil
@@ -135,7 +138,11 @@ public struct DayOneReceipt: Equatable, Sendable {
     /// Media rows as plain values: live ones by sourceID, tombstones by id. Only these columns are fetched, so a store that still
     /// holds inline legacy media never loads their bytes here.
     struct MediaState { let id: UUID; let state: String; let storage: String; let sha256: String; let size: Int }
-    struct MediaSnapshot { var live: [String: MediaState] = [:]; var tombstoned: [UUID: Date] = [:] }
+    struct MediaSnapshot {
+        var live: [String: MediaState] = [:]; var tombstoned: [UUID: Date] = [:]
+        /// The live row for a reference: by its key, else by the identifier an earlier, md5-less export keyed it by.
+        func row(for ref: DayOneMediaRef) -> MediaState? { live[ref.key] ?? ref.identifierAlias.flatMap { live[$0] } }
+    }
     static func mediaSnapshot(_ context: ModelContext) throws -> MediaSnapshot {
         var descriptor = FetchDescriptor<Media>()
         descriptor.propertiesToFetch = [\.id, \.sourceID, \.state, \.storage, \.sha256, \.sizeBytes, \.deletedAt, \.mergedInto]
@@ -200,9 +207,9 @@ public struct DayOneReceipt: Equatable, Sendable {
         if !resumable.isEmpty {
             let current = try mediaSnapshot(context)
             for (key, ref) in resumable where media[key] == nil {
-                if let row = current.live[key], complete(row, store: store) { continue }
+                if let row = current.row(for: ref), complete(row, store: store) { continue }
                 let stable = StableIdentity.uuid(for: "DayOneMedia:" + key)
-                if current.live[key] == nil, let deletedAt = current.tombstoned[stable], !revivable(deletedAt, undone[stable]) { continue }
+                if current.row(for: ref) == nil, let deletedAt = current.tombstoned[stable], !revivable(deletedAt, undone[stable]) { continue }
                 media[key] = ref
             }
         }
@@ -213,7 +220,7 @@ public struct DayOneReceipt: Equatable, Sendable {
             if !ref.found { preview.mediaMissing[ref.kind, default: 0] += 1; continue }
             preview.mediaFound[ref.kind, default: 0] += 1; preview.mediaBytes += ref.size
             // An empty member has nothing to estimate (and the policy's rate maths divides by its size).
-            if let current = snapshot.live[ref.key], complete(current, store: store) { preview.mediaAlreadyHere += 1 } else if ref.size > 0 { facts.append(ref.transcodeFacts) }
+            if let current = snapshot.row(for: ref), complete(current, store: store) { preview.mediaAlreadyHere += 1 } else if ref.size > 0 { facts.append(ref.transcodeFacts) }
         }
         if !facts.isEmpty { preview.estimate = ImportPreflight.estimate(facts, settings: settings) }
         preview.tags = tags; preview.projects = firsts
@@ -226,7 +233,10 @@ public struct DayOneReceipt: Equatable, Sendable {
     /// The running video export was cancelled because the import paused: redo this item after the pause.
     private struct ItemInterrupted: Error {}
     struct WorkItem { let ref: DayOneMediaRef; let key: String; let rowID: UUID; let note: DayOneBatchSummary.Missing }
-    struct Outcome { let item: WorkItem; let file: (sha256: String, size: Int)?; let contentType: String; let durationS: Int?; let leftInExport: Bool }
+    struct Outcome {
+        let item: WorkItem; let file: (sha256: String, size: Int)?; let contentType: String; let durationS: Int?; let leftInExport: Bool
+        var reason: MediaGapReason? = nil
+    }
 
     /// Compatibility entry point: one context for every batch, and a `(done, total)` progress.
     public static func commit(_ plan: DayOnePlan, archive: some DayOneArchive, fileName: String, fileHash: String, choice: DayOneMerge.Choice = .automatic,
@@ -280,18 +290,29 @@ public struct DayOneReceipt: Equatable, Sendable {
             for entry in contentWriting + resuming { for ref in entry.media where owner[ref.key] == nil { owner[ref.key] = entry.sourceID } }
             let snapshot = try mediaSnapshot(context), undone = try undoneRows(context)
             var seen = Set<String>()
-            let incomplete = resuming.flatMap(\.media).filter { ref in !(snapshot.live[ref.key].map { complete($0, store: store) } ?? false) }
+            let incomplete = resuming.flatMap(\.media).filter { ref in !(snapshot.row(for: ref).map { complete($0, store: store) } ?? false) }
             let refs = (contentWriting.flatMap(\.media) + incomplete).filter { seen.insert($0.key).inserted }
             for ref in refs {
                 let key = ref.key, stable = StableIdentity.uuid(for: "DayOneMedia:" + key)
                 let note = DayOneBatchSummary.Missing(kind: ref.kind, key: key, entry: owner[key] ?? "")
-                if let current = snapshot.live[key], complete(current, store: store) || !ref.found {
-                    if current.state == "ok" { summary.mediaFound[ref.kind, default: 0] += 1 } else { summary.missing.append(note) }
+                // An attachment an earlier export named only by its identifier (no md5) is the same row when this export names its md5.
+                if let current = snapshot.row(for: ref), complete(current, store: store) || !ref.found {
+                    // A row whose local file is gone is not «found» just because its state says ok.
+                    if complete(current, store: store) { summary.mediaFound[ref.kind, default: 0] += 1 }
+                    else {
+                        summary.missing.append(note)
+                        if current.state == "missing" { summary.setReason(.absent(ref), for: key) }
+                    }
                     continue
                 }
                 // Deleted by the owner: not linked again (§11). Only an undone import's own tombstone comes back.
-                if snapshot.live[key] == nil, let deletedAt = snapshot.tombstoned[stable], !revivable(deletedAt, undone[stable]) { continue }
-                work.append(.init(ref: ref, key: key, rowID: snapshot.live[key]?.id ?? stable, note: note))
+                if snapshot.row(for: ref) == nil {
+                    if let deletedAt = snapshot.tombstoned[stable], !revivable(deletedAt, undone[stable]) { continue }
+                    // Deleted by the owner while it was keyed by its identifier: still deleted.
+                    if let alias = ref.identifierAlias, let deletedAt = snapshot.tombstoned[StableIdentity.uuid(for: "DayOneMedia:" + alias)],
+                       !revivable(deletedAt, undone[StableIdentity.uuid(for: "DayOneMedia:" + alias)]) { continue }
+                }
+                work.append(.init(ref: ref, key: key, rowID: snapshot.row(for: ref)?.id ?? stable, note: note))
             }
         }
         progress.total = work.count
@@ -323,10 +344,11 @@ public struct DayOneReceipt: Equatable, Sendable {
                     row.updatedAt = StableIdentity.monotonic(now: now, previous: row.updatedAt)
                     if let file = outcome.file {
                         row.attachFile(sha256: file.sha256, size: file.size); row.contentType = outcome.contentType; row.durationS = outcome.durationS; row.state = "ok"
-                        summary.mediaFound[ref.kind, default: 0] += 1
+                        summary.mediaFound[ref.kind, default: 0] += 1; summary.setReason(nil, for: outcome.item.key)
                     } else {
                         row.clearContent(keepingHash: false); row.contentType = ref.contentType; row.durationS = ref.durationS; row.state = "missing"
                         if outcome.leftInExport { summary.leftInExport = (summary.leftInExport ?? []) + [outcome.item.note] } else { summary.missing.append(outcome.item.note) }
+                        summary.setReason(outcome.reason ?? (outcome.leftInExport ? .notConverted : .absent(ref)), for: outcome.item.key)
                     }
                 }
                 summary.mediaBytesRead = progress.bytesRead; summary.mediaBytesStored = progress.bytesStored
@@ -436,7 +458,7 @@ public struct DayOneReceipt: Equatable, Sendable {
                     let action = preview.actions[entry.sourceID]!
                     let resolved = env.key(entry)
                     @MainActor func fill(_ row: Entry) {
-                        row.text = entry.text; row.textFormat = "markdown"; row.attachmentMediaIDs = entry.media.compactMap { mediaIDs[$0.key] }
+                        row.text = entry.text; row.textFormat = "markdown"; row.attachmentMediaIDs = entry.media.compactMap { mediaIDs[$0.key] ?? $0.identifierAlias.flatMap { mediaIDs[$0] } }
                         row.tags = entry.tags
                         row.projectID = entry.tags.first.flatMap { projectIDs[$0] } ?? row.projectID
                         row.place = entry.place; row.lat = entry.latitude; row.lon = entry.longitude
@@ -533,10 +555,12 @@ public struct DayOneReceipt: Equatable, Sendable {
     }
 
     /// One item: stream → measure → decide → shrink or keep → into the store. Never touches the database.
+    /// `opens`, when given, must accept the extracted original before anything is kept (a restore checks every file it brings in).
     static func process(_ item: WorkItem, archive: some DayOneArchive, media: DayOneMediaPipeline, control: DayOneImportControl,
-                        progress: DayOneImportProgress) async throws -> Outcome {
+                        progress: DayOneImportProgress, opens: (@Sendable (URL) async -> Bool)? = nil) async throws -> Outcome {
         let ref = item.ref, store = media.store, settings = media.settings
-        guard let path = ref.path else { return Outcome(item: item, file: nil, contentType: ref.contentType, durationS: ref.durationS, leftInExport: false) }
+        func gap(_ reason: MediaGapReason) -> Outcome { Outcome(item: item, file: nil, contentType: ref.contentType, durationS: ref.durationS, leftInExport: false, reason: reason) }
+        guard let path = ref.path else { return gap(.absent(ref)) }
         var fallback = ref.transcodeFacts
         let ext = fallback.fileExtension.isEmpty ? "bin" : fallback.fileExtension
         let input = try store.newIncomingURL().appendingPathExtension(ext)
@@ -545,8 +569,11 @@ public struct DayOneReceipt: Equatable, Sendable {
         do { extracted = try await Task.detached(priority: .utility) { try archive.extractMember(path, to: input) }.value }
         catch is ZIPReaderError {
             // This member is damaged in the export (CRC, truncated stream): the entry keeps a «missing» attachment, as before P4.
-            return Outcome(item: item, file: nil, contentType: ref.contentType, durationS: ref.durationS, leftInExport: false)
+            return gap(.damagedInExport)
         }
+        // An empty member has nothing to show: it stays a gap with its reason instead of an «ok» row with no picture.
+        guard extracted.bytes > 0 else { return gap(.emptyInExport) }
+        if let opens, !(await opens(input)) { return gap(.doesNotOpen) }
         fallback.bytes = extracted.bytes
         let transcoder = media.transcoder, probed = fallback
         let facts = await Task.detached(priority: .utility) { await transcoder.probe(input, fallback: probed) }.value
@@ -582,7 +609,7 @@ public struct DayOneReceipt: Equatable, Sendable {
         catch {
             switch MediaTranscodePolicy.decideOnFailure(facts, settings: settings) {
             case .keepOriginal: return try keepOriginal()
-            default: return Outcome(item: item, file: nil, contentType: ref.contentType, durationS: ref.durationS, leftInExport: true)
+            default: return Outcome(item: item, file: nil, contentType: ref.contentType, durationS: ref.durationS, leftInExport: true, reason: .notConverted)
             }
         }
     }
@@ -673,4 +700,17 @@ public struct DayOneReceipt: Equatable, Sendable {
     }
 
     static func normalized(_ name: String) -> String { name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+}
+
+extension DayOneBatchSummary {
+    mutating func setReason(_ reason: MediaGapReason?, for key: String) {
+        var reasons = mediaReasons ?? [:]
+        reasons[key] = reason?.rawValue
+        mediaReasons = reasons.isEmpty ? nil : reasons
+    }
+}
+
+extension DayOneMediaRef {
+    /// The identifier, when it differs from the key (the export names an md5): the key an md5-less export gave the same attachment.
+    var identifierAlias: String? { identifier.flatMap { $0.isEmpty || $0 == key ? nil : $0 } }
 }

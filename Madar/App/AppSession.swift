@@ -1108,7 +1108,14 @@ final class AppSession {
 #endif
         let now = prayerNow()
         let result = try await bus.execute(.init(commandID: id, name: name, payload: .object(payload), issuedAt: now), now: now)
-        guard result.status == .applied || result.status == .duplicate else { throw DataError.invalidValue(result.reason ?? "money command") }
+        guard result.status == .applied || result.status == .duplicate else {
+            // Review 02 ٦: the two refusals that protect a disputed figure say what to do, in Arabic.
+            switch result.reason {
+            case "amountDisputed": throw DataError.invalidValue("المبلغ المحفوظ يختلف عن نص الرسالة؛ راجع المبلغ أولًا. لم يُعتمد شيء.")
+            case "amountUnchecked": throw DataError.invalidValue("تعذّر فحص المبلغ من رسالة البنك؛ لم يُعتمد شيء.")
+            default: throw DataError.invalidValue(result.reason ?? "money command")
+            }
+        }
         if result.status == .applied {
             // The command is committed: a failed refresh must not read as a failed save, or a retry with a new ID records it twice.
             do { try reload(domains: .money); try publishSnapshot() } catch { errorMessage = "حُفظ التغيير، لكن تعذّر تحديث العرض. أغلق الصفحة وافتحها مرة أخرى." }

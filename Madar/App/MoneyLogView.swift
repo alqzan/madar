@@ -35,6 +35,11 @@ struct MoneyLogView: View {
     private var service: AppMoneyService { .init(app: app) }
     private var visible: Bool { revealed || !app.bool("core.hideMoneyUntilTouch") }
     private func amount(_ n: Int) -> String { visible ? service.amount(n) : "•••" }
+    /// Review 02 ١٠: a movement whose home figure is unknown shows its own amount and currency, never «٠».
+    private func amount(_ row: MoneyLogMovement) -> String {
+        guard let unknown = row.unknownHome else { return amount(row.amountMinor) }
+        return visible ? service.amount(unknown.minor, currency: unknown.currency) + " " + service.currencyName(unknown.currency) : "•••"
+    }
     private var chosen: MoneyLogDay? {
         guard let reading else { return nil }
         return reading.arcadeDays.first { $0.day == selected } ?? reading.days.last { $0.day <= reading.today } ?? reading.days.first
@@ -238,7 +243,7 @@ struct MoneyLogView: View {
                         VStack(alignment: .leading, spacing: 7) {
                             HStack { Text(row.title).font(MadarTypography.body()).bold(); Spacer(minLength: 2); Text(service.time(row.at)).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk) }
                             HStack(alignment: .center, spacing: 4) {
-                                Text(figure: amount(row.amountMinor)).font(.custom("thmanyahserifdisplay-Bold", size: 25, relativeTo: .title2)).lineLimit(1).minimumScaleFactor(0.7)
+                                Text(figure: amount(row)).font(.custom("thmanyahserifdisplay-Bold", size: 25, relativeTo: .title2)).lineLimit(1).minimumScaleFactor(0.7)
                                 Spacer(minLength: 2)
                                 Text(row.budgetLabel).font(MadarTypography.fine()).foregroundStyle(row.confirmed ? theme.color("surplusText") : theme.secondaryInk).lineLimit(1).padding(.horizontal, 7).padding(.vertical, 3).overlay { Capsule().stroke(row.confirmed ? theme.color("surplusText") : theme.line, lineWidth: 1) }
                             }
@@ -316,7 +321,7 @@ struct MoneyLogView: View {
                                 Text(row.category + "، " + row.payment).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
                             }
                             Spacer(minLength: 4)
-                            Text(figure: amount(row.amountMinor)).font(MadarTypography.cardTitle()).lineLimit(1).minimumScaleFactor(0.7)
+                            Text(figure: amount(row)).font(MadarTypography.cardTitle()).lineLimit(1).minimumScaleFactor(0.7)
                         }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(theme.surface)
                             .overlay(alignment: .top) { Rectangle().fill(row.confirmed ? theme.color("surplusText") : theme.secondaryInk).frame(height: 3) }
                     }.buttonStyle(.madarPlain).accessibilityIdentifier("money-log-search-result-" + row.id.uuidString)

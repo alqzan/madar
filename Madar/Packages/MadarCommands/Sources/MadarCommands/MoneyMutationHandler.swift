@@ -8,6 +8,10 @@ import MadarPrayer
 public enum MoneyCommandError: String, Error, Sendable {
     case missingRow, invalidAmount, invalidCurrency, missingRate, ambiguousAccount, cardKindRequired
     case invalidSplit, invalidReference, alreadyConfirmed, salaryNeedsCycleConfirmation, undoSuperseded
+    /// Review 02 ٦: the stored figures disagree with what the bank message reads now; «راجع المبلغ» first.
+    case amountDisputed
+    /// Review 02 ٦: the draft's own bank message could not be read back, so nothing confirms it as read.
+    case amountUnchecked
 }
 
 public struct MoneyParsedFields: Codable, Sendable, Equatable {
@@ -472,6 +476,8 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
             if row.name != name { row.name = name; try touch(row, now, writer) }
         case "money.confirmSalary":
             try confirmSalary(p, command: id, context: context, now: now, writer: writer)
+        case "money.adoptReading":
+            try adoptReading(p, context: context, now: now, writer: writer)
         case "money.confirmClear":
             // «اعتمد الواضح»: one receipt and one undo for every listed draft; any refusal rejects all (rollback).
             guard case .array(let values) = p["ids"] else { throw MoneyCommandError.invalidReference }
@@ -1165,6 +1171,8 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
     /// with its frozen policy, moves the salary day's movements into it, funds the plans and confirms the salary.
     private static func confirmSalary(_ p: [String: MadarCore.JSONValue], command: UUID, context: ModelContext, now: Date, writer: String) throws {
         guard let salaryID = uuid(p, "id") else { throw MoneyCommandError.missingRow }
+        // Review 02 ٦: no cycle opens on a disputed salary figure.
+        try requireAgreement(try transaction(salaryID, context), context: context)
         let override: SalaryRemainder? = switch optionalText(p, "remainderTo") { case "surplus": .surplusThenReserve; case "reserve": .reserve; default: nil }
         var reading = try MoneyRepository(context: context).salaryOpening(salaryID: salaryID, newCycleID: command, remainderOverride: override)
         if let oldID = reading.closingCycleID, let old = try MoneyRepository(context: context).cycle(at: reading.salaryAt.addingTimeInterval(-0.001)), old.id == oldID {
@@ -1221,9 +1229,46 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
             return (try? confirm(row, payload: [:], commandID: UUID(), context: context, now: now, writer: "dryRun")) != nil
         })
     }
+    /// Review 02 ٦: every confirming path (one row, «اعتمد الواضح», a big expense, a salary, the dry run behind «الواضح») refuses a bank
+    /// draft whose stored figures differ from its message, or whose message cannot be read back. A manual movement has no second source.
+    static func requireAgreement(_ row: MoneyTransaction, context: ModelContext) throws {
+        guard row.source == "bank", row.messageID != nil else { return }
+        let home = try SettingsStore(context: context).value(for: "core.currency").string ?? "SAR"
+        switch MoneyDraftRecheck.check(row, context: context, home: home, lookups: try BankLookups(context)) {
+        case .matched: return
+        case .differs: throw MoneyCommandError.amountDisputed
+        case .unchecked: throw MoneyCommandError.amountUnchecked
+        }
+    }
+    /// «راجع المبلغ» → «اعتمد المقروء»: the owner's explicit choice of the amount and currency the message reads now. The draft stays
+    /// unconfirmed (its own flow follows: salary, big expense, category…); nothing is rewritten without this command, and it is undoable.
+    private static func adoptReading(_ p: [String: MadarCore.JSONValue], context: ModelContext, now: Date, writer: String) throws {
+        let row = try transaction(uuid(p, "id"), context)
+        guard row.reviewState != "ok", row.source == "bank", let messageID = row.messageID,
+              let message = try context.fetch(FetchDescriptor<BankMessage>(predicate: #Predicate { $0.id == messageID })).first(where: { live($0) }) else { throw MoneyCommandError.invalidReference }
+        let home = try SettingsStore(context: context).value(for: "core.currency").string ?? "SAR", lookups = try BankLookups(context)
+        guard case .differs(let found) = MoneyDraftRecheck.check(row, context: context, home: home, lookups: lookups), found.adoptable,
+              let amount = found.readMinor, amount > 0, amount <= 9_007_199_254_740_991, let code = found.readCurrency else { throw MoneyCommandError.invalidReference }
+        try currency(code)
+        let fresh = try MoneyDraftRecheck.freshReading(of: message, context: context, home: home, lookups: lookups)
+        row.amountMinor = amount; row.currency = code; row.rateAtTime = nil; row.rateSource = nil
+        // The home amount as the intake derives it: the bank's own riyal figure, the trip's rate, an entered rate; else unknown (0 is never shown).
+        row.homeAmountMinor = code == row.homeCurrency ? amount : 0
+        if code != row.homeCurrency, let stated = fresh.statedHomeMinor, stated > 0 {
+            row.homeAmountMinor = stated; row.rateAtTime = try FX.impliedRate(amountMinor: amount, currency: code, homeMinor: stated, home: row.homeCurrency); row.rateSource = "message"
+        } else if code != row.homeCurrency, let trip = try MoneyRepository(context: context).trip(at: row.eventAt), trip.currency == code, let rate = trip.fxRateToHome {
+            row.rateAtTime = rate; row.rateSource = "trip"; row.homeAmountMinor = try FX.homeAmount(amountMinor: amount, currency: code, rate: rate, home: row.homeCurrency)
+        } else if code != row.homeCurrency, let rate = try MoneyRepository(context: context).enteredRate(for: code, at: row.eventAt, home: row.homeCurrency)
+                    ?? MoneyRepository(context: context).enteredRate(for: code, at: now, home: row.homeCurrency) {
+            row.rateAtTime = rate; row.rateSource = "manual"; row.homeAmountMinor = try FX.homeAmount(amountMinor: amount, currency: code, rate: rate, home: row.homeCurrency)
+        }
+        try touch(row, now, writer)
+        message.parsedJSON = try JSONEncoder().encode(MoneyParsedFields(fresh)); message.parseVersion = BankMessageParser.version; try touch(message, now, writer)
+    }
     private static func confirm(_ row: MoneyTransaction, payload p: [String: MadarCore.JSONValue], commandID: UUID, context: ModelContext, now: Date, writer: String,
                                 checkpoint: (@MainActor (MoneyWriteCheckpoint) throws -> Void)? = nil) throws {
         guard row.kind != "salary" else { throw MoneyCommandError.salaryNeedsCycleConfirmation }
+        try requireAgreement(row, context: context)
         for (key, setter) in [
             ("fromAccountID", { row.fromAccountID = $0 }), ("toAccountID", { row.toAccountID = $0 }),
             ("cardID", { row.cardID = $0 }), ("relatedTransactionID", { row.relatedTransactionID = $0 }),
@@ -1268,6 +1313,12 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
         var allocations: [AllocationRow] = []
         if effect.budgetChargeMinor > 0 {
             var sources = try splitSources(p["allocations"], context)
+            // Review 02 ٩: a purchase timed inside a live trip is the trip envelope's, as the sheet showed; a split chosen for a
+            // purchase outside the trip (an older preview) is refused rather than stored against another envelope. A trip with no currency
+            // is not offered as an envelope by the sheet (it sends a big expense to its own flow), so its splits stay allowed.
+            if !sources.isEmpty, let tripID = row.tripID, try context.fetch(FetchDescriptor<Trip>()).contains(where: { $0.id == tripID && live($0) && !$0.dismissed && $0.currency != nil }) {
+                throw MoneyCommandError.invalidSplit
+            }
             if sources.isEmpty, let tripID = row.tripID,
                let trip = try context.fetch(FetchDescriptor<Trip>()).first(where: { $0.id == tripID && live($0) && !$0.dismissed }) {
                 let envelope: Envelope

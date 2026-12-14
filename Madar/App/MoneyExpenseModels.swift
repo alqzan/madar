@@ -75,15 +75,24 @@ struct MoneyExpenseReading {
     func merchantLearning(for name: String) -> MerchantCategoryLearning.Result {
         merchantLearningIndex.result(for: name, threshold: merchantLearningThreshold)
     }
+    /// The trip side of this reading, at the purchase time it was read for (review 02 ٩).
+    var entryContext: ExpenseEntry.Context { .init(homeCurrency: currency, tripCurrency: tripCurrency, tripRate: tripRate, tripEnvelopeID: tripEnvelopeID) }
 }
 
 extension AppMoneyService {
     func expenseDay(at instant: Date) throws -> GregorianDay { try DiaryLineRenderer.today(context: ModelContext(app.container), now: instant) }
-    func loadExpense(at instant: Date? = nil) throws -> MoneyExpenseReading {
-        let now = instant ?? app.prayerNow(), zone = app.activePlace.timeZone
+    /// The trip and the nearby purchases at a purchase time, without reading the rest of the sheet again.
+    func expenseContext(at event: Date) throws -> MoneyExpenseContext {
+        try MoneyExpenseContext.at(event, context: ModelContext(app.container), home: app.string("core.currency"))
+    }
+    /// Review 02 ٩: `instant` is «now» (balances, the open cycle, the latest allowed time); `eventAt` is the purchase time the owner
+    /// chose, which decides the trip, its currency, price and envelope, and the nearby movements, as `money.logExpense` stamps them.
+    func loadExpense(at instant: Date? = nil, eventAt: Date? = nil) throws -> MoneyExpenseReading {
+        let now = instant ?? app.prayerNow(), zone = app.activePlace.timeZone, event = min(eventAt ?? now, now)
         let home = try load(at: now), context = ModelContext(app.container), repo = MoneyRepository(context: context)
         let today = try DiaryLineRenderer.today(context: context, now: now)
-        let trip = try repo.trip(at: now)
+        let atEvent = try MoneyExpenseContext.at(event, context: context, home: home.currency)
+        let trip = try repo.trip(at: event)
         let accounts = try context.fetch(FetchDescriptor<Account>()).filter { $0.deletedAt == nil && $0.mergedInto == nil && $0.ownership == "mine" && $0.tracked && ($0.currency == home.currency || $0.currency == trip?.currency) }
         let cards = try context.fetch(FetchDescriptor<Card>()).filter { card in card.deletedAt == nil && card.mergedInto == nil && (card.accountID == nil || accounts.contains { $0.id == card.accountID }) }
         let cardReadings = try loadCards(at: now).cards
@@ -101,9 +110,10 @@ extension AppMoneyService {
                 reviewState: row.reviewState, isDeleted: row.deletedAt != nil, isMerged: row.mergedInto != nil)
         }
         let learningIndex = MerchantCategoryLearning.makeIndex(samples: learningSamples, liveCategoryIDs: liveCategoryIDs)
-        func methodID(_ row: MoneyTransaction) -> String? {
-            if let card = row.cardID { return "card:" + card.uuidString }
-            if let accountID = row.fromAccountID, let account = accounts.first(where: { $0.id == accountID }) {
+        func methodID(_ row: MoneyTransaction) -> String? { methodID(card: row.cardID, from: row.fromAccountID) }
+        func methodID(card: UUID?, from: UUID?) -> String? {
+            if let card { return "card:" + card.uuidString }
+            if let accountID = from, let account = accounts.first(where: { $0.id == accountID }) {
                 if account.kind == "cash" {
                     return account.currency == home.currency ? "cash" : "cash:" + account.id.uuidString
                 }
@@ -157,8 +167,8 @@ extension AppMoneyService {
         var recentCategories: [UUID] = []
         for row in used { if let id = row.categoryID, liveCategoryIDs.contains(id), !recentCategories.contains(id) { recentCategories.append(id); if recentCategories.count == 5 { break } } }
         let start = home.cycle?.startDay.date(in: zone) ?? now.addingTimeInterval(-60 * 86_400)
-        let nearby = try context.fetch(FetchDescriptor<MoneyTransaction>()).filter { $0.deletedAt == nil && $0.mergedInto == nil && ["expense", "fee"].contains($0.kind) && abs($0.eventAt.timeIntervalSince(now)) < 2 * 86_400 }
-            .map { MoneyExpenseNearby(methodID: methodID($0), amountMinor: $0.amountMinor, currency: $0.currency, at: $0.eventAt, merchant: $0.merchant ?? $0.counterparty, fromMessage: $0.messageID != nil) }
+        // Around the purchase time, not around the moment the sheet opened.
+        let nearby = atEvent.nearby.map { MoneyExpenseNearby(methodID: methodID(card: $0.cardID, from: $0.fromAccountID), amountMinor: $0.amountMinor, currency: $0.currency, at: $0.at, merchant: $0.merchant, fromMessage: $0.fromMessage) }
         return .init(currency: home.currency, cycle: home.cycle, today: today, earliest: start, methods: methods,
             defaultMethodID: recentMethod ?? methods.first(where: { $0.kind != .cash })?.id ?? methods.first?.id,
             merchants: merchants, categories: categories, recentCategoryIDs: recentCategories, envelopes: home.envelopes,
