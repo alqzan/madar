@@ -100,9 +100,18 @@ import MadarMoney
         tx.rateSource = "trip"; let cycle = try #require(try c.fetch(FetchDescriptor<Cycle>()).first); cycle.closedAt = s.now; try c.save()
         #expect(try MoneyRepository(context: ModelContext(s.container)).previewTripReprice(id: s.tripID, rate: "4", at: s.now).lines.isEmpty)
     }
-    @Test func bankStatedHomeAmountWinsOverTripPriceAndDraftKeepsItsPrice() async throws {
+    /// Codex, 14 Dec 2026 (`statedHomeIsFinal`): only a labelled final debit total settles the home amount. A bare «بما يعادل» is
+    /// an estimate, so the trip's own rate prices the draft and the printed equivalent never becomes the stored total.
+    @Test func aBareEquivalentIsAnEstimateAndTheTripRatePricesTheDraft() async throws {
         let s = try Store()
         let message = "شراء\nمن حساب *5512\nمبلغ 12.34 USD\nبما يعادل 46.30 SAR\nلدى: متجر الاختبار"
+        #expect(try await s.run("money.ingestBankMessage", ["text": .string(message), "sender": .string("Bank")]).status == .applied)
+        let row = try #require(try MoneyRepository(context: ModelContext(s.container)).pendingTransactions().first)
+        #expect(row.rateSource == "trip"); #expect(row.homeAmountMinor == 4628); #expect(row.tripID == s.tripID)
+    }
+    @Test func bankStatedHomeAmountWinsOverTripPriceAndDraftKeepsItsPrice() async throws {
+        let s = try Store()
+        let message = "شراء\nمن حساب *5512\nمبلغ 12.34 USD\nإجمالي المبلغ المخصوم 46.30 SAR\nلدى: متجر الاختبار"
         #expect(try await s.run("money.ingestBankMessage", ["text": .string(message), "sender": .string("Bank")]).status == .applied)
         let repo = MoneyRepository(context: ModelContext(s.container)), row = try #require(try repo.pendingTransactions().first)
         #expect(row.homeAmountMinor == 4630); #expect(row.rateSource == "message"); #expect(row.tripID == s.tripID)

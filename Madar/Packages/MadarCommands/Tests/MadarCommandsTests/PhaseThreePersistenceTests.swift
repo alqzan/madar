@@ -231,6 +231,8 @@ import MadarMoney
 
     @Test func feesVatAndForeignDetailsAreExposedPerTransactionAndAsTotals() async throws {
         let f = try P3Fixture(); defer { f.clean() }; try await f.setup()
+        // A parenthesized conversion is only an estimate (Codex, 14 Dec): the home amount comes from the owner's own EUR rate.
+        #expect(try await f.run("money.setCurrencyRate", ["currency": .string("EUR"), "rate": .string("4.5")]).status == .applied)
         try await f.ingest("POS International Purchases:\nVisa card: **3333\nAmount: 10.00 EUR (45.00 SAR)\nExchange Rate ≈ 4.5000\nFX Markup: 1.20 SAR\nAt: EXAMPLE SHOP\nOn: 2026-10-14 10:00")
         try await f.ingest(f.purchase("مقهى وهمي", "50.00", "2026-10-15 12:00"))
         for row in try f.context.fetch(FetchDescriptor<MoneyTransaction>()) { try await f.confirm(row) }
