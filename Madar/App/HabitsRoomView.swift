@@ -73,6 +73,8 @@ struct HabitsRoomView: View {
     #endif
     @State private var liveHealth: [UUID:Int] = [:]
     @State private var detail: HabitReading?
+    @State private var quickQuantityHabit: HabitReading?
+    @State private var quickQuantityText = ""
     @State private var editor: HabitEditorIdentity?
     @State private var pendingBahwRootRequestID: UUID?
     @State private var detailPastDayDraftPresented = false
@@ -189,6 +191,20 @@ struct HabitsRoomView: View {
             applyPendingBahwRootIfReady()
             returnToBahwYearAfterHabitRouteIfReady()
         }) { row in HabitDetailView(session:session,reading:row,pastDayDraftPresented:$detailPastDayDraftPresented,refresh:reload) { pendingEditor = .init(id:row.id,reading:row); detail=nil }.madarSheetErrorAlert(session) }
+        .alert("سجّل مقدارًا مختلفًا", isPresented: Binding(
+            get: { quickQuantityHabit != nil },
+            set: { if !$0 { quickQuantityHabit = nil; quickQuantityText = "" } }
+        )) {
+            TextField("الكمية", text: $quickQuantityText)
+                .keyboardType(.numberPad)
+                .accessibilityIdentifier("habit-custom-quantity")
+            Button("سجّل", action: saveCustomQuickQuantity)
+                .disabled(!((1...100_000).contains(customQuickQuantity ?? 0)))
+                .accessibilityIdentifier("habit-custom-quantity-save")
+            Button("إلغاء", role: .cancel) { quickQuantityHabit = nil; quickQuantityText = "" }
+        } message: {
+            Text(customQuickQuantityMessage)
+        }
     }
     private func applyPendingBahwRootIfReady() {
         guard pendingBahwRootRequestID != nil, editor == nil, pastDay == nil, !detailPastDayDraftPresented else { return }
@@ -519,6 +535,40 @@ struct HabitsRoomView: View {
         if p.met { return nil }
         return p.rule.measure == .duration ? 15 : 1
     }
+    private func canCustomizeQuickQuantity(_ row: HabitReading) -> Bool {
+        guard row.source == nil, !row.paused, !row.quitting, !completionInFlight.contains(row.id),
+              let period = row.summary.current, period.target > 0 else { return false }
+        return period.rule.measure == .count || period.rule.measure == .duration
+    }
+    private func beginCustomQuickQuantity(_ row: HabitReading) {
+        guard canCustomizeQuickQuantity(row) else { return }
+        quickQuantityText = ""
+        quickQuantityHabit = row
+    }
+    private var customQuickQuantity: Int? {
+        let text = quickQuantityText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        var normalized = ""
+        for character in text {
+            guard let digit = character.wholeNumberValue, (0...9).contains(digit) else { return nil }
+            normalized.append(String(digit))
+        }
+        return Int(normalized)
+    }
+    private var customQuickQuantityMessage: String {
+        guard let row = quickQuantityHabit, let period = row.summary.current else { return "أدخل كمية صحيحة بوحدة العادة." }
+        let standard = period.rule.measure == .duration
+            ? habitUnitCount(15, "minutes", digits)
+            : habitUnitCount(1, period.rule.unit, digits)
+        return "الضغطة السريعة تضيف " + standard + ". المقدار الذي تدخله يُسجّل لهذه المرة فقط."
+    }
+    private func saveCustomQuickQuantity() {
+        guard let row = quickQuantityHabit, canCustomizeQuickQuantity(row),
+              let amount = customQuickQuantity, (1...100_000).contains(amount) else { return }
+        quickQuantityHabit = nil
+        quickQuantityText = ""
+        complete(row, delta: amount)
+    }
     /// A once-habit's ring is its own checkbox: one circle per row, tapped to finish. Count habits keep the ring as progress and a «+».
     @ViewBuilder private func leading(_ row:HabitReading,share:Double,met:Bool,colour:Color)->some View {
         let ring = HabitRowRing(share:share,done:met,colour:colour,symbol:row.source == nil ? nil : row.symbol,glyph:row.source == nil ? row.nameGlyph : nil,water:row.isWater,manual:row.source == nil)
@@ -537,6 +587,13 @@ struct HabitsRoomView: View {
             }.buttonStyle(.madarPlain).disabled(completionInFlight.contains(row.id))
             .accessibilityLabel(quickLogLabel(row.name,p.rule.measure))
             .accessibilityIdentifier("habit-quick-"+row.id.uuidString)
+            .contextMenu {
+                if canCustomizeQuickQuantity(row) {
+                    Button { beginCustomQuickQuantity(row) } label: { Label("سجّل مقدارًا مختلفًا", systemImage: "number") }
+                        .accessibilityIdentifier("habit-custom-quantity-menu")
+                }
+            }
+            .accessibilityAction(named: Text("سجّل مقدارًا مختلفًا")) { beginCustomQuickQuantity(row) }
         }
     }
     private func quickLogLabel(_ name:String,_ measure:HabitMeasure)->String {

@@ -69,6 +69,34 @@ import MadarInbox
         XCTAssertEqual(row.title, "الماء"); XCTAssertEqual(row.glyph, "drop")
         XCTAssertEqual(row.habitID, habit.id)
     }
+    func testQuitHabitNeverExposesAWidgetQuickLogActionAfterASlip() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "WidgetQuitHabit-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let container = try MadarContainerFactory.makeLocal(at: root), app = try AppSession(container: container, groupDirectory: root)
+        try await app.applySettingsAndWait(["core.dayStart": .string("midnight")])
+        let now = app.prayerNow(), today = AppBahwService(session: app).today, context = ModelContext(container)
+        let habit = Habit(); habit.name = "عادة تركتها"; habit.startDate = today.adding(days: -1).date(in: app.activePlace.timeZone); context.insert(habit)
+        let policy = HabitPolicy(); policy.habitID = habit.id; policy.effectiveFrom = today.adding(days: -1).description
+        policy.frequency = "daily"; policy.measure = "abstain"; policy.target = 1; context.insert(policy)
+        let slip = HabitEvent(); slip.habitID = habit.id; slip.dayKey = today.description; slip.periodKey = today.description; slip.delta = 1
+        slip.eventAt = now; slip.tzID = app.activePlace.timeZoneID; slip.dayPolicy = "midnight@1"; context.insert(slip)
+        try context.save()
+
+        var draft = WidgetMakerDraft(); draft.name = "عادة"; draft.items = ["habit:" + habit.id.uuidString]
+        let defaultRows = app.widgetMakerRows(draft, at: now, readHabitReadings: {
+            try HabitRepository(context: ModelContext(container)).readings(at: now)
+        })
+        XCTAssertTrue(defaultRows.isEmpty, "The regular widget read excludes abstinence habits.")
+
+        let quittingReadings = try HabitRepository(context: ModelContext(container)).readings(at: now, includeQuitting: true)
+        XCTAssertEqual(quittingReadings.first?.summary.current?.met, false, "The fixture must represent an active, slipped habit.")
+        let rowsIncludingQuitHabits = app.widgetMakerRows(draft, at: now, readHabitReadings: { quittingReadings })
+        let row = try XCTUnwrap(rowsIncludingQuitHabits.first)
+        XCTAssertEqual(row.title, "عادة تركتها", "The status remains available in the widget.")
+        XCTAssertNil(row.habitID, "A quit habit requires its explicit slip action in the app, never a blind widget completion.")
+        let shortcuts = app.habitShortcutPayload(locked: false, at: now, periodsValidUntil: now.addingTimeInterval(900), readHabitReadings: { quittingReadings })
+        XCTAssertFalse(shortcuts.items.contains { $0.id == habit.id }, "Siri and widget shortcuts must not offer a generic completion for abstinence.")
+    }
     func testCatalogHasMetadataOnlyAndValuesRespectPrivacyAndExpiry() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "WidgetMakerSnapshot-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }

@@ -96,7 +96,7 @@ extension AppSession {
         let digits=AppBahwService(session:self,evaluationDate:now).digits
         let readings=(try? (readHabitReadings?() ?? HabitRepository(context:ModelContext(container)).readings(at:now))) ?? []
         return .init(items:readings.compactMap { r in
-            guard r.source == nil, !r.archived, !r.paused, let p=r.summary.current, p.target>0, p.rule.measure != .health else {return nil}
+            guard r.source == nil, !r.archived, !r.paused, let p=r.summary.current, p.target>0, p.rule.measure != .health, p.rule.measure != .abstain else {return nil}
             let step=p.rule.measure == .duration ? 15 : 1
             let title=p.rule.measure == .once ? "أتممتها" : p.rule.measure == .duration ? "+"+digits.string(15)+" دقيقة" : "+"+digits.string(1)+" "+(p.rule.unit.map(habitUnitName) ?? "مرة")
             return .init(id:r.id,title:r.name,stepTitle:title,step:step,periodKey:p.key,done:p.met)

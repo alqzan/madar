@@ -158,6 +158,35 @@ import UIKit
         XCTAssertTrue(progress.waitForExistence(timeout: 5))
         XCTAssertTrue(progress.label.contains("٣٠ من ٣٠"), progress.label)
     }
+    func testLongPressQuickLogAddsAnEnteredDurationAndLeavesTheDefaultTapUnchanged() throws {
+        continueAfterFailure = false
+        let app = app("partialDuration"); open(app)
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "habit-row-", "قراءة هادئة،")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), app.debugDescription); reachRow(app, row)
+        let quick = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "habit-quick-")).firstMatch
+        XCTAssertTrue(quick.waitForExistence(timeout: 5), app.debugDescription)
+        quick.press(forDuration: 1)
+        let custom = app.buttons["habit-custom-quantity-menu"]
+        XCTAssertTrue(custom.waitForExistence(timeout: 5), app.debugDescription)
+        custom.tap()
+
+        let alert = app.alerts["سجّل مقدارًا مختلفًا"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5), app.debugDescription)
+        let amount = app.textFields.matching(NSPredicate(format: "placeholderValue == %@", "الكمية")).firstMatch
+        XCTAssertTrue(amount.waitForExistence(timeout: 5), app.debugDescription)
+        let quantityPromptShot = XCTAttachment(screenshot: app.screenshot())
+        quantityPromptShot.name = "RequestB14-custom-quantity-L"
+        quantityPromptShot.lifetime = .keepAlways
+        add(quantityPromptShot)
+        amount.tap(); amount.typeText("5")
+        alert.buttons.matching(identifier: "habit-custom-quantity-save").firstMatch.tap()
+
+        let customSaved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "٥ من ٣٠"), object: row)
+        XCTAssertEqual(XCTWaiter.wait(for: [customSaved], timeout: 10), .completed, row.label)
+        quick.tap()
+        let defaultTapUnchanged = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "٢٠ من ٣٠"), object: row)
+        XCTAssertEqual(XCTWaiter.wait(for: [defaultTapUnchanged], timeout: 10), .completed, row.label)
+    }
     func testRapidLobbyHabitTapsDoNotDoubleLogWhileSaving() throws {
         continueAfterFailure = false
         let app = app("lobbySix", habitWriteHoldMS: 1200)
