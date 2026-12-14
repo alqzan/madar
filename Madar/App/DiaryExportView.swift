@@ -66,6 +66,20 @@ struct DiaryExportView:View {
     private func ready(_ file:DiaryExportArtifact)->some View {
         VStack(alignment:.leading,spacing:12) {
             Text(file.dayCount == 0 ? "جاهز" : "جاهز: "+PrayerCopy.days(file.dayCount, digits: service.digits)).font(DiaryType.label).accessibilityIdentifier("diary-export-ready")
+            card {
+                Text("محتوى الملف").font(DiaryType.label).foregroundStyle(theme.color("ink3Text"))
+                if file.contents.hasWriting { Text("كتابات المذكرات").font(MadarTypography.body()) }
+                if file.contents.hasMargins { Text("هوامش الأيام المختارة").font(MadarTypography.body()) }
+                if file.contents.photoCount > 0 { Text("صور: \(service.digits.string(file.contents.photoCount))").font(MadarTypography.body()) }
+                if file.contents.audioCount > 0 { Text("تسجيلات صوتية: \(service.digits.string(file.contents.audioCount))").font(MadarTypography.body()) }
+                if file.contents.videoCount > 0 { Text("مقاطع فيديو: \(service.digits.string(file.contents.videoCount))").font(MadarTypography.body()) }
+                if file.contents.missingMediaCount > 0 { Text("مرفقات غير متاحة: \(service.digits.string(file.contents.missingMediaCount))").font(MadarTypography.body()) }
+                if file.contents.hasSectionLines {
+                    Text("سطور الأقسام مُضمّنة، وقد تحتوي سطور المال على مبالغ. لا يعرض هذا الملخص أي مبالغ.")
+                        .font(DiaryType.label).foregroundStyle(theme.color("ink3Text"))
+                        .accessibilityIdentifier("diary-export-section-warning")
+                }
+            }.accessibilityElement(children: .contain).accessibilityIdentifier("diary-export-content-summary")
             if let note=file.omittedNote{Text(note).font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk).accessibilityIdentifier("diary-export-omitted")}
             HStack {
                 Button("معاينة الملف"){preview=true}.accessibilityIdentifier("diary-export-preview")

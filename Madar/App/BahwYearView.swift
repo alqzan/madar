@@ -27,6 +27,47 @@ struct BahwDayModel: Equatable {
     let next: String
 }
 
+private struct BahwMonthSelection: Identifiable, Equatable, Sendable {
+    let id: String
+    let index: Int
+    let hijri: Bool
+    let year: Int
+    let name: String
+    let start: GregorianDay
+    let end: GregorianDay
+}
+
+private enum BahwMonthSource: String, CaseIterable, Identifiable, Sendable {
+    case diary, books, trips, quran, habits, personalDays
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .diary: "ذكرياتك"
+        case .books: "كتب أنهيتها"
+        case .trips: "رحلاتك"
+        case .quran: "الحفظ"
+        case .habits: "العادات"
+        case .personalDays: "أيامك المهمة"
+        }
+    }
+}
+
+private struct BahwMonthItem: Identifiable, Sendable {
+    let id: String
+    let source: BahwMonthSource
+    let day: GregorianDay
+    let title: String
+    let detail: String?
+    let route: String?
+    let personalDayID: UUID?
+}
+
+private struct BahwMonthRecords: Sendable {
+    let books: [BahwMonthItem]
+    let quran: [BahwMonthItem]
+    let habits: [BahwMonthItem]
+}
+
 extension AppBahwService {
     static let hijriMonths = ["محرم", "صفر", "ربيع الأول", "ربيع الآخر", "جمادى الأولى", "جمادى الآخرة", "رجب", "شعبان", "رمضان", "شوال", "ذو القعدة", "ذو الحجة"]
     static let hijriShort = ["محرم", "صفر", "ربيع ١", "ربيع ٢", "جمادى ١", "جمادى ٢", "رجب", "شعبان", "رمضان", "شوال", "القعدة", "الحجة"]
@@ -99,6 +140,9 @@ struct BahwYearView: View {
     @State private var filter = 0
     @State private var editing: BahwDayDraft?
     @State private var savedDays: [BahwDayDraft]?
+    @State private var selectedMonth: BahwMonthSelection?
+    @State private var pendingMonthRoute: URL?
+    @SceneStorage("bahw.year.monthSelection") private var rememberedMonthID = ""
     @State private var daysReadFailed = false
     #if DEBUG
     @State private var injectedReadFailure = false
@@ -138,8 +182,18 @@ struct BahwYearView: View {
                 if !draft.existing && filter == 1 { filter = 2 }
             }.presentationDetents([.large])
         }
-        .task(id: session.prayerRevision) { loadSavedDays() }
+        .sheet(item: $selectedMonth, onDismiss: monthDetailDidDismiss) { month in
+            BahwMonthDetailView(session: session, month: month, savedDays: savedDays ?? [],
+                                onClose: { rememberedMonthID = "" },
+                                onDaysChanged: loadSavedDays,
+                                onOpenRoute: { url in pendingMonthRoute = url; selectedMonth = nil })
+                .presentationDetents([.large])
+        }
+        .task(id: session.prayerRevision) { loadSavedDays(); restoreRememberedMonthIfNeeded() }
         .onChange(of: session.yearDayID) { openRoutedDayIfReady() }
+        .onChange(of: session.selectedTab) { _, tab in
+            if tab == "foundation" { restoreRememberedMonthIfNeeded() }
+        }
     }
 
     private var topBar: some View {
@@ -241,16 +295,77 @@ struct BahwYearView: View {
             }.frame(height: 70).environment(\.layoutDirection, .rightToLeft)
             HStack(spacing: 4) {
                 ForEach(0..<12, id: \.self) { index in
-                    RoundedRectangle(cornerRadius: 5).fill(index <= month ? fill : lobby.line.opacity(0.8)).frame(height: 32)
+                    Button { selectMonth(index) } label: {
+                        VStack(spacing: 4) {
+                            RoundedRectangle(cornerRadius: 5).fill(index <= month ? fill : lobby.line.opacity(0.8)).frame(height: 32)
+                            Text(shorts[index]).font(.custom(index == month ? "thmanyahsans-Bold" : "thmanyahsans-Regular", size: 11, relativeTo: .caption2))
+                                .foregroundStyle(index == month ? lobby.ink : lobby.secondaryInk).lineLimit(1).minimumScaleFactor(0.75).frame(maxWidth: .infinity)
+                        }.frame(maxWidth: .infinity).contentShape(.rect)
+                    }
+                    .buttonStyle(.madarPlain)
+                    .accessibilityIdentifier("bahw-year-month-\(index + 1)")
+                    .accessibilityLabel(monthAccessibilityLabel(index))
+                    .accessibilityHint("افتح ما حدث في هذا الشهر")
                 }
             }.padding(.top, -30)
-            HStack(spacing: 4) {
-                ForEach(0..<12, id: \.self) { index in
-                    Text(shorts[index]).font(.custom(index == month ? "thmanyahsans-Bold" : "thmanyahsans-Regular", size: 11, relativeTo: .caption2))
-                        .foregroundStyle(index == month ? lobby.ink : lobby.secondaryInk).lineLimit(1).frame(maxWidth: .infinity)
-                }
-            }
         }
+    }
+
+    private func monthSelection(_ index: Int) -> BahwMonthSelection? {
+        guard (0..<12).contains(index) else { return nil }
+        let days = service.calendarDays
+        let start: GregorianDay
+        let length: Int
+        let year: Int
+        let name: String
+        if hijri {
+            let yearStart = MadarYear.hijriYear(service.today, days).start
+            var monthStart = yearStart
+            for _ in 0..<index { monthStart = monthStart.adding(days: days.hijriMonthLength(containing: monthStart)) }
+            start = monthStart
+            length = days.hijriMonthLength(containing: monthStart)
+            year = days.hijri(monthStart).year
+            name = AppBahwService.hijriMonths[days.hijri(monthStart).month - 1]
+        } else {
+            year = service.today.year
+            start = (try? GregorianDay(year: year, month: index + 1, day: 1)) ?? service.today
+            var calendar = Calendar(identifier: .gregorian); calendar.timeZone = service.calendarDays.zone
+            let first = calendar.date(from: DateComponents(year: year, month: index + 1, day: 1))
+            length = first.flatMap { calendar.range(of: .day, in: .month, for: $0)?.count } ?? 30
+            name = AppBahwService.gregorianMonths[index]
+        }
+        let calendar = hijri ? "hijri" : "gregorian"
+        return .init(id: "\(calendar):\(year):\(index + 1)", index: index, hijri: hijri, year: year,
+                     name: name, start: start, end: start.adding(days: length - 1))
+    }
+
+    private func monthAccessibilityLabel(_ index: Int) -> String {
+        guard let month = monthSelection(index) else { return "الشهر" }
+        let year = digits.string(month.year) + (month.hijri ? " هـ" : " م")
+        return month.name + " " + year
+    }
+
+    private func selectMonth(_ index: Int) {
+        guard let month = monthSelection(index) else { return }
+        rememberedMonthID = month.id
+        selectedMonth = month
+    }
+
+    private func restoreRememberedMonthIfNeeded() {
+        guard selectedMonth == nil, savedDays != nil, !rememberedMonthID.isEmpty,
+              let index = (0..<12).first(where: { monthSelection($0)?.id == rememberedMonthID }) else { return }
+        selectedMonth = monthSelection(index)
+    }
+
+    private func openPendingMonthRoute() {
+        guard let route = pendingMonthRoute else { return }
+        pendingMonthRoute = nil
+        session.open(route)
+    }
+
+    private func monthDetailDidDismiss() {
+        if pendingMonthRoute != nil { openPendingMonthRoute() }
+        else { rememberedMonthID = "" }
     }
     private func row(_ title: String, detail: String?, share: Double, segments: Int = 1, marks: [Double] = [], tone: String, caption: String, id: String) -> some View {
         let cuts = segments > 1 ? (1..<segments).map { Double($0) / Double(segments) } : marks
@@ -385,6 +500,276 @@ struct BahwYearView: View {
     private func percent(_ period: MadarPeriod) -> String { digits.string(period.basisPoints / 100) + "٪\u{061C}" }
     private func markTitle(_ name: MadarLandmark.Name) -> String {
         switch name { case .ramadan: "رمضان"; case .eidAlFitr: "عيد الفطر"; case .arafah: "عرفة"; case .hijriNewYear: "رأس السنة"; case .gregorianYearEnd: "نهاية السنة" }
+    }
+}
+
+private struct BahwMonthDaySelection: Identifiable {
+    let day: GregorianDay
+    var id: String { day.description }
+}
+
+/// A month is read only when opened. It asks each visible room for just this month's small read models; it never
+/// materializes the year's media or exposes a room the owner hid from the lobby.
+private struct BahwMonthDetailView: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dismiss) private var dismiss
+    @Bindable var session: AppSession
+    let month: BahwMonthSelection
+    let savedDays: [BahwDayDraft]
+    let onClose: () -> Void
+    let onDaysChanged: () -> Void
+    let onOpenRoute: (URL) -> Void
+    @State private var items: [BahwMonthItem] = []
+    @State private var isLoading = true
+    @State private var failure: String?
+    @State private var readingDay: BahwMonthDaySelection?
+    @State private var editingDay: BahwDayDraft?
+
+    private var theme: RoomTheme { RoomTheme(room: "bahw", dark: colorScheme == .dark) }
+    private var digits: MadarNumberFormatter { AppBahwService(session: session).digits }
+    private var title: String { month.name + " " + digits.string(month.year) + (month.hijri ? " هـ" : " م") }
+    private var dualMonthDates: String {
+        let first = month.hijri ? FirstCalendar.hijri : FirstCalendar.gregorian
+        let start = session.dateLabels(month.start, first: first).secondary
+        let end = session.dateLabels(month.end, first: first).secondary
+        return start + " – " + end
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                HStack {
+                    Button {
+                        onClose()
+                        dismiss()
+                    } label: {
+                        Label("السنة", systemImage: "chevron.backward").font(MadarTypography.section())
+                            .padding(.horizontal, 14).frame(minHeight: 46).glassEffect(.regular.interactive(), in: .capsule)
+                    }.buttonStyle(.madarPlain).accessibilityIdentifier("bahw-month-back")
+                    Spacer()
+                }.padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 8)
+
+                MadarDateLabel(.init(primary: title, secondary: dualMonthDates),
+                               primaryFont: MadarTypography.title(), secondaryFont: MadarTypography.fine())
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.bottom, 12)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("bahw-month-detail-title")
+
+                if isLoading {
+                    ProgressView("نقرأ هذا الشهر…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .accessibilityIdentifier("bahw-month-loading")
+                } else if let failure {
+                    VStack(spacing: 10) {
+                        Text(failure).font(MadarTypography.body()).foregroundStyle(theme.secondaryInk)
+                        Button("أعد القراءة") { Task { await load() } }.font(MadarTypography.section()).accessibilityIdentifier("bahw-month-retry")
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if items.isEmpty {
+                    VStack(spacing: 8) {
+                        Text("لا أحداث مسجّلة في هذا الشهر.").font(MadarTypography.section())
+                        Text("ستظهر هنا الذكريات والقراءة والعادات والأيام المهمة من الأقسام الظاهرة في البهو.")
+                            .font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk).multilineTextAlignment(.center)
+                    }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .accessibilityElement(children: .combine).accessibilityIdentifier("bahw-month-empty")
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 18) {
+                            ForEach(BahwMonthSource.allCases) { source in
+                                let rows = items.filter { $0.source == source }.sorted { $0.day > $1.day }
+                                if !rows.isEmpty { sourceSection(source, rows: rows) }
+                            }
+                        }.padding(.horizontal, 18).padding(.bottom, 24)
+                    }
+                }
+            }
+            .foregroundStyle(theme.ink).background(theme.background.ignoresSafeArea())
+            .toolbarVisibility(.hidden, for: .navigationBar).toolbarVisibility(.hidden, for: .tabBar)
+        }
+        .sheet(item: $readingDay) { selection in
+            DiaryDayView(app: session, day: selection.day, showsNavigationTools: false)
+                .environment(\.roomTheme, RoomTheme(room: "notes", dark: colorScheme == .dark))
+                .madarSheetErrorAlert(session)
+        }
+        .sheet(item: $editingDay) { draft in
+            BahwDaySheet(session: session, draft: draft, didSave: {
+                onDaysChanged()
+                Task { await load() }
+            }).presentationDetents([.large])
+        }
+        .task(id: month.id) { await load() }
+    }
+
+    private func sourceSection(_ source: BahwMonthSource, rows: [BahwMonthItem]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(source.title).font(MadarTypography.section()).accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, 16).padding(.vertical, 12)
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, item in
+                if index > 0 { Rectangle().fill(theme.line).frame(height: 1).padding(.leading, 16) }
+                Button { open(item) } label: {
+                    HStack(alignment: .top, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(item.title).font(MadarTypography.body()).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                            if let detail = item.detail {
+                                Text(detail).font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk).frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            MadarDateLabel(session.dateLabels(item.day)).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
+                        }
+                        Image(systemName: "chevron.backward").font(.system(size: 12, weight: .semibold)).foregroundStyle(theme.secondaryInk).padding(.top, 4)
+                    }.padding(.horizontal, 16).padding(.vertical, 13).contentShape(.rect)
+                }.buttonStyle(.madarPlain).accessibilityIdentifier("bahw-month-item-" + item.id)
+            }
+        }.background(theme.surface, in: .rect(cornerRadius: 22)).overlay { RoundedRectangle(cornerRadius: 22).stroke(theme.line) }
+    }
+
+    private func open(_ item: BahwMonthItem) {
+        if let id = item.personalDayID {
+            editingDay = savedDays.first(where: { $0.id == id })
+            return
+        }
+        if item.source == .diary {
+            readingDay = .init(day: item.day)
+            return
+        }
+        guard let route = item.route, let url = URL(string: route) else { return }
+        onOpenRoute(url)
+    }
+
+    @MainActor private func load() async {
+        isLoading = true; failure = nil
+        guard session.protectedDataAuthorized else {
+            isLoading = false; items = []; failure = "تعذّر فتح بيانات الشهر الآن. حاول مرة أخرى بعد إتاحة البيانات."; return
+        }
+        guard !session.maintenanceInProgress else {
+            isLoading = false; failure = "انتظر انتهاء العملية الحالية ثم أعد القراءة."; return
+        }
+        let container = session.container, generation = session.storeGeneration
+        let showDiary = session.roomEnabled(.notes)
+        let showBooks = session.roomEnabled(.mihbara)
+        let showTripsAndEvents = session.roomEnabled(.upcoming)
+        let showQuran = session.roomEnabled(.quran)
+        let showHabits = session.roomEnabled(.habits)
+        var loaded: [BahwMonthItem] = []
+        do {
+            if showDiary {
+                let days = try await AppDiaryService(app: session).archiveDaysOffMain(in: month.start...month.end)
+                loaded += days.map { day in
+                    let excerpt = day.writings == 0 && !session.bool("notes.showPhoto") ? "ذكرى محفوظة" : day.excerpt
+                    return .init(id: "diary-\(day.day)", source: .diary, day: day.day,
+                                 title: excerpt,
+                                 detail: day.writings == 0 ? "وسائط محفوظة" : day.writings == 1 ? "ذكرى محفوظة" : digits.string(day.writings) + " سطور محفوظة",
+                                 route: nil, personalDayID: nil)
+                }
+            }
+            let records = try await Self.readMonthRecords(
+                container: container, start: month.start, end: month.end, zoneID: session.activePlace.timeZone.identifier,
+                numbers: digits, books: showBooks, quran: showQuran, habits: showHabits
+            )
+            loaded += records.books + records.quran + records.habits
+            if showTripsAndEvents {
+                let travel = AppDiaryService(app: session)
+                for stamp in try travel.travelStamps() {
+                    if month.start <= stamp.arrival, stamp.arrival <= month.end {
+                        loaded.append(.init(id: "trip-arrival-\(stamp.id)", source: .trips, day: stamp.arrival,
+                                            title: "وصلت إلى " + stamp.city, detail: nil,
+                                            route: "madar://notes/day/\(stamp.arrival)", personalDayID: nil))
+                    }
+                    if let departure = stamp.departure, month.start <= departure, departure <= month.end, departure != stamp.arrival {
+                        loaded.append(.init(id: "trip-return-\(stamp.id)", source: .trips, day: departure,
+                                            title: "عدت من " + stamp.city, detail: nil,
+                                            route: "madar://notes/day/\(departure)", personalDayID: nil))
+                    }
+                }
+                loaded += personalDayItems()
+            }
+            try Task.checkCancellation()
+            guard session.container === container, session.storeGeneration == generation else { throw CancellationError() }
+            items = loaded.sorted { $0.day == $1.day ? $0.id < $1.id : $0.day > $1.day }
+            isLoading = false
+        } catch is CancellationError {
+            return
+        } catch BackupOperationError.busy {
+            failure = "انتظر انتهاء العملية الحالية ثم أعد القراءة."; isLoading = false
+        } catch {
+            failure = "تعذّرت قراءة هذا الشهر. أعد المحاولة."; isLoading = false
+        }
+    }
+
+    private func personalDayItems() -> [BahwMonthItem] {
+        let calendarDays = AppBahwService(session: session).calendarDays
+        var result: [BahwMonthItem] = []
+        for draft in savedDays {
+            let rule = draft.rule(year: draft.storedYear)
+            var day = month.start
+            while day <= month.end {
+                if rule.matches(day, calendarDays) {
+                    result.append(.init(id: "personal-\(draft.id)-\(day)", source: .personalDays, day: day,
+                                        title: draft.title, detail: nil, route: nil, personalDayID: draft.id))
+                }
+                day = day.adding(days: 1)
+            }
+        }
+        return result
+    }
+
+    @concurrent private static func readMonthRecords(
+        container: ModelContainer, start: GregorianDay, end: GregorianDay, zoneID: String,
+        numbers: MadarNumberFormatter, books includeBooks: Bool, quran includeQuran: Bool, habits includeHabits: Bool
+    ) async throws -> BahwMonthRecords {
+        let context = ModelContext(container), zone = TimeZone(identifier: zoneID) ?? .gmt
+        let lower = start.description, upper = end.description
+        var books: [BahwMonthItem] = [], quran: [BahwMonthItem] = [], habits: [BahwMonthItem] = []
+        if includeBooks {
+            var descriptor = FetchDescriptor<Book>(predicate: #Predicate {
+                $0.deletedAt == nil && $0.mergedInto == nil && $0.shelf == "finished" && $0.finishedAt != nil
+            })
+            descriptor.propertiesToFetch = [\.id, \.title, \.finishedAt]
+            for book in try context.fetch(descriptor) {
+                try Task.checkCancellation()
+                guard let finished = book.finishedAt else { continue }
+                let day = GregorianDay.containing(finished, in: zone)
+                guard start <= day, day <= end else { continue }
+                books.append(.init(id: "book-\(book.id)", source: .books, day: day, title: book.title,
+                                   detail: "أنهيته", route: "madar://mihbara/book/\(book.id.uuidString)", personalDayID: nil))
+            }
+        }
+        if includeQuran {
+            var descriptor = FetchDescriptor<HifzSession>(predicate: #Predicate {
+                $0.deletedAt == nil && $0.mergedInto == nil && $0.dayKey >= lower && $0.dayKey <= upper && $0.kind == "hifz"
+            })
+            descriptor.propertiesToFetch = [\.id, \.dayKey, \.pages, \.kind]
+            for session in try context.fetch(descriptor) {
+                try Task.checkCancellation()
+                guard let day = try? GregorianDay(session.dayKey) else { continue }
+                let pageCount = Set(session.pages).count
+                let detail = pageCount == 0 ? "جلسة حفظ مسجّلة" : numbers.string(pageCount) + " صفحات في جلسة الحفظ"
+                quran.append(.init(id: "quran-\(session.id)", source: .quran, day: day, title: "تقدّم الحفظ",
+                                   detail: detail, route: "madar://quran/history/\(session.id.uuidString)", personalDayID: nil))
+            }
+        }
+        if includeHabits {
+            var eventsDescriptor = FetchDescriptor<HabitEvent>(predicate: #Predicate {
+                $0.deletedAt == nil && $0.mergedInto == nil && $0.dayKey >= lower && $0.dayKey <= upper && $0.delta > 0 && $0.habitID != nil
+            })
+            eventsDescriptor.propertiesToFetch = [\.habitID, \.dayKey, \.delta]
+            let events = try context.fetch(eventsDescriptor)
+            let activeIDs = Set(events.compactMap(\.habitID))
+            if !activeIDs.isEmpty {
+                var habitsDescriptor = FetchDescriptor<Habit>(predicate: #Predicate {
+                    $0.deletedAt == nil && $0.mergedInto == nil
+                })
+                habitsDescriptor.propertiesToFetch = [\.id, \.name]
+                let names = Dictionary(uniqueKeysWithValues: try context.fetch(habitsDescriptor).filter { activeIDs.contains($0.id) }.map { ($0.id, $0.name) })
+                for id in activeIDs.sorted(by: { $0.uuidString < $1.uuidString }) {
+                    let rows = events.filter { $0.habitID == id }
+                    guard let name = names[id], let day = rows.compactMap({ try? GregorianDay($0.dayKey) }).max() else { continue }
+                    let activeDays = Set(rows.map(\.dayKey)).count
+                    let dayText = activeDays == 1 ? "يوم واحد" : activeDays == 2 ? "يومان" : numbers.string(activeDays) + " أيام نشطة"
+                    habits.append(.init(id: "habit-\(id)", source: .habits, day: day, title: name,
+                                        detail: "سُجّل إنجازها في " + dayText,
+                                        route: "madar://bahw/habits/\(id.uuidString)", personalDayID: nil))
+                }
+            }
+        }
+        return .init(books: books, quran: quran, habits: habits)
     }
 }
 

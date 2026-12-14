@@ -87,6 +87,13 @@ final class AppSession {
 #endif
     /// Bumped each time a diary composer has left and saved its draft: another composer still on screen under it re-reads the shared draft.
     var diaryComposerEpoch = 0
+    /// A failed inline correction stays recoverable while the app session lives, even if its day page disappears. Never persisted.
+    @ObservationIgnored private var diaryCorrectionDrafts = DiaryCorrectionDraftCache()
+    func diaryCorrectionDraft(for id: String) -> DiaryLineCorrection? { diaryCorrectionDrafts.draft(for: id) }
+    func diaryCorrectionDrafts(for ids: [String]) -> [DiaryLineCorrection] { diaryCorrectionDrafts.drafts(for: Set(ids)) }
+    func updateDiaryCorrectionDraft(_ correction: DiaryLineCorrection) { diaryCorrectionDrafts.update(correction) }
+    func retainFailedDiaryCorrection(_ correction: DiaryLineCorrection) { diaryCorrectionDrafts.retainFailure(correction) }
+    func clearDiaryCorrectionDraft(_ id: String, matching correction: DiaryLineCorrection? = nil) { diaryCorrectionDrafts.clear(id, matching: correction) }
     /// Bumped when a library photo is linked to a page: every day-photo strip on screen (page and grown composer) drops it at once.
     var diaryPhotoEpoch = 0
     @ObservationIgnored weak var prayerNotifications: PrayerNotificationCoordinator?

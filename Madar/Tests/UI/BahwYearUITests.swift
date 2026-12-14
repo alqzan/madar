@@ -47,6 +47,42 @@ import XCTest
         element("bahw-year-back").tap()
         XCTAssertTrue(element("bahw-greeting").waitForExistence(timeout: 5))
     }
+    func testMonthDetailsShowBothCalendarsAndReturnToTheYear() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "MADAR_UI_STORE_ID": UUID().uuidString,
+            "MADAR_UI_HABIT_FIXTURE": "empty",
+            "MADAR_UI_FIRST_CALENDAR": "gregorian",
+            "MADAR_UI_NOW": "2026-10-25T12:00:00+03:00",
+            "MADAR_UI_SIZE": "L",
+            "MADAR_UI_THEME": "light"
+        ]
+        app.launch()
+        let block = app.descendants(matching: .any)["bahw-block-year"].firstMatch
+        XCTAssertTrue(block.waitForExistence(timeout: 25), app.debugDescription)
+        for _ in 0..<6 where !block.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(block.isHittable, app.debugDescription)
+        block.tap()
+        let hero = app.descendants(matching: .any)["bahw-year-hero"].firstMatch
+        XCTAssertTrue(hero.waitForExistence(timeout: 10), app.debugDescription)
+
+        let october = app.buttons["bahw-year-month-10"]
+        XCTAssertTrue(october.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(october.isHittable, app.debugDescription)
+        october.tap()
+        let detail = app.descendants(matching: .any)["bahw-month-detail-title"].firstMatch
+        XCTAssertTrue(detail.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(detail.label.contains("أكتوبر"), detail.label)
+        XCTAssertTrue(detail.label.contains("م") && detail.label.contains("هـ"), detail.label)
+        XCTAssertTrue(app.staticTexts["لا أحداث مسجّلة في هذا الشهر."].waitForExistence(timeout: 10), app.debugDescription)
+        capture(app, "M4-V03-year-month-detail-L")
+
+        app.buttons["bahw-month-back"].tap()
+        XCTAssertTrue(detail.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(hero.exists)
+        XCTAssertTrue(october.exists)
+    }
     func testSelectedYearStillShowsItsOtherCalendar() throws {
         continueAfterFailure = false
         for (mode, attachment) in [("hijri", "M4-V03-year-hijri-paired-L"), ("gregorian", "M4-V03-year-gregorian-paired-L")] {

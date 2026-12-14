@@ -1,5 +1,6 @@
 import Foundation
 import SwiftData
+import CommonCrypto
 import MadarCore
 import MadarData
 
@@ -25,26 +26,39 @@ import MadarData
     }
     public struct Report: Equatable, Sendable {
         public var restored: [UUID] = []
-        /// Matched, but the file in the export did not open (damaged there too): the gap stays, with its reason.
-        public var didNotOpen: [UUID] = []
+        /// The candidate did not pass extraction, fingerprint, size or open checks; each gap keeps its specific reason.
+        public var rejected: [UUID: MediaGapReason] = [:]
         /// Matched, but before it was written the row stopped being a gap (deleted, filled meanwhile, or its own file opens after all).
         public var skipped: [UUID] = []
     }
 
     /// What this export can restore of `gaps` (or of `only` among them).
     public static func plan(_ gaps: [MediaGap], source: DayOnePlan, only: Set<UUID>? = nil) -> Plan {
-        var byKey: [String: [DayOneMediaRef]] = [:]
-        // By the row's key (md5, else identifier). A row the import keyed by identifier (its JSON had no md5) is matched by identifier
-        // in an export that now names the md5.
+        var byEntry: [String: [DayOneMediaRef]] = [:]
+        var byMD5: [String: [DayOneMediaRef]] = [:]
         for entry in source.entries {
+            byEntry[entry.sourceID, default: []].append(contentsOf: entry.media)
             for ref in entry.media {
-                if !ref.key.isEmpty { byKey[ref.key, default: []].append(ref) }
-                if let id = ref.identifier, !id.isEmpty, id != ref.key { byKey[id, default: []].append(ref) }
+                if let md5 = ref.md5, !md5.isEmpty { byMD5[md5.lowercased(), default: []].append(ref) }
             }
         }
         var plan = Plan()
         for gap in gaps where gap.reason.restorable && (only?.contains(gap.id) ?? true) {
-            guard let key = gap.sourceKey, !key.isEmpty, !key.hasPrefix(DiaryPhotoLink.prefix), let refs = byKey[key] else { plan.notInSource.append(gap.id); continue }
+            guard let key = gap.sourceKey, !key.isEmpty, !key.hasPrefix(DiaryPhotoLink.prefix) else { plan.notInSource.append(gap.id); continue }
+            let refs: [DayOneMediaRef]
+            if let sourceEntryID = gap.sourceEntryID {
+                // Prefer the identity of the exact Day One entry. This also supports identifier-only references without
+                // guessing across unrelated entries that happen to reuse the same identifier.
+                refs = (byEntry[sourceEntryID] ?? []).filter { $0.key == key || $0.identifier == key }
+            } else if isMD5(key) {
+                // Older/native lines may not retain their source-entry id. A content fingerprint is still independently
+                // checked against the extracted bytes before anything is kept.
+                refs = byMD5[key.lowercased()] ?? []
+            } else {
+                plan.notInSource.append(gap.id)
+                continue
+            }
+            guard !refs.isEmpty else { plan.notInSource.append(gap.id); continue }
             let found = refs.filter(\.found)
             let files = Set(found.map { "\($0.path!)|\($0.size)" })
             if found.isEmpty {
@@ -56,6 +70,10 @@ import MadarData
             plan.matches[gap.id] = ref
         }
         return plan
+    }
+
+    private static func isMD5(_ value: String) -> Bool {
+        value.utf8.count == 32 && value.utf8.allSatisfy { ($0 >= 48 && $0 <= 57) || ($0 >= 65 && $0 <= 70) || ($0 >= 97 && $0 <= 102) }
     }
 
     /// Restores the plan's matches in batches of `batchItems`. A stop (the control's checkpoint throws) keeps every batch already saved.
@@ -71,7 +89,7 @@ import MadarData
             let rows = pending; pending.removeAll()
             try await control.lease { context, now in
                 for (id, outcome) in rows {
-                    guard let file = outcome.file else { report.didNotOpen.append(id); continue }
+                    guard let file = outcome.file else { report.rejected[id] = outcome.reason ?? .unknown; continue }
                     guard let row = try context.fetch(FetchDescriptor<Media>(predicate: #Predicate { $0.id == id })).first,
                           row.deletedAt == nil, row.mergedInto == nil, stillAGap(row, store: store) else { report.skipped.append(id); continue }
                     row.attachFile(sha256: file.sha256, size: file.size); row.contentType = outcome.contentType; row.durationS = outcome.durationS
@@ -139,5 +157,27 @@ import MadarData
             return MediaHealthLedger.load(store).opens(row.id, sha256: row.sha256, size: row.sizeBytes) == false
         }
         return row.sizeBytes == 0 || MediaHealthLedger.load(store).opens(row.id, sha256: row.sha256, size: row.sizeBytes) == false
+    }
+}
+
+/// Day One names media by MD5. Read in bounded chunks so a large video cannot be loaded into memory just to establish identity.
+enum DayOneSourceMD5 {
+    static func matches(_ expected: String, file: URL) throws -> Bool {
+        let normalized = expected.lowercased()
+        guard normalized.utf8.count == 32,
+              normalized.utf8.allSatisfy({ ($0 >= 48 && $0 <= 57) || ($0 >= 97 && $0 <= 102) }) else { return false }
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        var context = CC_MD5_CTX()
+        CC_MD5_Init(&context)
+        while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty {
+            chunk.withUnsafeBytes { buffer in
+                if let baseAddress = buffer.baseAddress { _ = CC_MD5_Update(&context, baseAddress, CC_LONG(buffer.count)) }
+            }
+        }
+        var digest = [UInt8](repeating: 0, count: Int(CC_MD5_DIGEST_LENGTH))
+        CC_MD5_Final(&digest, &context)
+        let actual = digest.map { String(format: "%02x", $0) }.joined()
+        return actual == normalized
     }
 }

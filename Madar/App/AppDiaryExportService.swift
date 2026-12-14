@@ -54,6 +54,30 @@ struct DiaryExportArtifact: Identifiable {
     let dayCount:Int
     /// B2-3: what the file leaves out on purpose, said to the writer (nil when nothing is held back).
     var omittedNote:String?=nil
+    let contents: DiaryExportContents
+}
+
+/// A privacy-safe summary for the confirmation/share step. It describes kinds of content without copying diary text or amounts.
+struct DiaryExportContents: Equatable, Sendable {
+    let hasWriting: Bool
+    let hasMargins: Bool
+    let hasSectionLines: Bool
+    let photoCount: Int
+    let audioCount: Int
+    let videoCount: Int
+    let missingMediaCount: Int
+
+    init(pages: [DiaryExportPage]) {
+        let lines = pages.flatMap(\.lines)
+        hasWriting = lines.contains { ["normal", "late", "ghad", "writing"].contains($0.kind) }
+        hasMargins = lines.contains { $0.kind == "margin" }
+        hasSectionLines = lines.contains { ["salah", "quran", "mihbara", "habits", "mal"].contains($0.kind) }
+        let media = pages.flatMap(\.media)
+        photoCount = media.filter { $0.kind == "photo" }.count
+        audioCount = media.filter { $0.kind == "audio" }.count
+        videoCount = media.filter { $0.kind == "video" }.count
+        missingMediaCount = media.filter { $0.kind == "missing" }.count
+    }
 }
 extension AppDiaryService {
     /// Test hook: called from the thread that builds the export file.
@@ -250,7 +274,8 @@ extension AppDiaryService {
             try Task.checkCancellation()
             try authorizeRead()
             guard app.container === container else { throw CancellationError() }
-            return .init(url:file,dayCount:pages.count,omittedNote:sealed>0 ? "لا يشمل "+Self.sealedLetters(sealed,digits:digits)+" لم تُفتح بعد." : nil)
+            return .init(url:file,dayCount:pages.count,omittedNote:sealed>0 ? "لا يشمل "+Self.sealedLetters(sealed,digits:digits)+" لم تُفتح بعد." : nil,
+                         contents: DiaryExportContents(pages: pages))
         } catch {try? FileManager.default.removeItem(at:root);throw error}
     }
     nonisolated private static func clock(_ at:Date,zone:TimeZone,numerals:NumeralStyle)->String {

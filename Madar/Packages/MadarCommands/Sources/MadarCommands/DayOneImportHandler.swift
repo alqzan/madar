@@ -573,6 +573,12 @@ public struct DayOneReceipt: Equatable, Sendable {
         }
         // An empty member has nothing to show: it stays a gap with its reason instead of an «ok» row with no picture.
         guard extracted.bytes > 0 else { return gap(.emptyInExport) }
+        // The JSON's byte count and MD5 name are independent identity checks. A readable file stored under another
+        // attachment's name is still the wrong source and must never be linked to this row.
+        guard extracted.bytes == ref.size else { return gap(.damagedInExport) }
+        if let expectedMD5 = ref.md5, !expectedMD5.isEmpty, !(try DayOneSourceMD5.matches(expectedMD5, file: input)) {
+            return gap(.damagedInExport)
+        }
         if let opens, !(await opens(input)) { return gap(.doesNotOpen) }
         fallback.bytes = extracted.bytes
         let transcoder = media.transcoder, probed = fallback

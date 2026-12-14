@@ -580,6 +580,7 @@ struct DiaryDayView: View {
         do {
             let fresh = try await service.dayOffMain(target)
             guard !Task.isCancelled, target == shownDay, canReadDiary else { return }
+            for correction in app.diaryCorrectionDrafts(for: fresh.lines.map(\.id)) { corrections.restorePending(correction) }
             page = fresh; periodLabels = service.periodLabels(for: fresh); echo = nil
         } catch is CancellationError {
         } catch {
@@ -604,6 +605,7 @@ struct DiaryDayView: View {
             let displayPage = try await service.dayOffMain(target)
             try Task.checkCancellation()
             guard canReadDiary, target == shownDay else { return }
+            for correction in app.diaryCorrectionDrafts(for: displayPage.lines.map(\.id)) { corrections.restorePending(correction) }
             page = displayPage
             periodLabels = service.periodLabels(for: displayPage)
             afterIsha = target == today && service.ishaPassed(on: target)
@@ -775,6 +777,7 @@ struct DiaryDayView: View {
     }
     private func beginCorrection(_ line: DiaryDisplayLine) {
         if inlineEdit != nil { inlineEdit = nil }
+        if let pending = app.diaryCorrectionDraft(for: line.id) { corrections.restorePending(pending) }
         if let leaving = corrections.begin(id: line.id, text: line.text) { saveCorrection(leaving) }
         correctionFocus = line.id
     }
@@ -787,10 +790,12 @@ struct DiaryDayView: View {
     /// Queued with the composer's draft writes, so the next page reads after it; a failure keeps the words under their line.
     private func saveCorrection(_ correction: DiaryLineCorrection) {
         corrections.started(correction)
+        app.updateDiaryCorrectionDraft(correction)
         let service = service
         DiaryDraftFlush.run {
             do {
                 let revision = try await service.edit(correction.id, text: correction.text)
+                app.clearDiaryCorrectionDraft(correction.id, matching: correction)
                 corrections.finished(correction, saved: true)
                 await refreshLines()
                 // After the freeze the corrected line is a new row: a field reopened on it meanwhile follows it (and keeps the cursor).
@@ -799,12 +804,19 @@ struct DiaryDayView: View {
                     corrections.moved(from: correction.id, to: revision)
                     if refocus { correctionFocus = revision }
                 }
-            } catch { corrections.finished(correction, saved: false) }
+            } catch {
+                app.retainFailedDiaryCorrection(correction)
+                corrections.finished(correction, saved: false)
+            }
         }
     }
     /// The open correction: the same type, size and place as the line, so nothing moves when it opens.
     private func correctionField(_ line: DiaryDisplayLine) -> some View {
-        TextField("", text: Binding(get: { corrections.active?.id == line.id ? corrections.active?.text ?? "" : line.text }, set: { corrections.type($0) }), axis: .vertical)
+        TextField("", text: Binding(get: { corrections.active?.id == line.id ? corrections.active?.text ?? "" : line.text }, set: { value in
+            corrections.type(value)
+            guard let active = corrections.active else { return }
+            if active.hasWords { app.updateDiaryCorrectionDraft(active) } else { app.clearDiaryCorrectionDraft(active.id) }
+        }), axis: .vertical)
             .font(.custom("thmanyahseriftext-Regular", size: 19, relativeTo: .body)).lineSpacing(11)
             .focused($correctionFocus, equals: line.id).frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier("diary-line-correct")

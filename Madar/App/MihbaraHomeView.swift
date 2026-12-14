@@ -31,6 +31,7 @@ struct MihbaraHomeView: View {
     @State private var renameAuthor = ""
     @State private var libraryQuery = ""
     @State private var libraryShelf = "all"
+    @State private var libraryQuoteBookID: UUID?
     @State private var pendingBookFile: URL?
     @State private var pendingPDFConversionBookID: UUID?
     @State private var pendingGoodreadsFile: URL?
@@ -123,6 +124,9 @@ struct MihbaraHomeView: View {
         .onChange(of: app.undoToken?.id) { if readerRoute == nil { load() } }
         // Book writes also bump the habits revision. The reading goal changes when its linked habit does.
         .onChange(of: app.habitsRevision) { if readerRoute == nil { load() } }
+        .onChange(of: reading?.books.map(\.id)) { _, ids in
+            if let selected = libraryQuoteBookID, ids?.contains(selected) != true { libraryQuoteBookID = nil }
+        }
         .modifier(MihbaraHomeConfirmations(
             slotBook: $slotBook, pendingRemoval: $pendingRemoval,
             replacementBooks: { replacementBooks(for: $0) },
@@ -213,7 +217,11 @@ struct MihbaraHomeView: View {
     }
     /// FB-34 (owner, 5 Nov: «الاحصائيات حقت الكتب شف لها طريقه»): what the stand used to tell, for every book in hand.
     @ViewBuilder private func inHand(_ reading: MihbaraHomeReading) -> some View {
-        MihbaraReadingNow(app: app, books: reading.books, shapes: shapes, digits: service.digits, open: { openBook($0) })
+        MihbaraReadingNow(
+            app: app, books: reading.books, shapes: shapes, digits: service.digits,
+            secondsPerPage: readingGoal?.secondsPerPage,
+            open: { book, locator in openBook(book, locatorJSON: locator) }
+        )
         if let readingGoal {
             MihbaraReadingGoalCard(app: app, goal: readingGoal, digits: service.digits,
                                    onCreate: { goalEditor = .init(reading: nil) },
@@ -958,7 +966,17 @@ struct MihbaraHomeView: View {
                 }.frame(height: 125).padding(.horizontal, 65).accessibilityHidden(true)
                 TextField("ابحث في كتبك…", text: $libraryQuery).font(MadarTypography.body()).padding(15).background(theme.surface, in: .capsule).accessibilityIdentifier("mihbara-library-search")
                 Picker("رفّ الكتب", selection: $libraryShelf) { Text("كل الكتب").tag("all"); Text("أقرؤها الآن").tag("reading"); Text("أبي أقرأها").tag("want"); Text("أنهيتها").tag("finished"); Text("قديمًا").tag("old") }.pickerStyle(.menu)
-                MihbaraQuoteSearchSection(query: libraryQuery, books: r.books, app: app, digits: service.digits) { hit in
+                if !r.books.isEmpty {
+                    Picker("فوائد من", selection: $libraryQuoteBookID) {
+                        Text("كل الكتب").tag(Optional<UUID>.none)
+                        ForEach(r.books.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }) { book in
+                            Text(MihbaraBookCovers.split(book.title).main).tag(Optional(book.id))
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("mihbara-quote-book-filter")
+                }
+                MihbaraQuoteSearchSection(query: libraryQuery, books: r.books, bookID: libraryQuoteBookID, app: app, digits: service.digits) { hit in
                     guard let book = r.book(hit.bookID) else { return }
                     openBook(book, locatorJSON: hit.locator)
                 }

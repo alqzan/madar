@@ -21,6 +21,7 @@ import XCTest
         preview.tap()
         XCTAssertTrue(app.staticTexts["room-widgets-title"].waitForNonExistence(timeout: 10))
         XCTAssertTrue(app.buttons["tab-quran"].isSelected)
+        XCTAssertTrue(app.buttons["quran-session-advance"].waitForExistence(timeout: 15), app.debugDescription)
     }
     func testDefaultRoomPreviewsAndDirectDiaryWriting() throws {
         continueAfterFailure=false;let app=openGallery();shot(app,"M4-W01-X1-Raisiya-L")

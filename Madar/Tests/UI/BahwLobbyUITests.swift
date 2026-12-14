@@ -124,6 +124,36 @@ import XCTest
         XCTAssertTrue(app.staticTexts["money-messages-title"].waitForNonExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(app.buttons["tab-foundation"].isSelected, "Closing the pop-up leaves the owner where they were")
     }
+    func testSuggestedManualHabitCanBeLoggedUndoneAndOpenedForDetails() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "MADAR_UI_STORE_ID": UUID().uuidString,
+            "MADAR_UI_HABIT_FIXTURE": "partialDuration",
+            "MADAR_UI_NOW": "2026-10-15T16:30:00+03:00",
+            "MADAR_UI_SIZE": "L",
+            "MADAR_UI_THEME": "light"
+        ]
+        app.launch(); finishOnboarding(app)
+        app.buttons["tab-foundation"].tap()
+
+        let suggestion = app.buttons["bahw-suggestion-habit"]
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(suggestion.label.contains("قراءة هادئة"), suggestion.label)
+        let log = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "bahw-suggestion-habit-log-")).firstMatch
+        XCTAssertTrue(log.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(log.label.contains("١٥ دقيقة"), log.label)
+        log.tap()
+
+        let undo = app.buttons["تراجع"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(suggestion.waitForNonExistence(timeout: 8), "A completed suggestion must disappear from the lobby.")
+        undo.tap()
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 8), "Undo must restore a still-due suggestion.")
+
+        suggestion.tap()
+        XCTAssertTrue(app.staticTexts["habit-progress"].waitForExistence(timeout: 10), app.debugDescription)
+    }
     /// Owner decision (14 Dec 2026): unsorted messages never open on their own. Three returns over the Quran room show no
     /// inbox, while the money room keeps the quiet counter. The env is the one the old pop-up test used, so a revived
     /// automatic path would fail here.

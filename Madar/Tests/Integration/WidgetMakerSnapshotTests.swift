@@ -3,6 +3,7 @@ import SwiftData
 import MadarCore
 import MadarData
 import MadarSnapshots
+import MadarInbox
 @testable import Madar
 
 @MainActor final class WidgetMakerSnapshotTests: XCTestCase {
@@ -83,6 +84,7 @@ import MadarSnapshots
         let hidden = try XCTUnwrap(app.snapshotStore.read(WidgetCatalogSnapshot.valuesName, as: WidgetCatalogSnapshot.self, now: app.prayerNow()))
         let rows = try XCTUnwrap(hidden.payload.configs.first?.rows)
         XCTAssertEqual(rows.first { $0.id == "moneyNow" }?.value, "•••")
+        XCTAssertEqual(rows.first { $0.id == "diaryLine" }?.value, "اكتب", "Without the diary opt-in, the widget stays a writing shortcut.")
         let json = String(decoding: try JSONEncoder().encode(hidden), as: UTF8.self)
         XCTAssertFalse(json.contains("VISIBLE-ONLY")); XCTAssertFalse(json.contains("SECRET-SEALED"))
         // T14 item 17: the seeded balance (500037 minor units = 5000.37) appears nowhere in the hidden snapshot, in any digit form.
@@ -101,6 +103,66 @@ import MadarSnapshots
         XCTAssertEqual(WidgetMakerStyle.capacity(for: "accessoryCircular"), 1)
         XCTAssertEqual(WidgetMakerStyle.capacity(for: "accessoryRectangular"), 2)
         XCTAssertEqual(WidgetMakerStyle.capacity(for: "accessoryInline"), 1)
+    }
+    func testOlderCatalogRowWithoutActionIdentityDecodesAsReadOnly() throws {
+        let old = ["id": "habit-row", "title": "الماء", "value": "١ من كوبين", "detail": "", "secondDate": "",
+                   "glyph": "drop", "route": "madar://bahw/habits", "share": 0.5, "money": false] as [String: Any]
+        let row = try JSONDecoder().decode(WidgetCatalogSnapshot.Row.self, from: JSONSerialization.data(withJSONObject: old))
+        XCTAssertNil(row.habitID, "An old snapshot has no current action identity, so it cannot invent an interactive habit button.")
+        XCTAssertNil(row.preferredFrom); XCTAssertNil(row.preferredUntil); XCTAssertNil(row.targetDate)
+    }
+    func testMakerOmitsItemsWhoseCurrentRoomSnapshotIsUnavailable() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "WidgetUnavailableRooms-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppSession(container: MadarContainerFactory.makeLocal(at: root), groupDirectory: root)
+        var draft = WidgetMakerDraft(); draft.items = ["quranCoverage", "quranReview", "moneyNow", "book"]
+        let inputs = WidgetMakerInputs(quran: nil, rooms: [:], book: .init(), prayer: nil)
+        let rows = app.widgetMakerRows(draft, at: app.prayerNow(), readHabitReadings: { [] }, inputs: inputs)
+        XCTAssertTrue(rows.isEmpty, "A disabled or unavailable room must not leave an old value in a refreshed widget.")
+    }
+    func testWidgetHabitActionQueuesOnceAndNeedsAppDrainBeforeTheHabitChanges() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "WidgetHabitTap-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let container = try MadarContainerFactory.makeLocal(at: root)
+        let app = try AppSession(container: container, groupDirectory: root)
+        app.authorizeProtectedData()
+        try await app.applySettingsAndWait(["core.dayStart": .string("midnight")])
+        let now = app.prayerNow(), today = AppBahwService(session: app).today
+        let context = ModelContext(container), habit = Habit()
+        habit.name = "الماء"; habit.startDate = today.date(in: app.activePlace.timeZone)
+        context.insert(habit)
+        let policy = HabitPolicy(); policy.habitID = habit.id; policy.effectiveFrom = today.description
+        policy.measure = "count"; policy.target = 2; policy.unit = "كوب"; context.insert(policy)
+        try context.save()
+
+        var draft = WidgetMakerDraft(); draft.name = "مائي"; draft.items = ["habit:" + habit.id.uuidString]
+        try await app.saveWidget(draft)
+        try app.publishSnapshotNow(at: now)
+        let published = try XCTUnwrap(app.snapshotStore.read(WidgetCatalogSnapshot.valuesName, as: WidgetCatalogSnapshot.self, now: now))
+        let publishedRow = try XCTUnwrap(published.payload.configs.first?.rows.first)
+        XCTAssertEqual(publishedRow.habitID, habit.id)
+        XCTAssertEqual(try HabitRepository(context: ModelContext(container)).readings(at: now).first?.summary.current?.value, 0)
+
+        let inbox = PendingInbox(directory: root.appending(path: "PendingInbox", directoryHint: .isDirectory))
+        try WidgetCompleteHabitIntent.enqueue(habitID: habit.id, root: root, now: now)
+        XCTAssertThrowsError(try WidgetCompleteHabitIntent.enqueue(habitID: habit.id, root: root, now: now.addingTimeInterval(1)),
+                             "A second tap before republishing must be rejected while the first command is pending.")
+        let claimed = try XCTUnwrap(app.snapshotStore.read(WidgetCatalogSnapshot.valuesName, as: WidgetCatalogSnapshot.self, now: now.addingTimeInterval(2)))
+        XCTAssertNil(claimed.payload.configs.first?.rows.first?.habitID, "The stale action is claimed, but the progress is not presented as applied.")
+        XCTAssertEqual(try inbox.pendingCommandIDs().count, 1)
+        XCTAssertEqual(try HabitRepository(context: ModelContext(container)).readings(at: now).first?.summary.current?.value, 0)
+
+        let drained = try await app.drainInbox()
+        XCTAssertTrue(drained)
+        XCTAssertEqual(try HabitRepository(context: ModelContext(container)).readings(at: app.prayerNow()).first?.summary.current?.value, 1)
+        XCTAssertFalse(try inbox.unacknowledgedHabitIDs().contains(habit.id))
+
+        try await app.executeDiaryCommand("habit.archive", payload: ["id": .string(habit.id.uuidString), "archived": .bool(true)])
+        try app.publishSnapshotNow()
+        let refreshed = try XCTUnwrap(app.snapshotStore.read(WidgetCatalogSnapshot.valuesName, as: WidgetCatalogSnapshot.self, now: app.prayerNow()))
+        XCTAssertTrue(refreshed.payload.configs.first?.rows.isEmpty == true, "An archived item must disappear from the next published widget snapshot.")
+        let shortcuts = try XCTUnwrap(app.snapshotStore.read(HabitShortcutSnapshot.name, as: HabitShortcutSnapshot.self, now: app.prayerNow()))
+        XCTAssertFalse(shortcuts.payload.items.contains { $0.id == habit.id })
     }
     func testHabitWidgetNowScopeHidesLaterAndTomorrowButKeepsFullDayCount() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "HabitWidgetScope-\(UUID())")

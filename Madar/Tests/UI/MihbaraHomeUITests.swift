@@ -3,6 +3,40 @@ import UIKit
 
 @MainActor final class MihbaraHomeUITests: XCTestCase {
     // FB-34 (owner): the desk, private notebook and Sunnah wird tests were deleted on 23 Nov 2026; those features left the Mihbara.
+    func testReadingStandShowsChapterAndPaceBasedSuggestion() throws {
+        continueAfterFailure = false
+        let app = app("home")
+        app.launchEnvironment["MADAR_UI_MIHBARA_READING_DAYS"] = "1"
+        app.launch()
+        open(app)
+
+        let recommendation = app.descendants(matching: .any)["mihbara-read-recommendation"]
+        for _ in 0..<6 where !(recommendation.exists && recommendation.isHittable) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(recommendation.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(app.buttons["mihbara-read-suggestion"].label.contains("رحلة القراءة"), app.debugDescription)
+        let estimate = app.staticTexts["mihbara-read-sessions-estimate"]
+        XCTAssertTrue(estimate.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(estimate.label.contains("٣٥"), app.debugDescription)
+        shot(app, "M15-reading-suggestion-L")
+        let timeChoice = app.buttons["mihbara-read-time"]
+        XCTAssertTrue(timeChoice.waitForExistence(timeout: 5), app.debugDescription)
+        timeChoice.tap()
+        let twentyMinutes = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "٢٠")).firstMatch
+        XCTAssertTrue(twentyMinutes.waitForExistence(timeout: 5), app.debugDescription)
+        twentyMinutes.tap()
+        XCTAssertTrue(estimate.label.contains("١٥"), estimate.label)
+
+        let context = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "mihbara-reading-context-")).firstMatch
+        for _ in 0..<3 where !context.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(context.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(context.isHittable, app.debugDescription)
+        context.tap()
+        let chapter = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "آخر فصل وصلت إليه: الفصل 7")).firstMatch
+        XCTAssertTrue(chapter.waitForExistence(timeout: 5), app.debugDescription)
+        shot(app, "M15-reading-context-L")
+        app.terminate()
+    }
+
     /// Owner, 30 Oct: the daily reading goal is the «القراءة» habit, read from the Mihbara's own sessions.
     func testReadingGoalCreatesTheLinkedHabitAndShowsTheWeek() throws {
         continueAfterFailure = false

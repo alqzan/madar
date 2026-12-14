@@ -4,6 +4,41 @@ import XCTest
 /// Review plan 02 §١–٢: a written line is corrected where it stands, saved at every boundary (another line, another day, the
 /// background, leaving the page), and no typed word is lost by touching the wrong place or by a failed save.
 final class DiaryLineCorrectionTests: XCTestCase {
+    func testSessionCacheRestoresCorrectionAfterTheDayPageIsRebuilt() {
+        var cache = DiaryCorrectionDraftCache()
+        let pending = DiaryLineCorrection(id: "a", original: "صباح", text: "صباح جميل")
+        cache.update(pending)
+
+        // A fresh page owns a fresh correction coordinator, while AppSession retains this transient recovery state.
+        var rebuiltPage = DiaryCorrections()
+        rebuiltPage.restorePending(try! XCTUnwrap(cache.draft(for: "a")))
+        _ = rebuiltPage.begin(id: "a", text: "صباح")
+
+        XCTAssertEqual(rebuiltPage.active, pending)
+    }
+
+    func testDelayedSaveFailureDoesNotReplaceNewerSessionDraft() {
+        var cache = DiaryCorrectionDraftCache()
+        let failedSave = DiaryLineCorrection(id: "a", original: "صباح", text: "صباح جميل")
+        let newerTyping = DiaryLineCorrection(id: "a", original: "صباح", text: "صباح جميل جدًا")
+        cache.update(newerTyping)
+
+        cache.retainFailure(failedSave)
+
+        XCTAssertEqual(cache.draft(for: "a"), newerTyping)
+    }
+
+    func testSuccessfulOlderSaveOnlyClearsTheDraftItSaved() {
+        var cache = DiaryCorrectionDraftCache()
+        let saved = DiaryLineCorrection(id: "a", original: "صباح", text: "صباح جميل")
+        let typedDuringSave = DiaryLineCorrection(id: "a", original: "صباح", text: "صباح جميل جدًا")
+        cache.update(typedDuringSave)
+
+        cache.clear("a", matching: saved)
+
+        XCTAssertEqual(cache.draft(for: "a"), typedDuringSave)
+    }
+
     func testUnchangedOrClearedWordsAreNeverSaved() {
         var corrections = DiaryCorrections()
         _ = corrections.begin(id: "a", text: "صباح هادئ")

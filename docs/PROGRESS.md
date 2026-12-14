@@ -388,6 +388,8 @@ M7 still needs owner-device/system acceptance, measured real-device Release perf
 **الفاشل/غير المُتحقَّق:** `DiaryEditorUITests.testSavedMediaPlaybackTranscriptCorrectionAndFilePreview` يفشل أيضًا على HEAD؛ `MoneyBudgetUITests/testStampLiftAndRelaunch` و`MoneyPhase3UITests/testMovementDetailShowsForeignFiguresAndFees` فشلا في الملاحة قبل الشاشة المعدّلة (لم يُقارَنا بـHEAD)؛ و`MoneyMessagesUITests` ثلاثة اختبارات. كلها من عائلة «عنصر غير قابل للنقر/غير موجود» التي ظهرت بعد تغيّر ما في بيئة الجهاز؛ لم تُشخَّص.
 **قرارات للمالك:** قيمة جديدة `auto` في `categorySource` (نسخة قديمة تستعيد نسخة فيها `auto` ترفضها)؛ نسخ `settings-schema.json` بين `Specification` و`docs/HANDOFF` متباعدة منذ قبل التعديل (`check-review-contracts.py` يفشل).
 
+**Delivery.** بناء ١٠٣ (iOS وMac) رُفع إلى TestFlight الداخلي ("Upload succeeded" في السجلين) من `3350a268`؛ فشل الرفع الأول لأن القرص امتلأ (٢٢٢ ميغابايت متاحة) فأُخليت ١٦ غيغابايت من مجلدات بناء مؤقتة وأُعيد الرفع. امتلاء القرص قد يكون جزءًا من فشل اختبارات الواجهة الغريبة؛ أعد تشغيلها الآن بعد التفريغ قبل التشخيص.
+
 **Next.** لم يبدأ: ١٢–١٩؛ وفي ١: Return/لصق/تجميع/وسائط؛ وفي ٤: الغلاف والعودة؛ و١٠: «تقديري». شخّص فشل الواجهة «غير قابل للنقر» أولًا (جرّب إعادة تشغيل المحاكي). توقفت هنا لأن الاستخدام الأسبوعي ≈٩٥٪ وما تبقى لا يتسع لتسليم آمن.
 
 **Model/effort.** claude-sonnet-5-5 وثلاثة مساعدي Opus.

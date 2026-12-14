@@ -8,6 +8,15 @@ import MadarData
 import MadarCommands
 import MadarSnapshots
 
+/// A direct link resumes a saved Quran draft when one is waiting. The session route
+/// opens the app's persisted draft; it does not commit or grade anything on the widget.
+func quranWidgetDestination(_ snapshot: QuranWidgetSnapshot?) -> URL {
+    let route = snapshot?.nextTitle == "تابع جلستك"
+        ? "madar://quran/session/wird"
+        : snapshot?.route ?? "madar://quran"
+    return URL(string: route) ?? URL(string: "madar://quran")!
+}
+
 /// The room values every widget-maker draft reads, built once per catalogue publication instead of once per draft.
 struct WidgetMakerInputs {
     let quran: QuranWidgetSnapshot?
@@ -115,7 +124,7 @@ extension AppSession {
             case "quranCoverage":
                 if let quran { result.append(.init(id: item, title: "في صدرك", value: quran.coverage, detail: quran.nextTitle, glyph: "MadarQuran", route: "madar://quran", share: quran.fraction)) }
             case "quranReview":
-                if let quran, quran.total > quran.done { result.append(.init(id: item, title: "من القرآن اليوم", value: quran.nextTitle, detail: quran.nextDetail, glyph: "MadarQuran", route: "madar://quran")) }
+                if let quran, quran.total > quran.done { result.append(.init(id: item, title: "من القرآن اليوم", value: quran.nextTitle, detail: quran.nextDetail, glyph: "MadarQuran", route: quranWidgetDestination(quran).absoluteString)) }
             case "year":
                 if let value = roomValues[.year], let row = value.rows.first {
                     // Both year labels travel together even in the smallest preview.

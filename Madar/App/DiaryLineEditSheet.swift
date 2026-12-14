@@ -16,6 +16,24 @@ struct DiaryLineCorrection: Equatable {
     var hasWords: Bool { text != original && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 }
 
+/// Session-only recovery for a correction whose save failed after its page closed. Nothing is written to persistent storage.
+struct DiaryCorrectionDraftCache: Equatable {
+    private var drafts: [String: DiaryLineCorrection] = [:]
+
+    func draft(for id: String) -> DiaryLineCorrection? { drafts[id] }
+    func drafts(for ids: Set<String>) -> [DiaryLineCorrection] { ids.compactMap { drafts[$0] } }
+
+    mutating func update(_ correction: DiaryLineCorrection) { drafts[correction.id] = correction }
+    /// A delayed failure may finish after the user has typed a newer correction. Keep that newer text.
+    mutating func retainFailure(_ correction: DiaryLineCorrection) {
+        if drafts[correction.id] == nil { drafts[correction.id] = correction }
+    }
+    mutating func clear(_ id: String, matching correction: DiaryLineCorrection? = nil) {
+        guard correction == nil || drafts[id] == correction else { return }
+        drafts[id] = nil
+    }
+}
+
 /// Review plan 02 §٢: the page's corrections. The one being typed is saved at every boundary (another line, another day, the
 /// background, leaving the page); a save under way or a failed one keeps its words, so no typed word is lost to a stray touch.
 /// Nothing is stored beyond the page: the words reach the line itself through the existing edit command.
@@ -35,6 +53,9 @@ struct DiaryCorrections: Equatable {
         return leaving
     }
     mutating func type(_ text: String) { active?.text = text }
+    mutating func restorePending(_ correction: DiaryLineCorrection) {
+        if failed[correction.id] == nil { failed[correction.id] = correction }
+    }
     /// Closes the open line; returns it when it has words to save.
     mutating func end() -> DiaryLineCorrection? {
         guard let current = active else { return nil }

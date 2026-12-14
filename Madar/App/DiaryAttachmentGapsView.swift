@@ -146,7 +146,9 @@ struct DiaryRestoreFlowCard: View {
             case .done(let report, let notInSource):
                 VStack(alignment: .leading, spacing: 6) {
                     line(report.restored.count, "عادت إلى مكانها وتُفتح")
-                    if !report.didNotOpen.isEmpty { line(report.didNotOpen.count, "وُجدت في الملف لكنها لا تُفتح، فلم تُحفظ") }
+                    ForEach(MediaGapReason.allCases.filter { report.rejected.values.contains($0) }, id: \.self) { reason in
+                        line(report.rejected.values.filter { $0 == reason }.count, reason.text)
+                    }
                     if notInSource > 0 { line(notInSource, "تحتاج ملفًا آخر") }
                 }.accessibilityElement(children: .combine).accessibilityIdentifier("gaps-restore-done")
                     .task { finished() }

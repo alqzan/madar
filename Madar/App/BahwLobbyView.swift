@@ -479,6 +479,7 @@ private struct BahwReturnPlanCard: View {
 private struct BahwSuggestionsView: View {
     @Bindable var session: AppSession
     @State private var suggestions: [BahwSuggestion] = []
+    @State private var habitCompletionsInFlight: Set<UUID> = []
     @Environment(\.roomTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isFrontRoom) private var isFrontRoom
@@ -497,22 +498,28 @@ private struct BahwSuggestionsView: View {
                     Text(heading).font(MadarTypography.section())
                     ForEach(Array(suggestions.enumerated()), id: \.element.id) { index, suggestion in
                         let lead = index == 0
-                        Button { open(suggestion.destination) } label: {
-                            HStack(spacing: 12) {
-                                MadarGlyph(suggestion.symbol, size: lead ? 28 : 22).foregroundStyle(lead ? theme.onAccent : theme.accent)
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(suggestion.title).font(lead ? MadarTypography.section() : MadarTypography.body())
-                                    Text(suggestion.detail).font(MadarTypography.fine()).foregroundStyle(lead ? theme.onAccent.opacity(0.85) : theme.secondaryInk)
+                        if let action = suggestedHabitLog(for: suggestion) {
+                            HStack(spacing: 8) {
+                                suggestionButton(suggestion, lead: lead)
+                                Button { record(action.row, delta: action.delta) } label: {
+                                    Label("سجّل", systemImage: "plus")
+                                        .font(MadarTypography.caption())
+                                        .frame(minWidth: 72, minHeight: lead ? 72 : 52)
+                                        .padding(.horizontal, 8)
+                                        .foregroundStyle(theme.accent)
+                                        .background(theme.surface, in: .rect(cornerRadius: lead ? 20 : 16))
                                 }
-                                Spacer(minLength: 4)
-                                Image(systemName: "chevron.left").font(.caption).foregroundStyle(lead ? theme.onAccent.opacity(0.85) : theme.secondaryInk)
-                            }.frame(maxWidth: .infinity, minHeight: lead ? 72 : 52, alignment: .leading).padding(12)
-                                .foregroundStyle(lead ? theme.onAccent : theme.ink)
-                                .background(lead ? theme.accentFill : theme.surface, in: .rect(cornerRadius: lead ? 22 : 18))
-                                // A new step taking the lead (the last one done) is greeted by one pass of light.
-                                .madarLightSweep(trigger: lead ? suggestion.id : "", cornerRadius: lead ? 22 : 18)
-                        }.buttonStyle(.madarPressableTile).accessibilityIdentifier("bahw-suggestion-" + suggestion.id)
-                        .transition(reduceMotion ? .opacity : .asymmetric(insertion: .push(from: .bottom).combined(with: .opacity), removal: .scale(scale: 0.92).combined(with: .opacity)))
+                                .buttonStyle(.madarPressableTile)
+                                .disabled(habitCompletionsInFlight.contains(action.row.id))
+                                .accessibilityLabel(quickLogLabel(action.row, delta: action.delta))
+                                .accessibilityHint("يسجّل العادة مع إمكانية التراجع")
+                                .accessibilityIdentifier("bahw-suggestion-habit-log-" + action.row.id.uuidString)
+                            }
+                            .transition(suggestionTransition)
+                        } else {
+                            suggestionButton(suggestion, lead: lead)
+                                .transition(suggestionTransition)
+                        }
                     }
                 }.accessibilityElement(children: .contain).accessibilityIdentifier("bahw-suggestions")
             }
@@ -522,6 +529,65 @@ private struct BahwSuggestionsView: View {
             guard !Task.isCancelled, next.map({ $0.id + $0.title + $0.detail }) != suggestions.map({ $0.id + $0.title + $0.detail }) else { return }
             // The first reading arrives quietly; later changes (a step done, the next one rising) move in place.
             if suggestions.isEmpty { suggestions = next } else { withAnimation(reduceMotion ? nil : .smooth(duration: 0.45)) { suggestions = next } }
+        }
+    }
+    private var suggestionTransition: AnyTransition {
+        reduceMotion ? .opacity : .asymmetric(insertion: .push(from: .bottom).combined(with: .opacity), removal: .scale(scale: 0.92).combined(with: .opacity))
+    }
+    private func suggestionButton(_ suggestion: BahwSuggestion, lead: Bool) -> some View {
+        Button { open(suggestion.destination) } label: {
+            HStack(spacing: 12) {
+                MadarGlyph(suggestion.symbol, size: lead ? 28 : 22).foregroundStyle(lead ? theme.onAccent : theme.accent)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(suggestion.title).font(lead ? MadarTypography.section() : MadarTypography.body())
+                    Text(suggestion.detail).font(MadarTypography.fine()).foregroundStyle(lead ? theme.onAccent.opacity(0.85) : theme.secondaryInk)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.left").font(.caption).foregroundStyle(lead ? theme.onAccent.opacity(0.85) : theme.secondaryInk)
+            }.frame(maxWidth: .infinity, minHeight: lead ? 72 : 52, alignment: .leading).padding(12)
+                .foregroundStyle(lead ? theme.onAccent : theme.ink)
+                .background(lead ? theme.accentFill : theme.surface, in: .rect(cornerRadius: lead ? 22 : 18))
+                // A new step taking the lead (the last one done) is greeted by one pass of light.
+                .madarLightSweep(trigger: lead ? suggestion.id : "", cornerRadius: lead ? 22 : 18)
+        }
+        .buttonStyle(.madarPressableTile)
+        .accessibilityIdentifier("bahw-suggestion-" + suggestion.id)
+        .accessibilityHint(suggestion.id == "habit" ? "يفتح تفاصيل العادة" : "يفتح هذا العنصر")
+    }
+    private func suggestedHabitLog(for suggestion: BahwSuggestion) -> (row: HabitReading, delta: Int)? {
+        guard case .habit(let id) = suggestion.destination,
+              let row = session.habitReadings(at: AppBahwService(session: session).now).first(where: { $0.id == id }),
+              row.source == nil, !row.paused,
+              let period = row.summary.current, period.target > 0,
+              period.rule.measure != .abstain, period.rule.measure != .health,
+              !period.met else { return nil }
+        return (row, period.rule.measure == .duration ? 15 : 1)
+    }
+    private func quickLogLabel(_ row: HabitReading, delta: Int) -> String {
+        guard let period = row.summary.current else { return "سجّل " + row.name }
+        if period.rule.measure == .duration {
+            return "أضف " + habitUnitCount(delta, period.rule.unit ?? "minutes", AppBahwService(session: session).digits) + " إلى " + row.name
+        }
+        if let unit = period.rule.unit {
+            return "أضف " + habitUnitCount(delta, unit, AppBahwService(session: session).digits) + " إلى " + row.name
+        }
+        return "أتمم " + row.name
+    }
+    private func record(_ row: HabitReading, delta: Int) {
+        guard !habitCompletionsInFlight.contains(row.id), let period = row.summary.current else { return }
+        habitCompletionsInFlight.insert(row.id)
+        Task {
+            defer { habitCompletionsInFlight.remove(row.id) }
+            do {
+                try await session.executeDiaryCommand("habit.complete", payload: [
+                    "id": .string(row.id.uuidString),
+                    "delta": .number(Double(delta)),
+                    "periodKey": .string(period.key)
+                ])
+            } catch {
+                try? session.reload(domains: .habits)
+                session.errorMessage = madarUserMessage(error)
+            }
         }
     }
     private func open(_ destination: BahwSuggestion.Destination) {

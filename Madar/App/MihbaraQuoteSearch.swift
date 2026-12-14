@@ -17,6 +17,7 @@ struct MihbaraQuoteHit: Identifiable, Equatable, Sendable {
     let note: String?
     let locator: String
     let pageLabel: String?
+    let recordedAt: Date
 }
 
 @MainActor enum MihbaraQuoteSearch {
@@ -25,10 +26,10 @@ struct MihbaraQuoteHit: Identifiable, Equatable, Sendable {
     /// A kept passage before it is matched: one per highlight or margin note.
     struct Candidate: Sendable { let id: UUID; let bookID: UUID; let locator: String; let note: String?; let pageLabel: String?; let date: Date }
 
-    static func hits(_ query: String, in books: [MihbaraBook], app: AppSession) throws -> [MihbaraQuoteHit] {
+    static func hits(_ query: String, in books: [MihbaraBook], within bookID: UUID? = nil, app: AppSession) throws -> [MihbaraQuoteHit] {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard needle.count >= 2, app.protectedDataAuthorized else { return [] }
-        let allowed = Dictionary(books.filter { $0.turathID == nil }.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+        let allowed = Dictionary(books.filter { $0.turathID == nil && (bookID == nil || $0.id == bookID) }.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
         guard !allowed.isEmpty else { return [] }
         let context = ModelContext(app.container)
         var candidates: [Candidate] = []
@@ -43,27 +44,65 @@ struct MihbaraQuoteHit: Identifiable, Equatable, Sendable {
         return match(needle, candidates: candidates, titles: allowed)
     }
 
+    /// The most recent kept passages for a small set of active books. Used on the stand, without loading every book's
+    /// notes into a user-facing list. Private notes, deleted passages and Turath books are never included.
+    static func recent(in books: [MihbaraBook], app: AppSession, limit: Int = 30) throws -> [MihbaraQuoteHit] {
+        guard app.protectedDataAuthorized, limit > 0 else { return [] }
+        let allowed = Dictionary(books.filter { $0.turathID == nil }.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+        guard !allowed.isEmpty else { return [] }
+        let ids: [UUID?] = Array(allowed.keys).map { Optional($0) }
+        let context = ModelContext(app.container)
+        var candidates: [Candidate] = []
+
+        var highlights = FetchDescriptor<Highlight>(predicate: #Predicate {
+            ids.contains($0.bookID) && $0.deletedAt == nil && $0.mergedInto == nil
+        }, sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
+        highlights.fetchLimit = max(60, limit * 3)
+        for row in try context.fetch(highlights) where MihbaraHighlight.colors.contains(row.color) {
+            guard let book = row.bookID, allowed[book] != nil, let locator = String(data: row.locatorJSON, encoding: .utf8) else { continue }
+            candidates.append(.init(id: row.id, bookID: book, locator: locator, note: row.note, pageLabel: row.pageLabel, date: row.createdAt))
+        }
+
+        var notes = FetchDescriptor<NotebookNote>(predicate: #Predicate {
+            ids.contains($0.targetID) && $0.link == "page" && !$0.isPrivate && $0.deletedAt == nil && $0.mergedInto == nil
+        }, sortBy: [SortDescriptor(\.updatedAt, order: .reverse)])
+        notes.fetchLimit = max(60, limit * 3)
+        for row in try context.fetch(notes) {
+            guard let book = row.targetID, allowed[book] != nil,
+                  let data = row.locatorJSON, let locator = String(data: data, encoding: .utf8) else { continue }
+            candidates.append(.init(id: row.id, bookID: book, locator: locator, note: row.text, pageLabel: row.page.map(String.init), date: row.updatedAt))
+        }
+        return Array(passages(candidates: candidates, titles: allowed).prefix(limit))
+    }
+
     /// Diacritics and case ignored, as the library search does; newest first; one row per passage even when it was both
     /// highlighted and noted (the noted one wins, it carries more).
     nonisolated static func match(_ needle: String, candidates: [Candidate], titles: [UUID: String]) -> [MihbaraQuoteHit] {
         let folded = fold(needle)
         guard folded.count >= 2 else { return [] }
+        let matching = candidates.filter { candidate in
+            guard let passage = passage(candidate.locator) else { return false }
+            return fold(passage).contains(folded) || candidate.note.map { fold($0).contains(folded) } == true
+        }
+        return Array(passages(candidates: matching, titles: titles).prefix(limit))
+    }
+
+    /// One result per kept passage. When a passage was both highlighted and noted, keep the copy with the note.
+    nonisolated private static func passages(candidates: [Candidate], titles: [UUID: String]) -> [MihbaraQuoteHit] {
         var seen = Set<String>()
         var result: [MihbaraQuoteHit] = []
         let ordered = candidates.sorted { (($0.note ?? "").isEmpty ? 1 : 0, $1.date) < (($1.note ?? "").isEmpty ? 1 : 0, $0.date) }
         for candidate in ordered {
             guard let title = titles[candidate.bookID], let passage = passage(candidate.locator) else { continue }
             let note = candidate.note?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
-            guard fold(passage).contains(folded) || note.map({ fold($0).contains(folded) }) == true else { continue }
             guard seen.insert(candidate.bookID.uuidString + "|" + passage).inserted else { continue }
             result.append(.init(id: candidate.id, bookID: candidate.bookID, title: title, passage: passage, note: note,
-                                locator: candidate.locator, pageLabel: candidate.pageLabel?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty))
+                                locator: candidate.locator, pageLabel: candidate.pageLabel?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
+                                recordedAt: candidate.date))
         }
-        let dates = Dictionary(candidates.map { ($0.id, $0.date) }, uniquingKeysWith: { first, _ in first })
-        return Array(result.sorted { lhs, rhs in
-            let l = dates[lhs.id] ?? .distantPast, r = dates[rhs.id] ?? .distantPast
-            return l == r ? lhs.id.uuidString < rhs.id.uuidString : l > r
-        }.prefix(limit))
+        return result.sorted { lhs, rhs in
+            lhs.recordedAt == rhs.recordedAt ? lhs.id.uuidString < rhs.id.uuidString : lhs.recordedAt > rhs.recordedAt
+        }
     }
 
     nonisolated static func passage(_ locator: String) -> String? {
@@ -88,6 +127,7 @@ private extension String {
 struct MihbaraQuoteSearchSection: View {
     let query: String
     let books: [MihbaraBook]
+    let bookID: UUID?
     let app: AppSession
     let digits: MadarNumberFormatter
     let open: (MihbaraQuoteHit) -> Void
@@ -102,7 +142,7 @@ struct MihbaraQuoteSearchSection: View {
             if !hits.isEmpty {
                 HStack(spacing: 6) {
                     Image(systemName: "quote.opening").foregroundStyle(theme.accent).accessibilityHidden(true)
-                    Text("في اقتباساتك").font(MadarTypography.body().bold())
+                    Text("فوائد ومواضع من كتبك").font(MadarTypography.body().bold())
                     Spacer()
                     Text(MihbaraQuoteSearchCopy.count(hits.count, digits)).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
                 }
@@ -116,8 +156,8 @@ struct MihbaraQuoteSearchSection: View {
                 }
             }
         }
-        .task(id: trimmed + "|" + books.map(\.id.uuidString).joined()) {
-            let next = (try? MihbaraQuoteSearch.hits(trimmed, in: books, app: app)) ?? []
+        .task(id: trimmed + "|" + (bookID?.uuidString ?? "all") + "|" + books.map(\.id.uuidString).joined()) {
+            let next = (try? MihbaraQuoteSearch.hits(trimmed, in: books, within: bookID, app: app)) ?? []
             guard next != hits else { return }
             withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { hits = next }
         }

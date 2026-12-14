@@ -101,8 +101,8 @@ public struct MediaHealthLedger: Codable, Equatable, Sendable {
     public var scanFinishedAt: Date? = nil
     /// Attachments the owner chose to leave as they are: still shown where they belong, listed apart, never asked about again.
     public var leftAsIs: Set<UUID> = []
-    /// Reasons a restore learned for gaps an older import left without one (the chosen export holds the file damaged, empty, not at
-    /// all…). Optional so a ledger written before it still reads.
+    /// More specific reasons learned from a later, owner-selected export (for example, that export held a damaged member). These
+    /// override the older import's reason for that row. Optional so a ledger written before it still reads.
     public var learned: [UUID: MediaGapReason]? = nil
     /// An import whose new files were not all opened yet (the screen closed first): the next visit to the gaps finishes it.
     public var pendingImport: UUID? = nil
@@ -189,11 +189,20 @@ public struct MediaGap: Identifiable, Equatable, Sendable {
     public let reason: MediaGapReason
     /// The Day One key (md5 or identifier) the restore matches on; nil for a medium that did not come from Day One.
     public let sourceKey: String?
+    /// Day One's entry identity when the owning diary line still carries it. This prevents identifier-only media from being
+    /// restored from a different entry that happens to reuse the same attachment identifier.
+    public let sourceEntryID: String?
     public let entryID: UUID
     public let dayKey: String
     public let eventAt: Date
     public let tzID: String
     public let leftAsIs: Bool
+
+    public init(id: UUID, kind: String, reason: MediaGapReason, sourceKey: String?, sourceEntryID: String? = nil,
+                entryID: UUID, dayKey: String, eventAt: Date, tzID: String, leftAsIs: Bool) {
+        self.id = id; self.kind = kind; self.reason = reason; self.sourceKey = sourceKey; self.sourceEntryID = sourceEntryID
+        self.entryID = entryID; self.dayKey = dayKey; self.eventAt = eventAt; self.tzID = tzID; self.leftAsIs = leftAsIs
+    }
 }
 
 public enum MediaGaps {
@@ -216,7 +225,7 @@ public enum MediaGaps {
         // Only asked when the file is not here; never starts a download.
         let inCloud = fileBacked && !onDevice ? (store?.isInCloud(sha256: row.sha256, size: row.size) ?? false) : false
         return MediaGapFacts(state: row.state, storage: row.storage, sha256: row.sha256, size: row.size, fileOnDevice: onDevice, inCloud: inCloud,
-                             importReason: row.sourceID.flatMap { reasons[$0] } ?? ledger.learned?[row.id], opens: ledger.opens(row.id, sha256: row.sha256, size: row.size))
+                             importReason: ledger.learned?[row.id] ?? row.sourceID.flatMap { reasons[$0] }, opens: ledger.opens(row.id, sha256: row.sha256, size: row.size))
     }
 
     /// Every gap of the diary: attachments named by a live entry (an attachment or entry the owner deleted is not a gap), one per medium.
@@ -225,7 +234,7 @@ public enum MediaGaps {
         let reasons = try DayOneMediaReasons.load(context)
         let media = try rows(context)
         var descriptor = FetchDescriptor<Entry>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil })
-        descriptor.propertiesToFetch = [\.id, \.dayKey, \.eventAt, \.tzID, \.attachmentMediaIDs, \.mediaID, \.createdAt]
+        descriptor.propertiesToFetch = [\.id, \.dayKey, \.eventAt, \.tzID, \.attachmentMediaIDs, \.mediaID, \.createdAt, \.source, \.sourceID]
         // The newest live entry naming a medium carries it (an edited line's revision keeps its attachments).
         var owner: [UUID: Entry] = [:]
         for entry in try context.fetch(descriptor) {
@@ -237,7 +246,8 @@ public enum MediaGaps {
         var gaps: [MediaGap] = []
         for (id, entry) in owner {
             guard let row = media[id], let reason = MediaGapReason.of(facts(row, store: store, reasons: reasons, ledger: ledger)) else { continue }
-            gaps.append(.init(id: id, kind: row.kind, reason: reason, sourceKey: row.sourceID, entryID: entry.id, dayKey: entry.dayKey,
+            gaps.append(.init(id: id, kind: row.kind, reason: reason, sourceKey: row.sourceID,
+                              sourceEntryID: entry.source == "dayOne" ? entry.sourceID : nil, entryID: entry.id, dayKey: entry.dayKey,
                               eventAt: entry.eventAt, tzID: entry.tzID, leftAsIs: ledger.leftAsIs.contains(id)))
         }
         return gaps.sorted { ($0.dayKey, $0.eventAt, $0.id.uuidString) > ($1.dayKey, $1.eventAt, $1.id.uuidString) }

@@ -25,4 +25,45 @@ final class MihbaraStandTests: XCTestCase {
         MihbaraStand.save(a.id, d)
         XCTAssertEqual(MihbaraStand.pick(from: [a, b], preferred: b.id, d)?.id, b.id)
     }
+
+    func testReadSuggestionPrefersBookThatFitsAndUsesMeasuredPaceForSessionEstimate() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let nearEnd = MihbaraBook(id: UUID(), title: "قريب من النهاية", author: "", shelf: "reading", pages: 100, page: 99, finished: nil,
+                                  updated: now.addingTimeInterval(-20 * 86_400))
+        let paused = MihbaraBook(id: UUID(), title: "كتاب متوقف", author: "", shelf: "reading", pages: 250, page: 20, finished: nil,
+                                 updated: now.addingTimeInterval(-40 * 86_400))
+
+        let suggestion = try XCTUnwrap(MihbaraReadPlanner.suggestion(books: [paused, nearEnd], minutes: 10, secondsPerPage: 60, now: now))
+
+        XCTAssertEqual(suggestion.book.id, nearEnd.id)
+        XCTAssertEqual(suggestion.reason, .nearFinish)
+        XCTAssertEqual(suggestion.estimatedSessionsRemaining, 1)
+        XCTAssertNil(MihbaraReadPlanner.suggestion(books: [nearEnd], minutes: 7, secondsPerPage: 60, now: now), "Only the offered time choices are accepted.")
+    }
+
+    func testReadSuggestionCanPointBackToAnOldBookWithoutInventingPace() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let recent = MihbaraBook(id: UUID(), title: "حديث", author: "", shelf: "reading", pages: 200, page: 20, finished: nil,
+                                 updated: now.addingTimeInterval(-1 * 86_400))
+        let paused = MihbaraBook(id: UUID(), title: "منسي", author: "", shelf: "reading", pages: 200, page: 20, finished: nil,
+                                 updated: now.addingTimeInterval(-20 * 86_400))
+
+        let suggestion = try XCTUnwrap(MihbaraReadPlanner.suggestion(books: [recent, paused], minutes: 5, secondsPerPage: nil, now: now))
+
+        XCTAssertEqual(suggestion.book.id, paused.id)
+        XCTAssertEqual(suggestion.reason, .returnToBook)
+        XCTAssertNil(suggestion.estimatedSessionsRemaining)
+    }
+
+    func testEPUBLocatorIsNotTreatedAsPaperPagesForSessionEstimate() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let locator = try JSONSerialization.data(withJSONObject: ["locations": ["totalProgression": 0.5]])
+        let epub = MihbaraBook(id: UUID(), title: "كتاب منساب", author: "", shelf: "reading", pages: 200, page: nil, finished: nil,
+                               updated: now.addingTimeInterval(-20 * 86_400), kind: "file", format: "epub", locatorJSON: locator)
+
+        let suggestion = try XCTUnwrap(MihbaraReadPlanner.suggestion(books: [epub], minutes: 10, secondsPerPage: 60, now: now))
+
+        XCTAssertEqual(suggestion.reason, .returnToBook)
+        XCTAssertNil(suggestion.estimatedSessionsRemaining)
+    }
 }

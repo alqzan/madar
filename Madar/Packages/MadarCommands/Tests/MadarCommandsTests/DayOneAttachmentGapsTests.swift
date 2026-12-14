@@ -47,6 +47,7 @@ import MadarData
     static let empty = Data()
     static var md5P1: String { md5(photo1) }; static var md5P2: String { md5(photo2) }; static var md5P3: String { md5(photo3) }
     static var md5P4: String { md5(photo4) }; static var md5P6: String { md5(photo6) }; static var md5A1: String { md5(audio) }
+    static var md5P7: String { md5P2.replacingOccurrences(of: "a", with: "b").replacingOccurrences(of: "0", with: "1") }
     static var md5V1: String { md5(brokenVideo) }; static var md5P5: String { md5(empty) }
 
     /// E1: text with two inline photos, P1 (in the export) and P2 (not in the incomplete export), and P8 (not in it either).
@@ -68,7 +69,7 @@ import MadarData
             ["uuid": "E4", "creationDate": "2025-03-04T09:00:00Z", "timeZone": "Asia/Riyadh", "text": "",
              "photos": [["identifier": "P5", "md5": md5P5, "type": "jpeg"]]],
             ["uuid": "E6", "creationDate": "2025-03-06T09:00:00Z", "timeZone": "Asia/Riyadh", "text": "سأحذف هذا",
-             "photos": [["identifier": "P7", "md5": md5P2.replacingOccurrences(of: "a", with: "b").replacingOccurrences(of: "0", with: "1"), "type": "jpeg"]]],
+             "photos": [["identifier": "P7", "md5": md5P7, "type": "jpeg"]]],
         ]]
     }
     struct Member { let name: String; let bytes: Data; var badCRC = false }
@@ -189,6 +190,7 @@ import MadarData
         #expect(!gaps.contains { $0.sourceKey == Self.md5P6 })
         // Each gap leads to its day.
         #expect(gaps.first { $0.sourceKey == Self.md5P2 }?.dayKey == "2025-03-01")
+        #expect(gaps.first { $0.sourceKey == Self.md5P2 }?.sourceEntryID == "E1")
         #expect(gaps.first { $0.sourceKey == "P4" }?.dayKey == "2025-03-02")
         // Not one phrase: five gaps, five different reasons, each with its own words.
         #expect(Set(gaps.map(\.reason.text)).count == 5)
@@ -218,7 +220,7 @@ import MadarData
                                                          control: .single(context, now: now.addingTimeInterval(600)), writer: "test")
         #expect(Set(report.restored) == Set([ids[Self.md5P2]!, ids[Self.md5P3]!, ids["P4"]!]))
         // The empty photo and the broken video are no better in the fuller export: they did not open, so nothing was kept.
-        #expect(Set(report.didNotOpen) == Set([ids[Self.md5P5]!, ids[Self.md5V1]!]))
+        #expect(report.rejected == [ids[Self.md5P5]!: .emptyInExport, ids[Self.md5V1]!: .doesNotOpen])
         // In place: same rows, same entries, nothing duplicated or brought back.
         #expect(try liveMedia(context).count == mediaBefore && liveEntries(context).count == entriesBefore)
         #expect(try row(context, Self.md5P2).id == ids[Self.md5P2] && row(context, Self.md5P2).sha256 == DayOneStreamedImportTests.sha(Self.photo2))
@@ -241,6 +243,39 @@ import MadarData
         let second = try await DayOneMediaRestore.restore(again, archive: archive, media: pipeline, verifier: SystemMediaOpenVerifier(),
                                                          control: .single(context, now: now.addingTimeInterval(900)), writer: "test")
         #expect(try second.restored.isEmpty && liveMedia(context).count == mediaBefore)
+    }
+
+    @Test func aReadableFileUnderTheExpectedNameMustStillMatchTheExpectedMD5() async throws {
+        let container = try container(); defer { try? FileManager.default.removeItem(at: base) }
+        let context = ModelContext(container)
+        try await importIncomplete(context)
+        let gap = try #require(MediaGaps.list(context, store: files).first { $0.sourceKey == Self.md5P2 })
+        var wrongBytes = Self.photo2
+        wrongBytes[wrongBytes.count / 2] ^= 1
+        #expect(wrongBytes.count == Self.photo2.count)
+        var members = Self.complete()
+        members[2] = .init(name: "photos/\(Self.md5P2).jpeg", bytes: wrongBytes)
+        let (archive, source) = try archive(members, "WrongContent.zip")
+        let restorePlan = DayOneMediaRestore.plan([gap], source: source)
+        #expect(restorePlan.restorable == 1)
+        let verifier = CountingVerifier()
+        let report = try await DayOneMediaRestore.restore(restorePlan, archive: archive, media: pipeline, verifier: verifier,
+                                                         control: .single(context, now: now.addingTimeInterval(600)), writer: "test")
+        #expect(report.restored.isEmpty)
+        #expect(report.rejected == [gap.id: .damagedInExport])
+        #expect(verifier.calls == 0)
+        #expect(try row(context, Self.md5P2).state == "missing")
+        let remaining = try MediaGaps.list(context, store: files)
+        #expect(reasons(remaining)[Self.md5P2] == .damagedInExport)
+    }
+
+    @Test func identifierOnlyMediaCannotBeBorrowedFromAnotherDayOneEntry() throws {
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        let (_, source) = try archive(Self.complete(), "EntryIdentity.zip")
+        let gap = MediaGap(id: UUID(), kind: "photo", reason: .notInExport, sourceKey: "P4", sourceEntryID: "E1",
+                           entryID: UUID(), dayKey: "2025-03-02", eventAt: now, tzID: "Asia/Riyadh", leftAsIs: false)
+        let plan = DayOneMediaRestore.plan([gap], source: source)
+        #expect(plan.restorable == 0 && plan.notInSource == [gap.id] && plan.ambiguous.isEmpty)
     }
 
     @Test func aHealthyFileIsNeverReplacedEvenFromAStaleList() async throws {
@@ -294,8 +329,8 @@ import MadarData
         #expect(afterStop.count == 5 || afterStop.count == 6)
         let resumed = try await DayOneMediaRestore.restore(DayOneMediaRestore.plan(afterStop, source: plan), archive: archive, media: pipeline,
                                                            verifier: SystemMediaOpenVerifier(), control: .single(context, now: now), writer: "test")
-        #expect(resumed.restored.count == 5 - (6 - afterStop.count))
-        #expect(reasons(try MediaGaps.list(context, store: files)) == [Self.md5P5: .emptyInExport])
+        #expect(resumed.restored.count + (6 - afterStop.count) == 4)
+        #expect(reasons(try MediaGaps.list(context, store: files)) == [Self.md5P5: .emptyInExport, Self.md5P7: .damagedInExport])
         #expect(try liveMedia(context).count == mediaBefore)
         #expect(Set(try liveMedia(context).compactMap(\.sourceID)).count == mediaBefore)
     }

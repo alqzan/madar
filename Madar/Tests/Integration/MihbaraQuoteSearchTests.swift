@@ -41,11 +41,16 @@ import MadarData
         XCTAssertEqual(patience.map(\.passage), ["لا يأتي الصبر إلا بخير", "الصَّبرُ مفتاحُ الفرج"])
         XCTAssertEqual(patience.map(\.title), ["وحي القلم", "الأيام"])
         XCTAssertEqual(patience.last?.pageLabel, "12")
+        let onlyFirst = try MihbaraQuoteSearch.hits("الصبر", in: books, within: first.id, app: app)
+        XCTAssertEqual(onlyFirst.map(\.passage), ["الصَّبرُ مفتاحُ الفرج"], "A book filter must narrow kept passages without changing the search text.")
         // A margin note is found by its own words and carries the passage it was written on.
         let byNote = try MihbaraQuoteSearch.hits("صدري", in: books, app: app)
         XCTAssertEqual(byNote.map(\.passage), ["وفي الليل سكينة"])
         XCTAssertEqual(byNote.first?.note, "أعود إليها حين يضيق صدري")
         XCTAssertEqual(byNote.first?.pageLabel, "30")
+        let recent = try MihbaraQuoteSearch.recent(in: books, app: app)
+        XCTAssertEqual(recent.first?.passage, "وفي الليل سكينة", "The most recently saved useful passage is the first one shown on the stand.")
+        XCTAssertFalse(recent.contains { $0.passage.contains("خاص") || $0.title.contains("تراث") })
         // One letter is not a search, and a book title alone does not list every quote in it.
         XCTAssertTrue(try MihbaraQuoteSearch.hits("ص", in: books, app: app).isEmpty)
         XCTAssertTrue(try MihbaraQuoteSearch.hits("الأيام", in: books, app: app).isEmpty)
