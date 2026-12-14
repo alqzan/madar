@@ -119,7 +119,10 @@ import MadarCommands
         XCTAssertEqual(lines.feeMinor, 500); XCTAssertEqual(lines.vatMinor, 75); XCTAssertEqual(lines.foreignFeeMinor, 1_125)
         XCTAssertTrue(lines.isForeign); XCTAssertEqual(lines.originalCurrency, "USD"); XCTAssertEqual(lines.originalAmountMinor, 10_000)
         XCTAssertEqual(lines.chargeCurrency, "SAR", "banks bill the markup in the home currency")
-        XCTAssertEqual(lines.rate, "3.75", "the printed rate wins over Madar's own")
+        // Review 02 ١١: the rate that made the home figure (Madar's 3.7) comes first, and the bank's different printed rate is shown
+        // apart under its own name, so neither is passed off as the other.
+        XCTAssertEqual(lines.rates, [.init(kind: .used, rate: "3.7"), .init(kind: .bank, rate: "3.75")])
+        XCTAssertFalse(lines.homeStatedByBank)
         let none = await service.loadChargeLines(transactionID: plain.id)
         XCTAssertNil(none, "nothing printed, nothing drawn")
     }

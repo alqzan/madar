@@ -70,7 +70,11 @@ import XCTest
         XCTAssertTrue(original.exists)
         // The foreign currency is named in Arabic, never as its code («USD»).
         XCTAssertNil(original.label.range(of: "[A-Z]{3}", options: .regularExpression), original.label)
-        XCTAssertTrue(app.descendants(matching: .any)["money-charges-rate"].firstMatch.exists)
+        let rate = app.descendants(matching: .any)["money-charges-rate"].firstMatch
+        XCTAssertTrue(rate.exists)
+        // Review 02 ١١: the bank printed the same rate Madar used, so it is one named line, not two.
+        XCTAssertTrue(rate.label.contains("سعر الصرف"), rate.label)
+        XCTAssertFalse(app.descendants(matching: .any)["money-charges-rate-bank"].firstMatch.exists)
         XCTAssertTrue(app.descendants(matching: .any)["money-charges-fee"].firstMatch.exists)
         XCTAssertTrue(app.descendants(matching: .any)["money-charges-vat"].firstMatch.exists)
         XCTAssertTrue(app.descendants(matching: .any)["money-charges-foreign-fee"].firstMatch.exists)

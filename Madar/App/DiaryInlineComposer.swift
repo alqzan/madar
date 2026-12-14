@@ -79,6 +79,12 @@ struct DiaryInlineComposer: View {
     @Environment(\.roomTheme) private var theme
     @State private var text = ""
     @State private var editText = ""
+    /// Review plan 02 §٢: the line being changed, kept here too so leaving the page (when the binding is already cleared) still saves it.
+    @State private var activeEdit: DiaryLineEdit?
+    /// Words put back into a change whose save failed.
+    @State private var restoreEditText: String?
+    @State private var confirmDiscard = false
+    @State private var discardFolds = false
     @State private var draftID = UUID()
     /// The command identity of the next approval attempt. The bus replays the stored result of a command id it has applied, so a line
     /// restored by undo is approved under a fresh id (report 13 Dec 2026, row 2). It is kept across retries of one attempt and renewed
@@ -262,6 +268,8 @@ struct DiaryInlineComposer: View {
         .onAppear { visible = true }
         .onDisappear {
             visible = false
+            // A change still open when the page goes (another day, the page closed) is saved, never dropped.
+            if let activeEdit { self.activeEdit = nil; keepEdit(activeEdit, words: editText); return }
             guard loaded, edit == nil else { return }
             DiaryDraftFlush.run { await keepDraft(); app.diaryComposerEpoch += 1 }
         }
@@ -276,6 +284,8 @@ struct DiaryInlineComposer: View {
         .onChange(of: photoPickerOpen) { _, open in if !open, photos.isEmpty { holdCommit = false } }
         // Finish a paragraph in the inline field when leaving. The expanded surface keeps its draft and flushes it before suspension.
         .onChange(of: scenePhase) { _, phase in
+            // A change open when the app goes to the background is saved (through the edit boundary below).
+            if phase == .background, visible, edit != nil, !saving { edit = nil; return }
             guard phase == .background, visible, loaded, edit == nil, !saving else { return }
             if hasPendingBlankDraft || (expanded && text != lastSaved) {
                 DiaryDraftFlush.run { await keepDraft() }
@@ -292,9 +302,12 @@ struct DiaryInlineComposer: View {
         }
         .onChange(of: text) { _, _ in if edit == nil { failure = nil; notice = nil; if loaded, text != loadedText { touchedSinceLoad = true }; scheduleDraft() } }
         .onChange(of: editText) { _, _ in failure = nil }
-        .onChange(of: edit) { _, value in
-            if let value {
-                editText = value.text; failure = nil
+        .onChange(of: edit) { old, value in
+            // Review plan 02 §٢: a change left without «احفظ» (a tap on another line, «اكتب بعده», another day, the background) is saved.
+            if let old, old.id != value?.id { keepEdit(old, words: editText) }
+            activeEdit = value
+            if let value, value.id != old?.id {
+                editText = restoreEditText ?? value.text; restoreEditText = nil; failure = nil
                 // A line with formatting is edited on the full surface, where it shows formatted instead of as raw marks.
                 if DiaryRichText.hasFormatting(value.text) { toggle(true) } else { focused = true }
             }
@@ -330,6 +343,10 @@ struct DiaryInlineComposer: View {
         }
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.data]) { result in Task { await addFile(result) } }
         .modifier(InlineVoiceEvents(voice: voice, saved: saved, notice: $notice))
+        .alert("تتجاهل تعديلك؟", isPresented: $confirmDiscard) {
+            Button("تجاهل التعديل", role: .destructive) { discardEdit(fold: discardFolds) }
+            Button("أكمل التعديل", role: .cancel) {}
+        }
         .overlay(alignment: .bottom) { DiaryPaperPlane(trigger: flights, tint: theme.accent).allowsHitTesting(false) }
     }
 
@@ -364,7 +381,7 @@ struct DiaryInlineComposer: View {
         HStack(spacing: 10) {
             // 14 Nov owner (T10): no send button for new words. Autosave keeps the draft; «تمّ» (or leaving the field or the app) makes it the line.
             if edit != nil {
-                Button { edit = nil; editText = ""; toggle(false) } label: { Text("إلغاء").font(DiaryType.label).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()) }
+                Button { requestCancel(fold: true) } label: { Text("إلغاء").font(DiaryType.label).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()) }
                     .buttonStyle(.madarPlain).foregroundStyle(theme.accent).accessibilityIdentifier("diary-editor-cancel")
             }
             Text(MadarInlineText.joined([wordCount(words), draftStatus].filter { !$0.isEmpty })).font(MadarTypography.fine())
@@ -649,12 +666,38 @@ struct DiaryInlineComposer: View {
         await voice.start(writingDay: writingDay)
     }
 
+    /// «إلغاء» or the chip's ✕: a typed change asks before it is thrown away (as the edit sheet does); nothing typed ends at once.
+    private func requestCancel(fold: Bool) {
+        if let edit, editText != edit.text, !editText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            discardFolds = fold; confirmDiscard = true; return
+        }
+        discardEdit(fold: fold)
+    }
+    private func discardEdit(fold: Bool) {
+        // The words go back to the line's own, so the edit boundary has nothing to save.
+        if let edit { editText = edit.text; self.edit = nil }
+        insertAt = nil; anchor = nil; failure = nil
+        if fold { toggle(false) }
+    }
+    /// Saves a change that was left; a failure puts the change back with its words (while this field is still on screen).
+    private func keepEdit(_ old: DiaryLineEdit, words: String) {
+        guard words != old.text, !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let service = service
+        DiaryDraftFlush.run {
+            do { try await service.edit(old.id, text: words); saved() }
+            catch {
+                failure = madarUserMessage(error)
+                if visible, edit == nil { restoreEditText = words; edit = old }
+            }
+        }
+    }
+
     private var chip: some View {
         HStack(spacing: 8) {
             Text(edit != nil ? "تعدّل هذا السطر" : "بعد: «" + (anchor ?? "") + "»")
                 .font(DiaryType.label).foregroundStyle(theme.color("ink3Text")).lineLimit(1)
             Spacer(minLength: 4)
-            Button { edit = nil; insertAt = nil; anchor = nil; editText = ""; failure = nil } label: {
+            Button { requestCancel(fold: false) } label: {
                 Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44).contentShape(Rectangle())
             }.buttonStyle(.madarPlain).foregroundStyle(theme.color("ink3Text"))
                 .accessibilityLabel("ألغِ").accessibilityIdentifier("diary-inline-chip-clear")

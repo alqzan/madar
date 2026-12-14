@@ -19,6 +19,24 @@ public enum LimitEngine {
         }
     }
 
+    /// Review 02 ١١: what the budget stamp takes out of the movement's category, so the receipt names it truthfully.
+    public enum ExclusionCategoryEffect: Equatable, Sendable {
+        /// A limit is in force for the category («من حدّ «…»»).
+        case limit(Int)
+        /// No limit (never set or cancelled): it only leaves the category's spending («من مصروف الفئة»).
+        case categorySpend(Int)
+    }
+    /// The net (amount less refunds) a stamped movement takes out of its category; nil without a category or with nothing left.
+    /// A fixed 0 is a real limit (L05); `.none` or no limit row is not.
+    public static func exclusionCategoryEffect(hasCategory: Bool, mode: CategoryLimitMode?, amountMinor: Int, refundedMinor: Int) -> ExclusionCategoryEffect? {
+        let net = max(0, amountMinor - max(0, refundedMinor))
+        guard hasCategory, net > 0 else { return nil }
+        switch mode {
+        case .some(.fixed), .some(.percent): return .limit(net)
+        case .some(.none), nil: return .categorySpend(net)
+        }
+    }
+
     /// The 80% alert fires once per (category, cycle), when spending reaches 80% of the limit; a fixed 0 alerts on any spend.
     public static func shouldAlert80(spentMinor: Int, limitMinor: Int?, alreadyFiredThisCycle: Bool) -> Bool {
         guard let limit = limitMinor, limit >= 0, !alreadyFiredThisCycle, spentMinor > 0 else { return false }

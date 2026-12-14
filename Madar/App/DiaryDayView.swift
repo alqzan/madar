@@ -50,6 +50,10 @@ struct DiaryDayView: View {
     @State private var insertAt: Date?
     @State private var anchorLabel: String?
     @State private var inlineEdit: DiaryLineEdit?
+    /// Review plan 02 §١–٢: a tap on your own line corrects it where it stands; it is saved when you leave it (another line, another day,
+    /// the background, closing the page), and unsaved words stay on the page with a retry.
+    @State private var corrections = DiaryCorrections()
+    @FocusState private var correctionFocus: String?
     @State private var focusTick = 0
     @State private var composerLaunch: DiaryComposerLaunch?
     @State private var retry = 0
@@ -435,10 +439,18 @@ struct DiaryDayView: View {
             // N04: letters are checked when the diary is open and the app comes to the foreground.
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { followToday(); aiAvailability = .checking; retry += 1 }
-                else if phase == .background { aiComposerOpen = false }
+                else if phase == .background { aiComposerOpen = false; endCorrection() }
             }
+            .onChange(of: correctionFocus) { old, new in
+                // The field being corrected lost the cursor (a tap on the page, the composer, the keyboard put away): that is a boundary.
+                guard let current = corrections.active, old == current.id, new != current.id else { return }
+                endCorrection()
+            }
+            .onChange(of: inlineEdit) { _, value in if value != nil { endCorrection() } }
+            .onDisappear { endCorrection() }
             .onChange(of: expandComposerOnOpen) { _, open in if open, inlineWriting { composerExpanded = true } }
             .onChange(of: shownDay) { _, _ in
+                endCorrection()
                 clearDayContent()
                 inlineEdit = nil; insertAt = nil; anchorLabel = nil; composerExpanded = false; writingFocused = false
             }
@@ -752,6 +764,62 @@ struct DiaryDayView: View {
         if inlineWriting { insertAt = nil; anchorLabel = nil; inlineEdit = .init(id: line.id, text: line.text) }
         else { editing = .init(id: line.id, text: line.text) }
     }
+    /// Your own plain lines are corrected in place; a line with formatting keeps the formatted surface (its marks are never shown raw),
+    /// and a room's line (or a tap on today's page elsewhere) writes after it as before.
+    private func canCorrect(_ line: DiaryDisplayLine, page: DiaryDisplayDay) -> Bool {
+        page.editable.contains(line.id) && !DiaryRichText.hasFormatting(line.text)
+    }
+    private func tapLine(_ line: DiaryDisplayLine, page: DiaryDisplayDay) {
+        guard corrections.active?.id != line.id else { return }
+        if canCorrect(line, page: page) { beginCorrection(line) } else { endCorrection(); writeAfter(line, page: page) }
+    }
+    private func beginCorrection(_ line: DiaryDisplayLine) {
+        if inlineEdit != nil { inlineEdit = nil }
+        if let leaving = corrections.begin(id: line.id, text: line.text) { saveCorrection(leaving) }
+        correctionFocus = line.id
+    }
+    private func endCorrection() {
+        if let leaving = corrections.end() { saveCorrection(leaving) }
+    }
+    private func retryCorrection(_ id: String) {
+        if let failed = corrections.takeFailed(id) { saveCorrection(failed) }
+    }
+    /// Queued with the composer's draft writes, so the next page reads after it; a failure keeps the words under their line.
+    private func saveCorrection(_ correction: DiaryLineCorrection) {
+        corrections.started(correction)
+        let service = service
+        DiaryDraftFlush.run {
+            do {
+                let revision = try await service.edit(correction.id, text: correction.text)
+                corrections.finished(correction, saved: true)
+                await refreshLines()
+                // After the freeze the corrected line is a new row: a field reopened on it meanwhile follows it (and keeps the cursor).
+                if page?.lines.contains(where: { $0.id == revision }) == true {
+                    let refocus = correctionFocus == correction.id
+                    corrections.moved(from: correction.id, to: revision)
+                    if refocus { correctionFocus = revision }
+                }
+            } catch { corrections.finished(correction, saved: false) }
+        }
+    }
+    /// The open correction: the same type, size and place as the line, so nothing moves when it opens.
+    private func correctionField(_ line: DiaryDisplayLine) -> some View {
+        TextField("", text: Binding(get: { corrections.active?.id == line.id ? corrections.active?.text ?? "" : line.text }, set: { corrections.type($0) }), axis: .vertical)
+            .font(.custom("thmanyahseriftext-Regular", size: 19, relativeTo: .body)).lineSpacing(11)
+            .focused($correctionFocus, equals: line.id).frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("diary-line-correct")
+            .onAppear { if corrections.active?.id == line.id { correctionFocus = line.id } }
+    }
+    /// Words whose save failed stay where they were typed, with one quiet retry.
+    private func failedCorrection(_ failed: DiaryLineCorrection) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(failed.text).font(.custom("thmanyahseriftext-Regular", size: 19, relativeTo: .body)).lineSpacing(11)
+                .frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("diary-line-unsaved")
+            Button { retryCorrection(failed.id) } label: {
+                Text("تعذّر الحفظ، حاول مجددًا").font(DiaryType.label).foregroundStyle(theme.color("late")).frame(minHeight: 44).contentShape(Rectangle())
+            }.buttonStyle(.madarPlain).accessibilityIdentifier("diary-line-correct-retry")
+        }
+    }
     private struct AutoRun { let id: String; let first: Bool; let last: String; let texts: [String] }
     private static let autoKinds: Set<String> = ["salah", "quran", "mihbara", "mal", "habits"]
     /// Consecutive lines written by Madar inside one prayer chapter. A chapter heading or a line of yours ends the run.
@@ -801,12 +869,18 @@ struct DiaryDayView: View {
                 .foregroundStyle(theme.color("ink3Text")).frame(width: DiaryDayMetrics.timeColumn, alignment: .center).accessibilityIdentifier(
                 "diary-day-line-time")
             VStack(alignment: .leading, spacing: 5) {
+                if corrections.active?.id == line.id {
+                    correctionField(line)
+                } else if let failed = corrections.failed[line.id] {
+                    failedCorrection(failed)
+                } else {
                 // OR-12: the room's name follows its line, small and in the same light ink («· الصلاة»), as the canonical.
                 Text(styledLine(line, auto: auto))
                     .font(.custom("thmanyahseriftext-Regular", size: auto ? 17 : 19, relativeTo: .body)).lineSpacing(11)
                     .italic(auto || line.kind == "margin")
                     .frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier(
                         "diary-day-line")
+                }
                 if let first = page.originals[line.id] {
                     Button {
                         original = .init(id: line.id, text: first)
@@ -829,14 +903,14 @@ struct DiaryDayView: View {
                     ? secondInk
                     : line.kind == "late" ? theme.color("late") : auto ? theme.color("autoInkText") : theme.ink)
         }.contentShape(Rectangle()).onTapGesture {
-            // Tap a line to write after it; changing a line lives in its long-press menu.
-            writeAfter(line, page: page)
+            // Review plan 02 §١: a tap on your own line puts the cursor in it right there; a room's line still writes after it.
+            tapLine(line, page: page)
         }.accessibilityElement(children: .contain).accessibilityIdentifier("diary-entry-" + line.id).overlay {
             if highlightedEntryID?.uuidString == line.id {
                 RoundedRectangle(cornerRadius: 12).stroke(theme.accent, lineWidth: 2)
             }
         }.animation(.easeInOut(duration: 0.2), value: highlightedEntryID)
-            .contextMenu { lineActions(line, page: page) }.padding(.leading, 6).padding(.trailing, travel == nil || typeSize.isAccessibilitySize ? 18 : 92).padding(
+            .contextMenu { if corrections.active?.id != line.id { lineActions(line, page: page) } }.padding(.leading, 6).padding(.trailing, travel == nil || typeSize.isAccessibilitySize ? 18 : 92).padding(
                 .vertical, 10
             ).frame(minHeight: 34).overlay(alignment: .bottom) { Rectangle().fill(theme.line).frame(height: 0.7) }
     }

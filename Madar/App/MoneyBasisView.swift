@@ -2,6 +2,7 @@ import SwiftUI
 import MadarCore
 import MadarDesign
 import MadarMoney
+import MadarCommands
 
 struct MoneyBasisView: View {
     let app: AppSession
@@ -230,7 +231,11 @@ struct MoneyChargeLinesView: View {
             Divider().overlay(theme.line)
             if c.isForeign {
                 row("المبلغ الأصلي", service.amount(c.originalAmountMinor, currency: c.originalCurrency, full: true) + " " + service.currencyName(c.originalCurrency), "original")
-                if let rate = c.rate { row("سعر الصرف", service.digits.localized(rate).replacingOccurrences(of: ".", with: service.digits.style == .hindi ? "٫" : "."), "rate") }
+                if c.homeStatedByBank { row("المقابل", "كما ذكره البنك", "home-stated") }
+                ForEach(Array(c.rates.enumerated()), id: \.offset) { index, line in
+                    let title = switch line.kind { case .trip: "سعر الرحلة"; case .entered: "السعر الذي أدخلته"; case .used: "سعر الصرف"; case .bank: "سعر البنك" }
+                    row(title, service.digits.localized(line.rate).replacingOccurrences(of: ".", with: service.digits.style == .hindi ? "٫" : "."), index == 0 ? "rate" : "rate-bank")
+                }
             }
             if c.feeMinor > 0 { row("الرسوم", service.amount(c.feeMinor, currency: c.chargeCurrency), "fee") }
             if c.vatMinor > 0 { row("ضريبة القيمة المضافة", service.amount(c.vatMinor, currency: c.chargeCurrency), "vat") }

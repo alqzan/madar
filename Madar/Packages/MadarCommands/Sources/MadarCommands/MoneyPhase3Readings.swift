@@ -170,6 +170,31 @@ public extension MoneyRepository {
         /// The rate Madar used for the home amount (`rateAtTime`) and the rate text the message printed, never mixed.
         public var rateAtTime: String?
         public var printedRate: String?
+        /// Where `rateAtTime` came from: «trip», «manual», «message» (implied from the home total the bank stated), or nil.
+        public var rateSource: String? = nil
+
+        /// Review 02 ١٠–١١: one rate line the details show, by its own name.
+        public struct RateLine: Equatable, Sendable {
+            public enum Kind: Equatable, Sendable { case trip, entered, used, bank }
+            public var kind: Kind
+            public var rate: String
+            public init(kind: Kind, rate: String) { self.kind = kind; self.rate = rate }
+        }
+        public var rateLines: [RateLine] { Self.rateLines(rateAtTime: rateAtTime, rateSource: rateSource, printedRate: printedRate) }
+        /// The rate that made the home figure comes first; the bank's printed rate follows only when it is a different rate.
+        /// A rate implied from a home total the bank stated is never shown: that total may include fees, so it is no exchange rate.
+        public static func rateLines(rateAtTime: String?, rateSource: String?, printedRate: String?) -> [RateLine] {
+            func clean(_ text: String?) -> String? { text.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 } }
+            let printed = clean(printedRate), used = rateSource == "message" ? nil : clean(rateAtTime)
+            var lines: [RateLine] = []
+            if let used { lines.append(.init(kind: rateSource == "trip" ? .trip : rateSource == "manual" ? .entered : .used, rate: used)) }
+            if let printed {
+                let posix = Locale(identifier: "en_US_POSIX")
+                let same = used.flatMap { Decimal(string: $0, locale: posix) }.map { $0 == Decimal(string: printed, locale: posix) } ?? false
+                if !same { lines.append(.init(kind: .bank, rate: printed)) }
+            }
+            return lines
+        }
     }
 
     struct ChargeTotal: Equatable, Sendable {
@@ -204,7 +229,8 @@ public extension MoneyRepository {
             let foreign = row.currency != row.homeCurrency
             guard !charges.isEmpty || foreign else { continue }
             result[row.id] = .init(transactionID: row.id, charges: charges, chargeCurrency: foreign ? row.homeCurrency : row.currency, isForeign: foreign, originalAmountMinor: row.amountMinor, originalCurrency: row.currency,
-                                   homeAmountMinor: row.homeAmountMinor, homeCurrency: row.homeCurrency, rateAtTime: row.rateAtTime, printedRate: fields?.exchangeRate)
+                                   homeAmountMinor: row.homeAmountMinor, homeCurrency: row.homeCurrency, rateAtTime: row.rateAtTime, printedRate: fields?.exchangeRate,
+                                   rateSource: row.rateSource)
         }
         return result
     }

@@ -6,6 +6,62 @@ import MadarDesign
 /// page marks the line «عُدّل». Both are undoable.
 struct DiaryLineEdit: Identifiable, Equatable { let id: String; let text: String }
 
+/// Review plan 02 §١: one line corrected where it stands on the page.
+struct DiaryLineCorrection: Equatable {
+    let id: String
+    /// The words the line held when it was opened.
+    let original: String
+    var text: String
+    /// Words worth saving: changed and not cleared (clearing a line never deletes it or its attachments).
+    var hasWords: Bool { text != original && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+}
+
+/// Review plan 02 §٢: the page's corrections. The one being typed is saved at every boundary (another line, another day, the
+/// background, leaving the page); a save under way or a failed one keeps its words, so no typed word is lost to a stray touch.
+/// Nothing is stored beyond the page: the words reach the line itself through the existing edit command.
+struct DiaryCorrections: Equatable {
+    private(set) var active: DiaryLineCorrection?
+    private(set) var failed: [String: DiaryLineCorrection] = [:]
+    private var saving: [String: DiaryLineCorrection] = [:]
+
+    /// Opens `id` (showing `text`); returns the correction being left when it has words to save.
+    mutating func begin(id: String, text: String) -> DiaryLineCorrection? {
+        guard active?.id != id else { return nil }
+        let leaving = end()
+        // Unsaved or still-saving words come back, never the older stored ones the page may still show.
+        let pending = failed.removeValue(forKey: id) ?? saving[id]
+        active = DiaryLineCorrection(id: id, original: pending?.original ?? text, text: pending?.text ?? text)
+        if let pending, saving[id] != nil { active = DiaryLineCorrection(id: id, original: pending.text, text: pending.text) }
+        return leaving
+    }
+    mutating func type(_ text: String) { active?.text = text }
+    /// Closes the open line; returns it when it has words to save.
+    mutating func end() -> DiaryLineCorrection? {
+        guard let current = active else { return nil }
+        active = nil
+        return current.hasWords ? current : nil
+    }
+    /// The unsaved words of `id`, taken out to be saved again.
+    mutating func takeFailed(_ id: String) -> DiaryLineCorrection? { failed.removeValue(forKey: id) }
+    mutating func started(_ correction: DiaryLineCorrection) { saving[correction.id] = correction }
+    /// A line corrected after its day closed is a new row (its revision): whatever is open, saving or unsaved under the old id follows it.
+    mutating func moved(from old: String, to new: String) {
+        if let open = active, open.id == old { active = DiaryLineCorrection(id: new, original: open.original, text: open.text) }
+        if let unsaved = failed.removeValue(forKey: old) { failed[new] = DiaryLineCorrection(id: new, original: unsaved.original, text: unsaved.text) }
+        if let pending = saving.removeValue(forKey: old) { saving[new] = DiaryLineCorrection(id: new, original: pending.original, text: pending.text) }
+    }
+    mutating func finished(_ correction: DiaryLineCorrection, saved: Bool) {
+        if saving[correction.id] == correction { saving[correction.id] = nil }
+        guard !saved else { return }
+        if let active, active.id == correction.id {
+            // The field is open on that line and began from these words: what it saves next carries them, measured from the stored text.
+            self.active = DiaryLineCorrection(id: active.id, original: correction.original, text: active.text)
+        } else {
+            failed[correction.id] = correction
+        }
+    }
+}
+
 struct DiaryLineEditSheet: View {
     @Bindable var app: AppSession
     let edit: DiaryLineEdit

@@ -27,7 +27,7 @@ enum RoomSettingsIndex {
     }
     static let keys: [Place: [String]] = [
         .money: ["core.hideMoneyOutside", "mal.dailyAllowance", "mal.salaryRemainder", "mal.autoOffset", "mal.salaryDay", "mal.cycleCalendar", "mal.bigExpenseDays",
-                 "mal.cashWithdrawalAsSpend", "mal.merchantLearnAfter", "mal.travelPausesDaily", "mal.hawlStyle", "mal.figureStyle", "mal.alert80", "mal.cardDue",
+                 "mal.cashWithdrawalAsSpend", "mal.merchantLearnAfter", "mal.merchantAutoRecord", "mal.travelPausesDaily", "mal.hawlStyle", "mal.figureStyle", "mal.alert80", "mal.cardDue",
                  "mal.zakatReminder", "mal.offsetCapDailies", "mal.bigExpenseRule", "mal.bigExpenseSalaryBp", "mal.bigExpenseMinor",
                  "mal.salarySchedule", "mal.reconcileEveryDays"],
         .diary: ["notes.memorySize", "notes.match", "notes.noMemory", "notes.yearsBack", "notes.showPhoto", "notes.showPlace", "notes.showAutoSections",

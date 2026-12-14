@@ -2,6 +2,7 @@ import SwiftUI
 import MadarCore
 import MadarData
 import MadarDesign
+import MadarMoney
 
 /// F06: the gold strike and receipt stamp. A stamp removes budget charges, never the movement.
 struct MoneyBudgetView: View {
@@ -163,7 +164,11 @@ private struct MoneyBudgetReceipt: View {
                         Text(row.excluded ? "رفع الختم يعيد أثر الميزانية" : "معاينة قبل اعتماد الختم").font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
                     }
                     effect("من يومك", value: row.dailyMinor)
-                    if row.categoryMinor > 0 { effect("من حدّ «" + row.category + "»", value: row.categoryMinor) }
+                    switch row.categoryEffect {
+                    case .limit(let value): effect("من حدّ «" + row.category + "»", value: value)
+                    case .categorySpend(let value): effect("من مصروف الفئة «" + row.category + "»", value: value)
+                    case nil: EmptyView()
+                    }
                     HStack { Text("في السجل"); Spacer(); Text("يبقى دائمًا").bold() }.font(MadarTypography.body())
                     if row.netMinor != row.amountMinor { Text(figure: "بعد الردود: " + amount(row.netMinor)).font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk) }
                     // M5-X00 (owner 16 Oct): an optional reason, written on the receipt while the stamp stays.

@@ -104,7 +104,8 @@ struct DiaryReadingView: View {
             let archive = try await service.archiveOffMain()
             try Task.checkCancellation()
             guard request == archiveRequest else { return }
-            var list = archive.days.filter { $0.writings > 0 || !$0.photoIDs.isEmpty }.map(\.day)
+            // Review plan 02 §٤: the same «day with something saved» as everywhere else, so a day of only a video or a recording is a page too.
+            var list = archive.days.filter(\.hasSavedContent).map(\.day)
             if !list.contains(start) { list.append(start) }
             days = Array(Set(list)).sorted()
             if !days.contains(current) { current = start }
@@ -189,8 +190,10 @@ private struct DiaryReadingPage: View {
 
     @ViewBuilder private func entry(_ line: DiaryDisplayLine, media: [DiaryDisplayMedia]) -> some View {
         let auto = ["salah", "quran", "mihbara", "mal", "habits"].contains(line.kind)
-        let hasAudio = media.contains { $0.kind == "audio" }
-        if !hasAudio, !line.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        // Review plan 02 §٤: the words are read once. An entry's own recording carries them as its transcript (under its first take only);
+        // a recording beside the words (Day One) leaves them as the line.
+        let transcriptOwner = media.first { $0.kind == "audio" && $0.ownsLine }?.id
+        if transcriptOwner == nil, !line.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             Text(attributed(line, auto: auto))
                 .font(auto ? .custom("thmanyahseriftext-Regular", size: 18, relativeTo: .callout) : body19)
                 .lineSpacing(auto ? 8 : 12).italic(auto).foregroundStyle(auto ? theme.color("autoInkText") : theme.ink)
@@ -200,7 +203,10 @@ private struct DiaryReadingPage: View {
             if item.kind == "photo" {
                 readingPhoto(item.data)
             } else if item.kind == "audio" {
-                audioLine(item, transcript: line.text)
+                audioLine(item, transcript: item.id == transcriptOwner ? line.text : "")
+            } else if item.kind == "video" {
+                // The page's own video tile: its poster and length, opened in the in-app viewer on a tap, never played by itself.
+                DiaryMediaCard(app: app, media: item, transcript: "")
             }
         }
     }

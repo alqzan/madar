@@ -2709,9 +2709,10 @@
           "enum": [
             "manual",
             "learned",
-            "rule"
+            "rule",
+            "auto"
           ],
-          "note": "Origin of this purchase category; only confirmed explicit manual choices train merchant suggestions. Prior rows without provenance remain nil; categories assigned automatically during legacy movement use rule."
+          "note": "Origin of this purchase category; only confirmed explicit manual choices train merchant suggestions. Prior rows without provenance remain nil; categories assigned automatically during legacy movement use rule. auto: a bank purchase recorded automatically after three consecutive identical manual choices for its merchant (review 02 ٨); it never teaches, and a correction makes it manual."
         },
         {
           "name": "method",

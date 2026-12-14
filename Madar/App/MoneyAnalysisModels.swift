@@ -31,7 +31,8 @@ struct MoneyAnalysisMerchant: Identifiable, Equatable, Sendable {
 }
 
 struct MoneyAnalysisComparison: Equatable, Sendable {
-    var percent: Int
+    /// nil when there is no period of the same length to compare with; the label then says so.
+    var percent: Int?
     var label: String
 }
 
@@ -433,11 +434,18 @@ enum MoneyAnalysisReadingBuilder {
             case .week: (first.adding(days: -7), first.adding(days: -1), target == 0 ? "الأسبوع الماضي" : "الأسبوع الذي قبله")
             case .month, .year: { let s = calendarSpan(period, today: today, offset: target - 1, request: request); return (s.first, s.last, s.title) }()
         }
+        // Review 02 ١١: the label names the days actually compared, and a missing like-for-like period says why instead of vanishing.
         if let previous, !elapsed.isEmpty {
-            let aligned = Array(ledger.days(range(previous.first, previous.last)).prefix(elapsed.count))
-            if aligned.count == elapsed.count, aligned.allSatisfy({ $0.dailyMinor != nil }),
-               let percent = AnalysisEngine.percentChange(currentMinor: spent, previousMinor: aligned.reduce(0) { $0 + $1.spentMinor }) {
-                comparison = .init(percent: percent, label: running ? "عن الأيام نفسها من " + previous.name : "عن " + previous.name)
+            let earlier = ledger.days(range(previous.first, previous.last))
+            if earlier.prefix(elapsed.count).allSatisfy({ $0.dailyMinor != nil }) {
+                let result = AnalysisEngine.likeForLike(currentMinor: spent, elapsedDays: elapsed.count, running: running, previousDaysMinor: earlier.map(\.spentMinor))
+                let digits = MadarNumberFormatter(style: request.log.numerals)
+                switch result.window {
+                case .unavailable: comparison = .init(percent: nil, label: "لا مقارنة؛ " + previous.name + " أقصر")
+                case .sameElapsedDays: comparison = result.percent.map { .init(percent: $0, label: "عن الأيام نفسها من " + previous.name) }
+                case .wholePeriod: comparison = result.percent.map { .init(percent: $0, label: "عن " + previous.name) }
+                case .firstDays(let n): comparison = result.percent.map { .init(percent: $0, label: "مقارنة بأول " + RecurrencePhrase.count(n, .day, digits: digits) + " من " + previous.name) }
+                }
             }
         }
 
@@ -483,15 +491,15 @@ enum MoneyAnalysisReadingBuilder {
             }
         }
         let filed = Set(ordered.map(\.id))
-        var categoryTotals: [UUID: Int] = [:], loose = 0, merchantTotals: [String: (Int, Int)] = [:]
+        var categoryTotals: [UUID: Int] = [:], loose = 0, merchantCharges: [AnalysisEngine.MerchantCharge] = []
         for (index, row) in rows.enumerated() {
             if index.isMultiple(of: 64) { try Task.checkCancellation() }
             let charge = charges[row.id] ?? 0
             if let categoryID = row.categoryID, filed.contains(categoryID) { categoryTotals[categoryID, default: 0] += charge }
             else { loose += charge }
-            guard let name = row.merchant ?? row.counterparty, charge != 0 else { continue }
-            merchantTotals[name, default: (0, 0)].0 += charge
-            if charge > 0 { merchantTotals[name, default: (0, 0)].1 += 1 }
+            // Review 02 ١١: a refund nets under its purchase's merchant; an intermediary's name stays in the refund's own details.
+            let purchase = row.kind == "refund" ? row.relatedTransactionID.flatMap { byID[$0] } : nil
+            merchantCharges.append(.init(merchant: row.merchant ?? row.counterparty, purchaseMerchant: purchase.flatMap { $0.merchant ?? $0.counterparty }, chargeMinor: charge))
         }
         var categories: [MoneyAnalysisCategory] = ordered.enumerated().compactMap { index, category in
             let spent = categoryTotals[category.id, default: 0]
@@ -501,9 +509,7 @@ enum MoneyAnalysisReadingBuilder {
         if loose != 0 { categories.append(.init(id: "none", name: "بلا تصنيف", spentMinor: loose, capMinor: nil, tint: nil)) }
         categories.sort { $0.spentMinor == $1.spentMinor ? $0.name < $1.name : $0.spentMinor > $1.spentMinor }
 
-        var top: [MoneyAnalysisMerchant] = []
-        for (name, value) in merchantTotals where value.0 > 0 { top.append(MoneyAnalysisMerchant(name: name, amountMinor: value.0, count: value.1)) }
-        top.sort { (a: MoneyAnalysisMerchant, b: MoneyAnalysisMerchant) -> Bool in a.amountMinor == b.amountMinor ? a.name < b.name : a.amountMinor > b.amountMinor }
+        let top = AnalysisEngine.merchantTotals(merchantCharges).map { MoneyAnalysisMerchant(name: $0.name, amountMinor: $0.amountMinor, count: $0.count) }
 
         let judged = elapsed.filter { $0.within == .met || $0.within == .missed }
         let remaining = period == .cycle && running ? days.filter { $0.day > today }.count : 0
@@ -562,7 +568,8 @@ extension AppMoneyService {
                 let key = categoryID.map { "category." + $0.uuidString } ?? "category.uncategorized"
                 let name = categoryID.flatMap { activeCategories[$0] } ?? "بلا تصنيف"
                 categoryTotals[key, default: (name, 0)].total += value
-                if let merchant = row.merchant ?? row.counterparty, !merchant.isEmpty {
+                let purchase = row.kind == "refund" ? row.relatedTransactionID.flatMap { byID[$0] } : nil
+                if let merchant = purchase.flatMap({ $0.merchant ?? $0.counterparty }) ?? row.merchant ?? row.counterparty, !merchant.isEmpty {
                     merchantTotals[merchant, default: 0] += value
                     let merchantID = "merchant." + merchant
                     let pairID = key + "|" + merchantID

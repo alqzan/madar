@@ -55,7 +55,10 @@ struct MoneyChargeLines: Equatable, Sendable {
     var chargeCurrency = ""
     var isForeign = false
     var originalAmountMinor = 0, originalCurrency = ""
-    var rate: String?
+    /// Review 02 ١١: the rate that made the home figure first, then the bank's printed rate when it differs; never one mixed for the other.
+    var rates: [MoneyRepository.TransactionCharges.RateLine] = []
+    /// The home figure is the amount the bank's own message stated (no rate of Madar's made it).
+    var homeStatedByBank = false
     var hasCharges: Bool { feeMinor > 0 || vatMinor > 0 || foreignFeeMinor > 0 }
     var isEmpty: Bool { !hasCharges && !isForeign }
 }
@@ -66,7 +69,8 @@ struct MoneyChargeLines: Equatable, Sendable {
         guard let item = try MoneyRepository(context: modelContext).charges(forTransactions: [id])[id] else { return nil }
         return .init(feeMinor: item.charges.feeMinor, vatMinor: item.charges.vatMinor, foreignFeeMinor: item.charges.foreignFeeMinor,
                      chargeCurrency: item.chargeCurrency, isForeign: item.isForeign, originalAmountMinor: item.originalAmountMinor,
-                     originalCurrency: item.originalCurrency, rate: item.printedRate ?? item.rateAtTime)
+                     originalCurrency: item.originalCurrency, rates: item.rateLines,
+                     homeStatedByBank: item.isForeign && item.rateSource == "message")
     }
 }
 

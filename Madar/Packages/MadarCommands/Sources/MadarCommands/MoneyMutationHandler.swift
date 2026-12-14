@@ -741,10 +741,15 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
         let learningSamples = try transactions(context).map { row in
             MerchantCategoryLearning.Sample(transactionID: row.id, merchant: row.merchant ?? row.counterparty,
                 categoryID: row.categoryID, categorySource: row.categorySource, kind: row.kind,
-                reviewState: row.reviewState, isDeleted: row.deletedAt != nil, isMerged: row.mergedInto != nil)
+                reviewState: row.reviewState, isDeleted: row.deletedAt != nil, isMerged: row.mergedInto != nil, eventAt: row.eventAt)
         }
         let liveCategoryIDs = Set(try context.fetch(FetchDescriptor<MadarData.Category>()).filter { live($0) }.map(\.id))
         let learningIndex = MerchantCategoryLearning.makeIndex(samples: learningSamples, liveCategoryIDs: liveCategoryIDs)
+        // Review 02 ٨: automatic recording is its own consent (default on), never inferred from the suggestion setting; a stored 0
+        // (suggestions off) is an earlier opt-out and keeps it off too. Only a live message is recorded; a pasted batch stays for review.
+        let autoRecordSetting = try SettingsStore(context: context).value(for: "mal.merchantAutoRecord")
+        let autoRecord = batch == nil && learningThreshold > 0 && autoRecordSetting != .bool(false)
+        let streaks = autoRecord ? MerchantCategoryLearning.makeStreakIndex(samples: learningSamples, liveCategoryIDs: liveCategoryIDs) : .empty
         let ruleIndex = MerchantRuleIndex(rules: try context.fetch(FetchDescriptor<MerchantRule>()).filter { live($0) })
         for (index, pair) in zip(items, placements).enumerated() {
             let (input, placement) = pair, (p, received, parsed, fingerprint) = input
@@ -808,9 +813,50 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
             }
             context.insert(row); try touch(row, now, writer)
             try flagNearDuplicate(row, message: message, context: context, now: now, writer: writer)
+            if autoRecord { try recordAutomatically(row, message: message, streaks: streaks, command: command, context: context, now: now, writer: writer) }
         }
         try pairTransfers(context: context, now: now, writer: writer)
         try closeDues(context: context, now: now, writer: writer)
+    }
+
+    /// Review 02 ٨: after three consecutive identical manual choices for the merchant, a clear purchase message is recorded with that
+    /// category and `categorySource = "auto"` («تلقائي» in the log), with no question or notification. Clear means what the inbox's
+    /// «اعتمد الواضح» means: an expense in the home currency, not a possible duplicate, its figures matching the message, outside a trip
+    /// and the budget exclusion, and below the big-expense threshold (no known threshold, no automatic record). Anything the confirmation
+    /// refuses leaves the draft exactly as the intake made it; the intake itself never fails because of this step. Past rows are untouched.
+    private static func recordAutomatically(_ row: MoneyTransaction, message: BankMessage, streaks: MerchantCategoryLearning.StreakIndex,
+                                            command: UUID, context: ModelContext, now: Date, writer: String) throws {
+        guard row.kind == "expense", row.source == "bank", row.reviewState == "needsLook", message.status == "needsLook",
+              row.currency == row.homeCurrency, row.tripID == nil, !row.ignoredFromBudget, row.relatedTransactionID == nil,
+              row.amountMinor > 0, row.homeAmountMinor == row.amountMinor,
+              let merchant = row.merchant ?? row.counterparty,
+              let category = streaks.autoCategory(for: merchant, before: row.eventAt) else { return }
+        // A hand-logged purchase of the same amount near the same time (any payment) may be this one: it waits for the owner.
+        let amount = row.amountMinor, lower = row.eventAt.addingTimeInterval(-BankDedupe.nearDuplicateWindow)
+        let upper = row.eventAt.addingTimeInterval(BankDedupe.nearDuplicateWindow)
+        if try context.fetch(FetchDescriptor<MoneyTransaction>(predicate: #Predicate { $0.amountMinor == amount && $0.eventAt >= lower && $0.eventAt <= upper }))
+            .contains(where: { $0.id != row.id && live($0) && $0.messageID == nil && $0.source == "manual" && $0.currency == row.currency }) { return }
+        let settings = try SettingsStore(context: context)
+        let rule: ExpenseThreshold.Rule
+        switch try settings.value(for: "mal.bigExpenseRule").string {
+        case "salaryPercent": rule = .salaryPercent(basisPoints: Int(try settings.value(for: "mal.bigExpenseSalaryBp").number ?? 0))
+        case "amount": rule = .amount(Int(try settings.value(for: "mal.bigExpenseMinor").number ?? 0))
+        default: rule = .dailies(Int(try settings.value(for: "mal.bigExpenseDays").number ?? 0))
+        }
+        let cycle = try MoneyRepository(context: context).cycle(at: now)
+        guard let big = ExpenseThreshold.amount(rule, dailyMinor: cycle?.headline.todayAllowanceMinor, salaryMinor: cycle?.incomeMinor),
+              big > 0, row.homeAmountMinor < big else { return }
+        let kept = (row.categoryID, row.categorySource, row.fromAccountID, row.toAccountID, row.method, row.homeAmountMinor,
+                    row.rateAtTime, row.rateSource, row.cycleID, row.reviewState, message.status)
+        row.categoryID = category; row.categorySource = "auto"
+        do { try confirm(row, payload: [:], commandID: command, context: context, now: now, writer: writer) }
+        catch {
+            (row.categoryID, row.categorySource, row.fromAccountID, row.toAccountID, row.method, row.homeAmountMinor,
+             row.rateAtTime, row.rateSource, row.cycleID, row.reviewState, message.status) = kept
+            // The movement is new in this command, so any allocation for it was written by the refused confirmation.
+            let rowID: UUID? = row.id
+            for allocation in try context.fetch(FetchDescriptor<Allocation>(predicate: #Predicate { $0.transactionID == rowID })) { context.delete(allocation) }
+        }
     }
 
     // MARK: Bank readings, upcoming dues (owner, 11 Nov 2026)

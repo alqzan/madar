@@ -57,6 +57,31 @@ import XCTest
         XCTAssertTrue(app.staticTexts["diary-day-title"].waitForExistence(timeout: 10))
     }
 
+    /// Review plan 02 §٤: reading shows a paragraph once however many recordings sit beside it, and a day of only a recording is a page
+    /// between the written days (it used to be skipped).
+    func testReadingShowsWordsOnceAndKeepsARecordingOnlyDay() {
+        continueAfterFailure = false
+        let app = launch("readingMedia"); openToday(app)
+        let done = app.buttons["diary-keyboard-done"]; if done.waitForExistence(timeout: 3) { done.tap() }
+        openMenuItem(app, "diary-day-read")
+        XCTAssertTrue(app.buttons["diary-reading-close"].waitForExistence(timeout: 10), app.debugDescription)
+        // Counted inside the reading page only: the day page stays beneath the cover.
+        let today = app.descendants(matching: .any)["diary-reading-page-2026-10-15"]
+        XCTAssertTrue(today.waitForExistence(timeout: 15), app.debugDescription)
+        let words = today.staticTexts.matching(NSPredicate(format: "label == %@", "فقرة معها تسجيلان."))
+        XCTAssertTrue(words.firstMatch.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertEqual(words.count, 1, "The words are read once, not under every recording\n" + today.debugDescription)
+        XCTAssertEqual(today.buttons.matching(identifier: "diary-reading-audio").count, 2, today.debugDescription)
+        let pager = app.descendants(matching: .any)["diary-reading-pager"]
+        XCTAssertTrue(pager.waitForExistence(timeout: 10), app.debugDescription)
+        pager.swipeLeft()
+        let yesterday = app.descendants(matching: .any)["diary-reading-page-2026-10-14"]
+        XCTAssertTrue(yesterday.waitForExistence(timeout: 10), "A recording-only day is a page\n" + app.debugDescription)
+        XCTAssertTrue(yesterday.buttons["diary-reading-audio"].waitForExistence(timeout: 10), app.debugDescription)
+        pager.swipeLeft()
+        XCTAssertTrue(app.staticTexts["قبل يومين كتبت سطرًا واحدًا."].waitForExistence(timeout: 10), app.debugDescription)
+    }
+
     func testReadingModeRetriesTheArchiveWithoutClosingTheOpenPage() {
         continueAfterFailure = false
         let app = launch("periods", failReadingArchiveOnce: true)

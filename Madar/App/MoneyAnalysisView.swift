@@ -186,10 +186,14 @@ struct MoneyAnalysisView: View {
         }
     }
     private func comparisonBox(_ c: MoneyAnalysisComparison) -> some View {
-        let tone = !visible ? theme.line : c.percent < 0 ? theme.color("surplusText") : c.percent > 0 ? theme.color("dueText") : theme.ink
-        let value = c.percent == 0 ? "كما هو" : (c.percent < 0 ? "−" : "+") + service.digits.string(abs(c.percent)) + "٪"
+        let percent = c.percent ?? 0
+        let tone = !visible || c.percent == nil ? theme.line : percent < 0 ? theme.color("surplusText") : percent > 0 ? theme.color("dueText") : theme.ink
+        let value = percent == 0 ? "كما هو" : (percent < 0 ? "−" : "+") + service.digits.string(abs(percent)) + "٪"
         return VStack(spacing: 2) {
-            Text(visible ? value : "•••").font(.custom("thmanyahserifdisplay-Bold", size: 26, relativeTo: .title2)).foregroundStyle(visible ? tone : theme.secondaryInk).environment(\.layoutDirection, .leftToRight)
+            // Review 02 ١١: without a period of the same length there is no figure, only the quiet reason.
+            if c.percent != nil {
+                Text(visible ? value : "•••").font(.custom("thmanyahserifdisplay-Bold", size: 26, relativeTo: .title2)).foregroundStyle(visible ? tone : theme.secondaryInk).environment(\.layoutDirection, .leftToRight)
+            }
             Text(c.label).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         }.padding(.horizontal, 12).padding(.vertical, 8).frame(maxWidth: 150)
             .overlay { RoundedRectangle(cornerRadius: 4).stroke(tone.opacity(0.85), lineWidth: 1.2) }

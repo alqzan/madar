@@ -698,7 +698,10 @@ extension AppDiaryService {
         DiaryRevisionChains(entries.map { .init(id: $0.id, replaces: $0.source == "revision" ? $0.sourceID.flatMap(UUID.init(uuidString:)) : nil) })
     }
     nonisolated static func visible(_ entries: [Entry]) -> [Entry] { let chains = revisionChains(entries); return entries.filter { chains.heads.contains($0.id) } }
-    func edit(_ line: String, text: String) async throws {
-        try await app.executeDiaryCommand("diary.editEntry", payload: ["entryID": .string(line), "revisionID": .string(UUID().uuidString), "text": .string(text)])
+    /// Returns the id a revision would take: after the freeze the corrected line is a new row with it (before, the line keeps its id).
+    @discardableResult func edit(_ line: String, text: String) async throws -> String {
+        let revision = UUID().uuidString
+        try await app.executeDiaryCommand("diary.editEntry", payload: ["entryID": .string(line), "revisionID": .string(revision), "text": .string(text)])
+        return revision
     }
 }

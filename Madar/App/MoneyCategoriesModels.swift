@@ -138,7 +138,7 @@ extension AppMoneyService {
         }
         let auto = movements.filter { row in
             guard let category = row.categoryID else { return false }
-            if row.categorySource == "learned" || row.categorySource == "rule" { return true }
+            if row.categorySource == "learned" || row.categorySource == "rule" || row.categorySource == "auto" { return true }
             // Records created before category provenance was stored can still match an old merchant rule.
             guard row.categorySource == nil, let merchant = row.merchant ?? row.counterparty else { return false }
             return legacyRules[BankDedupe.normalize(merchant)]?.contains { $0.categoryID == category } == true

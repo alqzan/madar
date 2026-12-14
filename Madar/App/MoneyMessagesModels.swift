@@ -155,7 +155,9 @@ extension AppMoneyService {
             else if row.kind == "cardPayment" { note = "سداد بطاقة، لا مصروف" }
             if row.tripID != nil { note = (note.map { $0 + "، " } ?? "") + "من مظروف الرحلة" }
             let resolvable = ["expense", "fee", "withdrawal", "income", "transfer", "cardPayment"].contains(row.kind) && confirmable.contains(row.id)
-            let big = row.tripID == nil && dir == .out && bigFrom.map { $0 > 0 && row.homeAmountMinor >= $0 } == true
+            // Review 02 ١٠: an unknown home figure (a foreign draft without a rate) is never read as zero; it is simply not judged big.
+            let knownHome = HomeAmount.known(amountMinor: row.amountMinor, currency: row.currency, homeCurrency: row.homeCurrency, homeAmountMinor: row.homeAmountMinor, rate: row.rateAtTime)
+            let big = row.tripID == nil && dir == .out && bigFrom.map { threshold in threshold > 0 && knownHome.map { $0 >= threshold } == true } == true
             let incomingBankDraft = row.source == "bank" && row.reviewState == "needsLook" && dir == .incoming
                 && (message?.kind == BankMessageKind.transferIn.rawValue || message?.kind == BankMessageKind.income.rawValue)
             let refundLink = MoneyPhase3Reader.refundLink(for: row, repo: repo, zone: zone)

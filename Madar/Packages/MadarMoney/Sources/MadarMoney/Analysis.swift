@@ -7,6 +7,60 @@ public enum AnalysisEngine {
         return roundedDivision((currentMinor - previousMinor) * 100, by: previousMinor)
     }
 
+    /// Review 02 ١١: which days of the earlier period a comparison used, so its label says exactly that.
+    public enum ComparisonWindow: Equatable, Sendable {
+        /// A running period against the same number of first days of the earlier one («عن الأيام نفسها من …»).
+        case sameElapsedDays
+        /// Two complete periods of the same length («عن يناير»).
+        case wholePeriod
+        /// A complete period against the first N days of a longer earlier one («مقارنة بأول ٢٨ يومًا من يناير»).
+        case firstDays(Int)
+        /// The earlier period is shorter than the days to compare: no like-for-like comparison exists.
+        case unavailable
+    }
+    public struct LikeForLike: Equatable, Sendable {
+        public var window: ComparisonWindow
+        /// nil when unavailable or when nothing was spent in the earlier days (never «٠٪» against zero).
+        public var percent: Int?
+        public init(window: ComparisonWindow, percent: Int?) { self.window = window; self.percent = percent }
+    }
+    /// Like for like: the earlier period's first `elapsedDays` days (`previousDaysMinor`, one figure per day in order) against
+    /// this period's `elapsedDays` days. An earlier period with fewer days than that has no honest comparison.
+    public static func likeForLike(currentMinor: Int, elapsedDays: Int, running: Bool, previousDaysMinor: [Int]) -> LikeForLike {
+        guard elapsedDays > 0, previousDaysMinor.count >= elapsedDays else { return .init(window: .unavailable, percent: nil) }
+        let window: ComparisonWindow = running ? .sameElapsedDays : previousDaysMinor.count == elapsedDays ? .wholePeriod : .firstDays(elapsedDays)
+        return .init(window: window, percent: percentChange(currentMinor: currentMinor, previousMinor: previousDaysMinor.prefix(elapsedDays).reduce(0, +)))
+    }
+
+    /// One charge toward «أكثر التجار»: a refund linked to its purchase names the purchase's merchant in `purchaseMerchant`.
+    public struct MerchantCharge: Equatable, Sendable {
+        public var merchant: String?
+        public var purchaseMerchant: String?
+        public var chargeMinor: Int
+        public init(merchant: String?, purchaseMerchant: String?, chargeMinor: Int) {
+            self.merchant = merchant; self.purchaseMerchant = purchaseMerchant; self.chargeMinor = chargeMinor
+        }
+    }
+    public struct MerchantTotal: Equatable, Sendable {
+        public var name: String
+        public var amountMinor: Int
+        /// Purchases (positive charges); a refund never adds an operation.
+        public var count: Int
+        public init(name: String, amountMinor: Int, count: Int) { self.name = name; self.amountMinor = amountMinor; self.count = count }
+    }
+    /// Review 02 ١١: a refund nets against its purchase's merchant (a payment intermediary's name stays in the refund's own details).
+    /// Only merchants with a positive net are listed, largest first, then by name.
+    public static func merchantTotals(_ charges: [MerchantCharge]) -> [MerchantTotal] {
+        var totals: [String: (amount: Int, count: Int)] = [:]
+        for charge in charges where charge.chargeMinor != 0 {
+            guard let name = charge.purchaseMerchant ?? charge.merchant else { continue }
+            totals[name, default: (0, 0)].amount += charge.chargeMinor
+            if charge.chargeMinor > 0 { totals[name, default: (0, 0)].count += 1 }
+        }
+        return totals.filter { $0.value.amount > 0 }.map { MerchantTotal(name: $0.key, amountMinor: $0.value.amount, count: $0.value.count) }
+            .sorted { $0.amountMinor == $1.amountMinor ? $0.name < $1.name : $0.amountMinor > $1.amountMinor }
+    }
+
     /// The part of a per-cycle category limit that falls on cycle days `fromDay...throughDay` (1-based, inclusive).
     /// The limit is spread evenly over the expected cycle length, by the same rule as «المفروض حتى اليوم»
     /// (limit × elapsed ÷ length, truncated): the shares of all days add up to the limit exactly. Days past the

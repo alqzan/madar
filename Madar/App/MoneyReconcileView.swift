@@ -338,7 +338,7 @@ struct MoneyReconcileView: View {
                     Image(systemName: "text.magnifyingglass").foregroundStyle(theme.color("reserveText")).padding(.top, 2)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("الفرق يساوي حركة تنتظر قرارك").font(MadarTypography.caption()).bold()
-                        HStack(spacing: 6) { Text(figure: match.title + "، " + service.amount(match.amountMinor)); inlineDate(match.day) }.font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
+                        HStack(spacing: 6) { Text(figure: match.title + "، " + service.amount(abs(line.deltaMinor))); inlineDate(match.day) }.font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
                         Text("اعتمدها من رسائل البنك بدل تسجيلها مرتين").font(MadarTypography.fine()).foregroundStyle(theme.color("reserveText"))
                     }
                     Spacer(minLength: 0)

@@ -21,6 +21,8 @@ struct MoneyLogMovement: Identifiable, Sendable {
     /// Review 02 ١٠: a foreign draft with no rate has no home figure yet. Its own amount and currency are shown instead; never «٠».
     var unknownHome: (minor: Int, currency: String)? = nil
     var confirmed: Bool
+    /// Review 02 ٨: recorded with its merchant's learned category, no question asked («تلقائي»); a correction makes it manual.
+    var automatic = false
     var budgetLabel: String
     var detail: MoneySourceDetail
     var searchIndex: String
@@ -251,12 +253,13 @@ enum MoneyLogReadingBuilder {
             var detail = MoneySourceDetail(id: row.id.uuidString, title: title, amountMinor: knownHome ?? 0, explanation: explanation, message: row.messageID.flatMap { messageByID[$0] }?.text, date: day,
                 valueText: knownHome == nil ? formattedAmount(row.amountMinor, currency: row.currency, request: request) + " " + row.currency : nil)
             if knownHome == nil { detail.explanation += " مقابلها بعملة البيت غير معروف بعد؛ لا سعر صرف لها." }
+            if confirmed && row.categorySource == "auto" { detail.explanation += " سُجّلت تلقائيًا بتصنيف هذا التاجر المعتاد؛ غيّر تصنيفها من هنا إن لم يكن صحيحًا، ويتوقف التسجيل التلقائي له حتى تختار التصنيف نفسه ثلاث مرات متتالية." }
             if let original, let originalDay = try? GregorianDay(original.dayKey) {
                 detail.explanation += " الرد يعود إلى يوم الأصل: " + dateLabels(originalDay, request: request).combined + "."
             }
             movements.append(.init(id: row.id, day: day, at: row.eventAt, title: title, category: category, payment: payment, kind: row.kind, cardID: row.cardID,
                 cash: row.fromAccountID.map(cashAccountIDs.contains) ?? false, bnpl: row.method == "bnpl" || row.kind == "repayment", amountMinor: knownHome ?? 0,
-                unknownHome: knownHome == nil ? (row.amountMinor, row.currency) : nil, confirmed: confirmed, budgetLabel: budgetLabel, detail: detail, searchIndex: searchIndex, searchIndexWithAmount: searchIndexWithAmount,
+                unknownHome: knownHome == nil ? (row.amountMinor, row.currency) : nil, confirmed: confirmed, automatic: confirmed && row.categorySource == "auto", budgetLabel: budgetLabel, detail: detail, searchIndex: searchIndex, searchIndexWithAmount: searchIndexWithAmount,
                 edit: !confirmed ? nil : .init(merchant: row.merchant, categoryID: row.categoryID, currency: row.currency, amountMinor: row.amountMinor, lockReason: {
                     if !["expense", "fee", "withdrawal", "transfer", "income"].contains(row.kind) { return "هذا النوع من الحركات لا يتغيّر مبلغه ولا وقته." }
                     if row.obligationID != nil || row.installmentID != nil { return "مرتبطة بالتزام، فمبلغها ووقتها ثابتان." }

@@ -182,4 +182,93 @@ import MadarMoney
         XCTAssertEqual(extremeShelf.limitMinor, Int.max)
         XCTAssertGreaterThanOrEqual(extremeShelf.expectedTodayMinor ?? -1, 0)
     }
+
+    /// Review 02 ١١: 100 at a shop, 40 back through a payment intermediary, then the other 60 in another month. The purchase
+    /// stays one operation under its own merchant, nets to 60 and then to zero, and the intermediary never becomes a merchant.
+    func testARefundNetsUnderItsPurchaseMerchant() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "MoneyAnalysisRefund-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let container = try MadarContainerFactory.makeLocal(at: root), c = ModelContext(container)
+        func at(_ day: String) -> Date { ISO8601DateFormatter().date(from: day + "T12:00:00+03:00")! }
+        _ = try SettingsStore(context: c).stage(["core.dayStart": .string("midnight"), "core.firstCalendar": .string("gregorian")])
+        let account = Account(); account.balanceMinor = 1_000_000; account.balanceAt = at("2026-09-01"); c.insert(account)
+        let cycle = Cycle(); cycle.start = at("2026-09-01").addingTimeInterval(-43200); cycle.expectedEnd = at("2026-11-01").addingTimeInterval(-43200); cycle.incomeMinor = 600_000; c.insert(cycle)
+        let policy = CyclePolicy(); policy.cycleID = cycle.id; policy.effectiveFromDayKey = "2026-09-01"; policy.allowanceMinor = 10_000; policy.dailyRateMinor = 10_000; c.insert(policy)
+        func movement(_ kind: String, _ merchant: String, _ amount: Int, _ day: String, related: UUID? = nil) -> MoneyTransaction {
+            let row = MoneyTransaction(); row.kind = kind; row.merchant = merchant; row.amountMinor = amount; row.homeAmountMinor = amount
+            row.dayKey = day; row.eventAt = at(day); row.cycleID = cycle.id; row.relatedTransactionID = related
+            row.fromAccountID = kind == "refund" ? nil : account.id; row.toAccountID = kind == "refund" ? account.id : nil; c.insert(row)
+            let a = Allocation(); a.transactionID = row.id; a.cycleID = cycle.id; a.target = "daily"; a.amountMinor = kind == "refund" ? amount : -amount
+            a.kind = kind == "refund" ? "refund" : "spend"; a.idempotencyKey = UUID().uuidString; c.insert(a)
+            return row
+        }
+        let purchase = movement("expense", "متجر الساحل", 10_000, "2026-09-20")
+        _ = movement("refund", "بوابة دفع", 4_000, "2026-09-25", related: purchase.id)
+        try c.save()
+        let app = try AppSession(container: container, groupDirectory: root); app.authorizeProtectedData()
+        let service = AppMoneyService(app: app)
+
+        let partly = try XCTUnwrap(try service.loadAnalysis(period: .month, offset: -1, at: at("2026-10-16")))
+        XCTAssertEqual(partly.title.hasPrefix("سبتمبر"), true, partly.title)
+        XCTAssertEqual(partly.merchants, [.init(name: "متجر الساحل", amountMinor: 6_000, count: 1)], "One purchase, net 60; no «بوابة دفع» line")
+
+        _ = movement("refund", "بوابة دفع", 6_000, "2026-10-10", related: purchase.id)
+        try c.save()
+        let fully = try XCTUnwrap(try service.loadAnalysis(period: .month, offset: -1, at: at("2026-10-16")))
+        XCTAssertEqual(fully.merchants, [], "Net zero after the full refund, and the intermediary is still not a merchant")
+        let october = try XCTUnwrap(try service.loadAnalysis(period: .month, at: at("2026-10-16")))
+        XCTAssertEqual(october.merchants, [], "The October refund belongs to the September purchase day")
+    }
+
+    /// Review 02 ١٠–١١: the stamp receipt names a limit only when one is in force (net of refunds), and a reconcile hint never reads
+    /// a draft's unknown home figure as an amount.
+    func testStampReceiptNamesTheLimitTruthfullyAndReconcileKeepsUnknownAmountsUnknown() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "MoneyExplain-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let container = try MadarContainerFactory.makeLocal(at: root), c = ModelContext(container)
+        let now = Date(), day = 86_400.0
+        let account = Account(); account.name = "الجاري"; account.balanceMinor = 1_000_000; account.balanceAt = now.addingTimeInterval(-20 * day); c.insert(account)
+        let cycle = Cycle(); cycle.start = now.addingTimeInterval(-10 * day); cycle.expectedEnd = now.addingTimeInterval(20 * day); cycle.incomeMinor = 600_000; c.insert(cycle)
+        let zone = TimeZone.current
+        func key(_ date: Date) -> String { GregorianDay.containing(date, in: zone).description }
+        let policy = CyclePolicy(); policy.cycleID = cycle.id; policy.effectiveFromDayKey = key(cycle.start); policy.allowanceMinor = 10_000; policy.dailyRateMinor = 10_000; c.insert(policy)
+        func category(_ name: String, limit mode: String?) -> MadarData.Category {
+            let row = MadarData.Category(); row.name = name; c.insert(row)
+            if let mode { let limit = CategoryLimit(); limit.categoryID = row.id; limit.mode = mode; limit.limitMinor = 30_000; limit.percentBp = 1_000; c.insert(limit) }
+            return row
+        }
+        let fixed = category("مطاعم", limit: "fixed"), percent = category("بقالة", limit: "percent"), cancelled = category("ملابس", limit: "none"), free = category("هدايا", limit: nil)
+        func spend(_ merchant: String, _ amount: Int, _ category: MadarData.Category?, hoursAgo: Double) -> MoneyTransaction {
+            let row = MoneyTransaction(); row.kind = "expense"; row.merchant = merchant; row.amountMinor = amount; row.homeAmountMinor = amount; row.categoryID = category?.id
+            row.eventAt = now.addingTimeInterval(-hoursAgo * 3_600); row.dayKey = key(row.eventAt); row.cycleID = cycle.id; row.fromAccountID = account.id; c.insert(row)
+            let a = Allocation(); a.transactionID = row.id; a.cycleID = cycle.id; a.target = "daily"; a.amountMinor = -amount; a.kind = "spend"; a.idempotencyKey = UUID().uuidString; c.insert(a)
+            return row
+        }
+        let partly = spend("مطعم", 10_000, fixed, hoursAgo: 30)
+        _ = spend("سوق", 8_000, percent, hoursAgo: 29); _ = spend("متجر", 7_000, cancelled, hoursAgo: 28); _ = spend("ورد", 5_000, free, hoursAgo: 27)
+        _ = spend("بلا فئة", 4_000, nil, hoursAgo: 26)
+        let refund = MoneyTransaction(); refund.kind = "refund"; refund.merchant = "مطعم"; refund.amountMinor = 4_000; refund.homeAmountMinor = 4_000; refund.relatedTransactionID = partly.id
+        refund.eventAt = now.addingTimeInterval(-20 * 3_600); refund.dayKey = key(refund.eventAt); refund.cycleID = cycle.id; refund.toAccountID = account.id; c.insert(refund)
+        // Two drafts on the account: one in the home currency, one foreign with no rate (its home figure is unknown, stored as 0).
+        let homeDraft = MoneyTransaction(); homeDraft.reviewState = "needsLook"; homeDraft.merchant = "صيدلية"; homeDraft.amountMinor = 2_500; homeDraft.homeAmountMinor = 2_500
+        let foreignDraft = MoneyTransaction(); foreignDraft.reviewState = "needsLook"; foreignDraft.merchant = "متجر خارجي"; foreignDraft.currency = "USD"; foreignDraft.amountMinor = 1_000; foreignDraft.homeAmountMinor = 0
+        for draft in [homeDraft, foreignDraft] { draft.eventAt = now.addingTimeInterval(-3_600); draft.dayKey = key(draft.eventAt); draft.fromAccountID = account.id; c.insert(draft) }
+        try c.save()
+        let app = try AppSession(container: container, groupDirectory: root); app.authorizeProtectedData()
+        let service = AppMoneyService(app: app)
+
+        let receipt = try service.loadBudgetExclusions()
+        func effect(_ merchant: String) -> LimitEngine.ExclusionCategoryEffect?? { receipt.rows.first { $0.merchant == merchant }.map(\.categoryEffect) }
+        XCTAssertEqual(effect("مطعم"), .some(.limit(6_000)), "A fixed limit, net of the 40 refunded")
+        XCTAssertEqual(effect("سوق"), .some(.limit(8_000)), "A percent limit is in force")
+        XCTAssertEqual(effect("متجر"), .some(.categorySpend(7_000)), "A cancelled limit is no limit")
+        XCTAssertEqual(effect("ورد"), .some(.categorySpend(5_000)), "Never had a limit")
+        XCTAssertEqual(effect("بلا فئة"), .some(nil), "No category, no category line")
+
+        let reconcile = try service.loadReconcile(at: now)
+        let line = try XCTUnwrap(reconcile.rows.first { $0.id == account.id })
+        XCTAssertEqual(line.pending.first { $0.id == homeDraft.id }?.amountMinor, 2_500)
+        let foreign = try XCTUnwrap(line.pending.first { $0.id == foreignDraft.id })
+        XCTAssertNil(foreign.amountMinor, "Unknown, never zero")
+    }
 }

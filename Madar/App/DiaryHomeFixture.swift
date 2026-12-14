@@ -15,7 +15,7 @@ import MadarDesign
 extension AppSession {
     func prepareDiaryHomeFixture(group: URL) throws {
         let env = ProcessInfo.processInfo.environment
-        guard let variant = env["MADAR_UI_DIARY_FIXTURE"], ["home", "empty", "echoes", "margin", "welcome", "restored", "today", "editor", "entryRoute", "return", "travel", "travelClock", "letters", "lettersRoutes",  "periods", "audioOnlyYear", "photos", "lookback"].contains(variant), let id = env["MADAR_UI_STORE_ID"],
+        guard let variant = env["MADAR_UI_DIARY_FIXTURE"], ["home", "empty", "echoes", "margin", "welcome", "restored", "today", "editor", "entryRoute", "return", "travel", "travelClock", "letters", "lettersRoutes",  "periods", "audioOnlyYear", "photos", "lookback", "readingMedia"].contains(variant), let id = env["MADAR_UI_STORE_ID"],
               group.lastPathComponent == id, group.deletingLastPathComponent().lastPathComponent == "UITestStores" else { return }
         selectedTab = "notes"
         let context = ModelContext(container)
@@ -123,6 +123,24 @@ extension AppSession {
                 let day = today.adding(days: -age), row = Entry(); row.dayKey = day.description; row.text = text
                 row.eventAt = day.date(in: .riyadh).addingTimeInterval(10 * 3600); row.tzID = "Asia/Riyadh"; row.dayPolicy = "midnight@1"; row.source = "native"; context.insert(row)
             }
+            try context.save(); return
+        }
+        if variant == "readingMedia" {
+            // Review plan 02 §٤: a day of only a recording between two written days, and a paragraph with two recordings beside it.
+            let today = GregorianDay.containing(prayerUITestClock(.now), in: .riyadh)
+            func entry(_ day: GregorianDay, _ text: String, hour: Int, audios: Int = 0, owns: Bool = false) {
+                let row = Entry(); row.dayKey = day.description; row.text = text; row.eventAt = day.date(in: .riyadh).addingTimeInterval(Double(hour) * 3600)
+                row.dayPolicy = "midnight@1"; row.tzID = "Asia/Riyadh"; row.source = "native"
+                for _ in 0..<audios {
+                    let media = Media(); media.kind = "audio"; media.contentType = "audio/mp4"; media.data = Data([0]); media.sizeBytes = 1; media.durationS = 4
+                    context.insert(media)
+                    if owns { row.mediaID = media.id } else { row.attachmentMediaIDs.append(media.id) }
+                }
+                context.insert(row)
+            }
+            entry(today.adding(days: -2), "قبل يومين كتبت سطرًا واحدًا.", hour: 18)
+            entry(today.adding(days: -1), "", hour: 12, audios: 1, owns: true)
+            entry(today, "فقرة معها تسجيلان.", hour: 9, audios: 2)
             try context.save(); return
         }
         if variant == "audioOnlyYear" {

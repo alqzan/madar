@@ -247,7 +247,14 @@ struct MoneyLogView: View {
                                 Spacer(minLength: 2)
                                 Text(row.budgetLabel).font(MadarTypography.fine()).foregroundStyle(row.confirmed ? theme.color("surplusText") : theme.secondaryInk).lineLimit(1).padding(.horizontal, 7).padding(.vertical, 3).overlay { Capsule().stroke(row.confirmed ? theme.color("surplusText") : theme.line, lineWidth: 1) }
                             }
-                            Text(row.payment + "، " + row.category).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
+                            HStack(spacing: 6) {
+                                Text(row.payment + "، " + row.category).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
+                                if row.automatic {
+                                    Text("تلقائي").font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk).lineLimit(1)
+                                        .padding(.horizontal, 6).padding(.vertical, 2).overlay { Capsule().stroke(theme.line, lineWidth: 1) }
+                                        .accessibilityIdentifier("money-log-auto-" + row.id.uuidString)
+                                }
+                            }
                         }.padding(12).frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading).background(theme.surface)
                             .overlay(alignment: .top) { Rectangle().fill(row.confirmed ? theme.color("surplusText") : theme.secondaryInk).frame(height: 3) }.overlay { Rectangle().stroke(theme.line, lineWidth: 1) }
                     }.buttonStyle(.madarPlain).accessibilityIdentifier("money-log-row-" + row.title)

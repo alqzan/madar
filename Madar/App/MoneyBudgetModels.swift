@@ -15,7 +15,8 @@ struct MoneyBudgetRow: Identifiable {
     var amountMinor: Int
     var netMinor: Int
     var dailyMinor: Int
-    var categoryMinor: Int
+    /// Review 02 ١١: what the stamp takes out of the category, named as a limit only when one is in force.
+    var categoryEffect: LimitEngine.ExclusionCategoryEffect?
     var excluded: Bool
     /// M5-X00: the stamp's optional reason, while stamped.
     var reason: String? = nil
@@ -37,23 +38,34 @@ extension AppMoneyService {
         let cards = try context.fetch(FetchDescriptor<Card>()).filter { $0.deletedAt == nil && $0.mergedInto == nil }
         let accounts = try context.fetch(FetchDescriptor<Account>()).filter { $0.deletedAt == nil && $0.mergedInto == nil }
         let effects = try repo.effectContext()
+        // Review 02 ١١: references are indexed once, not searched in the full lists for every movement.
+        let refundedByPurchase = movements.reduce(into: [UUID: Int]()) { totals, row in
+            if row.kind == "refund", let purchase = row.relatedTransactionID { totals[purchase, default: 0] += row.homeAmountMinor }
+        }
+        let spendParts = Dictionary(grouping: allocations.filter { $0.kind == "spend" && $0.transactionID != nil }) { $0.transactionID! }
+        let categoryNames = Dictionary(categories.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+        let cardNames = Dictionary(cards.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+        let accountNames = Dictionary(accounts.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+        let limits = try CategoryLimit.latestByCategory(in: context)
         let rows: [MoneyBudgetRow] = try movements.filter { $0.cycleID == cycle?.id && $0.homeCurrency == app.string("core.currency") && $0.obligationID == nil && ["expense", "fee", "withdrawal", "transfer"].contains($0.kind) }.compactMap { row -> MoneyBudgetRow? in
             let excluded = row.ignoredFromBudget
             guard try repo.effect(of: row, includingExcluded: true, in: effects).budgetChargeMinor > 0 else { return nil }
-            let refunds = movements.filter { $0.kind == "refund" && $0.relatedTransactionID == row.id }
-            let net = max(0, row.homeAmountMinor - refunds.reduce(0) { $0 + $1.homeAmountMinor })
-            let parts = allocations.filter { $0.transactionID == row.id && $0.kind == "spend" && ($0.deletedAt == nil || excluded) }.sorted { $0.idempotencyKey < $1.idempotencyKey }
+            let refunded = refundedByPurchase[row.id] ?? 0
+            let net = max(0, row.homeAmountMinor - refunded)
+            let parts = (spendParts[row.id] ?? []).filter { $0.deletedAt == nil || excluded }.sorted { $0.idempotencyKey < $1.idempotencyKey }
             let shares = parts.isEmpty ? [] : AllocationEngine.distribute(row.homeAmountMinor - net, weights: parts.map { -$0.amountMinor })
             let daily = parts.isEmpty ? net : max(0, zip(parts, shares).filter { $0.0.target == "daily" }.reduce(0) { $0 - $1.0.amountMinor - $1.1 })
             let merchant: String = row.merchant ?? row.counterparty ?? "حركة بلا اسم"
-            let category: String = categories.first(where: { $0.id == row.categoryID })?.name ?? "بلا تصنيف"
-            let cardName: String? = cards.first(where: { $0.id == row.cardID })?.name
-            let accountName: String? = accounts.first(where: { $0.id == row.fromAccountID })?.name
+            let categoryName: String? = row.categoryID.flatMap { categoryNames[$0] }
+            let category: String = categoryName ?? "بلا تصنيف"
+            let cardName: String? = row.cardID.flatMap { cardNames[$0] }
+            let accountName: String? = row.fromAccountID.flatMap { accountNames[$0] }
             let payment: String = cardName ?? accountName ?? ""
             return MoneyBudgetRow(id: row.id, merchant: merchant, category: category,
                 payment: payment,
                 day: try GregorianDay(row.dayKey), at: row.eventAt, amountMinor: row.homeAmountMinor, netMinor: net, dailyMinor: daily,
-                categoryMinor: row.categoryID == nil ? 0 : net, excluded: excluded, reason: excluded ? row.budgetIgnoreReason : nil)
+                categoryEffect: LimitEngine.exclusionCategoryEffect(hasCategory: categoryName != nil, mode: row.categoryID.flatMap { limits[$0] }?.effectiveMode,
+                                                                    amountMinor: row.homeAmountMinor, refundedMinor: refunded), excluded: excluded, reason: excluded ? row.budgetIgnoreReason : nil)
         }.sorted { $0.at == $1.at ? $0.id.uuidString < $1.id.uuidString : $0.at > $1.at }
         return .init(rows: rows, excludedMinor: rows.filter(\.excluded).reduce(0) { $0 + $1.netMinor }, dailyMinor: rows.filter { !$0.excluded }.reduce(0) { $0 + $1.dailyMinor })
     }

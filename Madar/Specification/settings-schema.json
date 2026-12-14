@@ -2083,6 +2083,18 @@
    "preset": false
   },
   {
+   "key": "mal.merchantAutoRecord",
+   "owner": "mal",
+   "section": "الرسائل",
+   "title": "سجّل مشتريات التاجر المتكررة تلقائيًا",
+   "type": "bool",
+   "default": true,
+   "scope": "sync",
+   "note": "بعد ٣ تصنيفات يدوية متتالية متطابقة للتاجر نفسه تُسجَّل رسالته الواضحة التالية بعلامة «تلقائي». التصحيح يوقفه حتى تتكرر ٣ اختيارات متتالية. لا يعمل إن كان الاقتراح موقوفًا (٠). إطفاؤه يُبقي الاقتراح فقط؛ لا يغيّر ما سُجّل.",
+   "storage": "Setting (synced)",
+   "preset": false
+  },
+  {
    "key": "mal.travelPausesDaily",
    "owner": "mal",
    "section": "يومك والراتب",

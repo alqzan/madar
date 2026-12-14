@@ -247,6 +247,7 @@
 		480BD2C79400EEB50F82AEB9 /* MoneyHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F51146B8D82E4901217281C /* MoneyHomeView.swift */; };
 		4867B18BD54FA66310325C03 /* DiaryMediaTranscoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC8D51AD5A3CC13E89B991E3 /* DiaryMediaTranscoder.swift */; };
 		48F35CA79681B1883AA6DE30 /* MadarSnapshots in Frameworks */ = {isa = PBXBuildFile; productRef = D9E009A01CE49E91ECD42040 /* MadarSnapshots */; };
+		48FF80D1B08A1F90347F8F72 /* DiaryLineCorrectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2636A9CF6EBF35CBD01FAFA8 /* DiaryLineCorrectionTests.swift */; };
 		49863CF377571BEED92ADB8B /* MoneyCardSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C1CAE15724598AC86613130 /* MoneyCardSheet.swift */; };
 		4997AD5B59C97923E03B5057 /* DiaryVoiceRecoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2040152FCB2727367876DE86 /* DiaryVoiceRecoveryTests.swift */; };
 		49A2937603382FC1A62CE171 /* MihbaraCoverImages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65E947582C7A75E5778E0F0A /* MihbaraCoverImages.swift */; };
@@ -966,6 +967,7 @@
 		2564AF9C513786C475618420 /* DateLabelsIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DateLabelsIntegrationTests.swift; sourceTree = "<group>"; };
 		25C24B34019B6C51AD62E9A4 /* MadarMoney */ = {isa = PBXFileReference; lastKnownFileType = folder; name = MadarMoney; path = Packages/MadarMoney; sourceTree = SOURCE_ROOT; };
 		25C92B7A356AA41F0E88F770 /* OpenQuickRoomIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenQuickRoomIntent.swift; sourceTree = "<group>"; };
+		2636A9CF6EBF35CBD01FAFA8 /* DiaryLineCorrectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiaryLineCorrectionTests.swift; sourceTree = "<group>"; };
 		27A099AB8C13D337F2BD0346 /* MihbaraTranslationSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MihbaraTranslationSheet.swift; sourceTree = "<group>"; };
 		27B800BADE6E4CAC71DD6DA0 /* MadarRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MadarRuntime.swift; sourceTree = "<group>"; };
 		28C75B049CBED1E8DF140BC6 /* MoneyBudgetUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyBudgetUITests.swift; sourceTree = "<group>"; };
@@ -2028,6 +2030,7 @@
 				F98EDC728E38C1D2DC35CF3F /* DiaryComposerDraftMergeTests.swift */,
 				4E1F17572CD54A4B855DD164 /* DiaryEditorIntegrationTests.swift */,
 				B1CD3D0D13859EF7127463D7 /* DiaryExportIntegrationTests.swift */,
+				2636A9CF6EBF35CBD01FAFA8 /* DiaryLineCorrectionTests.swift */,
 				0F18E3887363EA9095B8D1D9 /* DiaryPhotoPagerTests.swift */,
 				C18FA90A451CFAAC47F6E3A7 /* DiaryRevisionIntegrationTests.swift */,
 				3724C26F1BA90ABB90CF529F /* DiaryRichTextTests.swift */,
@@ -2518,6 +2521,7 @@
 				9FB86EDF1BAEC29BF189BC4A /* DiaryComposerDraftMergeTests.swift in Sources */,
 				BB6BCE8F7D71255076789321 /* DiaryEditorIntegrationTests.swift in Sources */,
 				537DB9EFDA549FAA9716CAE8 /* DiaryExportIntegrationTests.swift in Sources */,
+				48FF80D1B08A1F90347F8F72 /* DiaryLineCorrectionTests.swift in Sources */,
 				0129043B691944EA4B2CB193 /* DiaryPhotoPagerTests.swift in Sources */,
 				97C46EC6E50736B4F8B47D23 /* DiaryRevisionIntegrationTests.swift in Sources */,
 				2702D86A42B65E2BA6D247D9 /* DiaryRichTextTests.swift in Sources */,
@@ -3368,7 +3372,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 102;
+				CURRENT_PROJECT_VERSION = 103;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = V8YZL4R65K;
 				ENABLE_NS_ASSERTIONS = NO;
@@ -3476,7 +3480,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 102;
+				CURRENT_PROJECT_VERSION = 103;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = V8YZL4R65K;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;

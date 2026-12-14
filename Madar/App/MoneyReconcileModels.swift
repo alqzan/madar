@@ -8,7 +8,8 @@ import MadarCommands
 /// One line of «محضر جرد الحسابات»: an owned account, credit card, or BNPL installment plan in the home currency.
 struct MoneyReconcileRow: Identifiable {
     struct Suggestion { var observedMinor: Int; var at: Date; var day: GregorianDay; var text: String }
-    struct Pending: Identifiable { var id: UUID; var title: String; var amountMinor: Int; var day: GregorianDay }
+    /// `amountMinor` is nil while the draft's home figure is unknown (review 02 ١٠): it is never shown as zero nor matched to a difference.
+    struct Pending: Identifiable { var id: UUID; var title: String; var amountMinor: Int?; var day: GregorianDay }
     var id: UUID
     var side: ReconcileLine.Side
     var name: String
@@ -60,6 +61,9 @@ extension AppMoneyService {
             $0.deletedAt == nil && $0.mergedInto == nil && $0.kind == "installment" && $0.currency == currency
         }
         func day(_ row: MoneyTransaction) -> GregorianDay { (try? GregorianDay(row.dayKey)) ?? .containing(row.eventAt, in: zone) }
+        func knownHome(_ row: MoneyTransaction) -> Int? {
+            HomeAmount.known(amountMinor: row.amountMinor, currency: row.currency, homeCurrency: row.homeCurrency, homeAmountMinor: row.homeAmountMinor, rate: row.rateAtTime)
+        }
         var rows: [MoneyReconcileRow] = []
         let kinds = ["current": "حساب جارٍ", "savings": "حساب ادّخار", "cash": "نقد في اليد", "wallet": "محفظة"]
         for item in try repo.homeAccountBalances(at: now) where item.account.currency == currency {
@@ -97,7 +101,7 @@ extension AppMoneyService {
                 expectedMinor: item.homeMinor, lastAt: last?.at, lastResolution: last?.resolution, since: sinceAt.map { .containing($0, in: zone) },
                 activeDays: Set(moved.map(day)), movementCount: moved.count, baseMinor: baseMinor, baseDay: baseAt.map { .containing($0, in: zone) },
                 baseIsReconciliation: confirmedBase != nil, inMinor: inflow, outMinor: outflow, suggestion: suggestion,
-                pending: pendingRows.filter(touches).map { .init(id: $0.id, title: $0.merchant ?? $0.counterparty ?? "حركة تنتظر", amountMinor: $0.homeAmountMinor, day: day($0)) }))
+                pending: pendingRows.filter(touches).map { .init(id: $0.id, title: $0.merchant ?? $0.counterparty ?? "حركة تنتظر", amountMinor: knownHome($0), day: day($0)) }))
         }
         for debt in try repo.cardDebts(at: now) {
             guard let card = cards.first(where: { $0.id == debt.cardID }) else { continue }
@@ -108,7 +112,7 @@ extension AppMoneyService {
                 expectedMinor: debt.totalMinor, lastAt: last?.at, lastResolution: last?.resolution, since: sinceAt.map { .containing($0, in: zone) },
                 activeDays: Set(moved.map(day)), movementCount: moved.count, baseMinor: nil, baseDay: nil, baseIsReconciliation: last != nil,
                 inMinor: debt.statementLeftMinor, outMinor: debt.unbilledLeftMinor, suggestion: nil,
-                pending: pendingRows.filter { $0.cardID == card.id }.map { .init(id: $0.id, title: $0.merchant ?? "حركة تنتظر", amountMinor: $0.homeAmountMinor, day: day($0)) }))
+                pending: pendingRows.filter { $0.cardID == card.id }.map { .init(id: $0.id, title: $0.merchant ?? "حركة تنتظر", amountMinor: knownHome($0), day: day($0)) }))
         }
         for obligation in obligations {
             let schedule = installments.filter { $0.obligationID == obligation.id }
