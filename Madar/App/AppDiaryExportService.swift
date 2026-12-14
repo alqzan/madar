@@ -68,7 +68,8 @@ extension AppDiaryService {
         try Task.checkCancellation()
         var keys = Set(try context.fetch(FetchDescriptor<Entry>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil })).map(\.dayKey))
         keys.formUnion(try context.fetch(FetchDescriptor<DayPage>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil })).filter { $0.photoMediaID != nil || $0.questionAnswer != nil }.map(\.dayKey))
-        keys.formUnion(try context.fetch(FetchDescriptor<MarginNote>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil })).map(\.writtenDayKey))
+        // A margin counts for the day it was written and the day it is about (a January note on an empty 31 December offers that year).
+        keys.formUnion(try context.fetch(FetchDescriptor<MarginNote>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil })).flatMap { [$0.writtenDayKey, $0.targetDayKey] })
         keys.formUnion(try context.fetch(FetchDescriptor<DeviceSetting>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil })).filter { $0.key.hasPrefix("sys.diaryAutoLines.") }.map { String($0.key.dropFirst("sys.diaryAutoLines.".count)) })
         // An opened letter is exported on the day it was opened, so that day counts too (its date only, never its text).
         keys.formUnion(try context.fetch(FetchDescriptor<Letter>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil && $0.state == "opened" })).map { GregorianDay.containing($0.openedAt ?? $0.createdAt, in: zone).description })
@@ -122,7 +123,8 @@ extension AppDiaryService {
         for row in snapshots {if let lines=(try? JSONDecoder().decode([DiaryDisplayLine].self,from:row.valueJSON))?.filter({$0.kind != "salah"}){frozen[String(row.key.dropFirst(frozenPrefix.count))]=lines}}
         var keys = Set(entriesByDay.keys)
         keys.formUnion(pages.filter { $0.photoMediaID != nil || $0.questionAnswer != nil }.map(\.dayKey))
-        keys.formUnion(margins.map(\.writtenDayKey))
+        // Review plan 02 §٥: a margin's page is both the day it was written and the day it is about, and only when margins are exported.
+        if options.margins { keys.formUnion(margins.flatMap { [$0.writtenDayKey, $0.targetDayKey] }) }
         keys.formUnion(lettersByDay.keys)
         keys.formUnion(frozen.keys)
         if options.sources {

@@ -307,6 +307,94 @@ public enum DayOneMarkdown {
     public static func displayed(_ markdown: String) -> String {
         readable(headingLine.stringByReplacingMatches(in: markdown, range: NSRange(markdown.startIndex..., in: markdown), withTemplate: "**$1**"))
     }
+    private static let link = try! NSRegularExpression(pattern: #"(?<!!)\[([^\]\n]+)\]\([^)\s]+\)"#)
+    private static let doubledHeading = try! NSRegularExpression(pattern: #"(?m)^([ \t]{0,3}#{1,6}[ \t]+)(?:#{1,6}[ \t]+)+"#)
+    private static let emptyHeading = try! NSRegularExpression(pattern: #"(?m)^[ \t]{0,3}#{1,6}[ \t]*$\n?"#)
+
+    /// Review plan 02 §٣: the page and the editors show `displayed(source)`; a correction made there is applied to the
+    /// stored Markdown, so the media references (`dayone-moment:`), headings and their order stay where they were.
+    /// What cannot be shown (a media reference, a heading marker, a link the rich field drops) is kept, never lost silently.
+    public static func applyingDisplayedEdit(_ edited: String, to source: String) -> String {
+        let baseline = displayed(source)
+        guard edited != baseline else { return source }
+        let s = Array(source), d = Array(baseline), e = Array(edited)
+        // Which source character each shown character is (nil: the bold marks drawn around a heading).
+        var origin = [Int?](repeating: nil, count: d.count)
+        let shownFromSource = d.difference(from: s)
+        var hidden = Set<Int>(), synthetic = Set<Int>()
+        for change in shownFromSource {
+            switch change {
+            case .remove(let offset, _, _): hidden.insert(offset)
+            case .insert(let offset, _, _): synthetic.insert(offset)
+            }
+        }
+        var si = 0
+        for k in d.indices where !synthetic.contains(k) {
+            while hidden.contains(si) { si += 1 }
+            origin[k] = si; si += 1
+        }
+        // The user's change against what was shown.
+        let change = e.difference(from: d)
+        var removed = Set<Int>(), inserted = Set<Int>()
+        for item in change {
+            switch item {
+            case .remove(let offset, _, _): removed.insert(offset)
+            case .insert(let offset, _, _): inserted.insert(offset)
+            }
+        }
+        func position(beforeShown k: Int) -> Int {
+            if k > 0, let previous = origin[k - 1] { return previous + 1 }
+            if k < d.count, let next = origin[k] { return next }
+            var m = k - 1
+            while m >= 0 { if let at = origin[m] { return at + 1 }; m -= 1 }
+            return 0
+        }
+        var drop = Set<Int>(), additions: [Int: String] = [:]
+        var i = 0, j = 0
+        while i < d.count || j < e.count {
+            if j < e.count, inserted.contains(j) {
+                additions[position(beforeShown: i), default: ""].append(e[j]); j += 1
+            } else if i < d.count, removed.contains(i) {
+                if let at = origin[i] { drop.insert(at) }
+                i += 1
+            } else { i += 1; j += 1 }
+        }
+        // A link whose words survive but whose syntax vanished came back from the rich field, which cannot show links: keep it.
+        let ns = NSRange(source.startIndex..., in: source)
+        for match in link.matches(in: source, range: ns) {
+            guard let whole = Range(match.range, in: source), let label = Range(match.range(at: 1), in: source) else { continue }
+            let start = source.distance(from: source.startIndex, to: whole.lowerBound), end = source.distance(from: source.startIndex, to: whole.upperBound)
+            let labelStart = source.distance(from: source.startIndex, to: label.lowerBound), labelEnd = source.distance(from: source.startIndex, to: label.upperBound)
+            let syntax = Array(start..<labelStart) + Array(labelEnd..<end)
+            if syntax.allSatisfy(drop.contains), (labelStart..<labelEnd).contains(where: { !drop.contains($0) }) { drop.subtract(syntax) }
+        }
+        var output = ""
+        for p in 0...s.count {
+            if let text = additions[p] { output += text }
+            if p < s.count, !drop.contains(p) { output.append(s[p]) }
+        }
+        // A media reference that stood on its own line stays on its own line.
+        for match in mediaToken.matches(in: source, range: ns) {
+            guard let r = Range(match.range, in: source) else { continue }
+            let token = String(source[r])
+            let ownLine = (r.lowerBound == source.startIndex || source[source.index(before: r.lowerBound)] == "\n")
+                && (r.upperBound == source.endIndex || source[r.upperBound] == "\n")
+            guard ownLine, let at = output.range(of: token) else { continue }
+            let after = at.upperBound != output.endIndex && output[at.upperBound] != "\n"
+            let before = at.lowerBound != output.startIndex && output[output.index(before: at.lowerBound)] != "\n"
+            output = String(output[..<at.lowerBound]) + (before ? "\n" : "") + token + (after ? "\n" : "") + String(output[at.upperBound...])
+        }
+        // Clean-ups only for marks this edit produced: a heading applied twice, or a heading whose words were all deleted.
+        func count(_ regex: NSRegularExpression, _ text: String) -> Int { regex.numberOfMatches(in: text, range: NSRange(text.startIndex..., in: text)) }
+        if count(doubledHeading, source) == 0 {
+            output = doubledHeading.stringByReplacingMatches(in: output, range: NSRange(output.startIndex..., in: output), withTemplate: "$1")
+        }
+        if count(emptyHeading, source) == 0 {
+            output = emptyHeading.stringByReplacingMatches(in: output, range: NSRange(output.startIndex..., in: output), withTemplate: "")
+        }
+        return output
+    }
+
     /// Plain characters (no Markdown syntax) for search and exports.
     public static func plain(_ markdown: String) -> String {
         let readable = readable(markdown)

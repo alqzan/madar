@@ -37,6 +37,32 @@ struct DiarySearchTests {
         #expect(p.matches(document,chips:p.parse("#عائلة")))
         #expect(!p.matches(document,chips:p.parse("#بيت")))
     }
+    /// Review plan 02 §٥: a known tag is read before dates (longest first), so «#رمضان» is the tag, «رمضان» the month,
+    /// a tag result is not mixed with untagged text that only mentions the word, and a bare symbol finds nothing.
+    @Test func knownTagsAreReadBeforeDatesAndABareSymbolFindsNothing() throws {
+        let p = try parser(tags: ["رمضان", "اليوم", "سفر", "سفر رمضان"])
+        let tagged = DiarySearchDocument(id: "tagged", day: try GregorianDay("2026-03-01"), text: "ذكرى", tags: ["رمضان", "سفر"])
+        let untagged = DiarySearchDocument(id: "untagged", day: try GregorianDay("2026-03-01"), text: "سفر قصير في رمضان")
+        let other = DiarySearchDocument(id: "today", day: try GregorianDay("2026-10-15"), text: "مساء")
+        let docs = [tagged, untagged, other]
+        #expect(p.parse("#رمضان").map(\.rule) == [.tag("رمضان")])
+        #expect(try p.matching(docs, chips: p.parse("#رمضان")).map(\.id) == ["tagged"])
+        #expect(p.parse("رمضان").map(\.rule) == [.month(9, nil, .hijri)])
+        #expect(try p.matching(docs, chips: p.parse("رمضان")).map(\.id) == ["tagged", "untagged"])
+        #expect(p.parse("#اليوم").map(\.rule) == [.tag("اليوم")])
+        #expect(p.parse("#سفر رمضان").map(\.rule) == [.tag("سفر رمضان")])
+        let travel = p.parse("#سفر في رمضان").map(\.rule)
+        #expect(travel.count == 2 && travel.contains(.tag("سفر")) && travel.contains(.month(9, nil, .hijri)))
+        #expect(try p.matching(docs, chips: p.parse("#سفر في رمضان")).map(\.id) == ["tagged"])
+        #expect(p.parse("#").isEmpty)
+        #expect(p.parse("# - .").isEmpty)
+        #expect(try p.matching(docs, chips: [.init(label: "#", rule: .words("#"))]).isEmpty)
+    }
+    @Test func aProjectNamedLikeAMonthIsReadBeforeTheMonth() throws {
+        let id = UUID(), p = try DiarySearchParser(today: GregorianDay("2026-10-15"), zone: TimeZone(identifier: "Asia/Riyadh")!, projects: ["رمضان": id])
+        #expect(p.parse("⌗رمضان").map(\.rule) == [.project(id)])
+        #expect(p.parse("مشروع رمضان").map(\.rule) == [.project(id)])
+    }
     @Test func documentWordsAreFoundByPrefixedAndPlainForms() throws {
         let doc = DiarySearchDocument(id: "a", day: try GregorianDay("2026-10-01"), text: "قرأت في الكتاب وبالصبر صبرت")
         let p = try parser()

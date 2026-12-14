@@ -138,4 +138,75 @@ struct DayOneImportTests {
         #expect(!DayOneMarkdown.hasEditorMarks("• شاي\n• قهوة"))
         #expect(DayOneMarkdown.plain(text) == "مساء في لندن\n\nمشينا طويلًا حتى النهر.\n\nصوت المطر:")
     }
+
+    // MARK: Review plan 02 §٣ — correcting a word keeps the Day One structure
+
+    private static let trip = "# رحلة الساحل\n\nبدأنا الصباح على البحر.\n\n![](dayone-moment://P1)\n\nثم مشينا طويلًا #سفر، والتفاصيل في [المدونة](https://example.com/a).\n\n![](dayone-moment://P2)\n\nعدنا مساءً."
+
+    @Test func aDisplayedWordEditKeepsTheMediaTokenAndHeading() {
+        // The synthetic probe: the page shows the heading as bold and hides the photo token.
+        let source = "# الساحل\nصباح\n![](dayone-moment://ABC123)\nمساء"
+        #expect(DayOneMarkdown.displayed(source) == "**الساحل**\nصباح\n\nمساء")
+        let stored = DayOneMarkdown.applyingDisplayedEdit("**الساحل**\nصباح جميل\n\nمساء", to: source)
+        #expect(stored == "# الساحل\nصباح جميل\n![](dayone-moment://ABC123)\nمساء")
+        #expect(DayOneMarkdown.inlineIdentifiers(stored) == ["ABC123"])
+    }
+
+    @Test func aDisplayedEditKeepsHeadingPhotosLinkAndTagInPlace() {
+        let source = Self.trip
+        let shown = DayOneMarkdown.displayed(source)
+        #expect(shown == "**رحلة الساحل**\n\nبدأنا الصباح على البحر.\n\nثم مشينا طويلًا #سفر، والتفاصيل في [المدونة](https://example.com/a).\n\nعدنا مساءً.")
+        // Unchanged text stores the source exactly.
+        #expect(DayOneMarkdown.applyingDisplayedEdit(shown, to: source) == source)
+        // One word in a paragraph between the photos.
+        let word = DayOneMarkdown.applyingDisplayedEdit(shown.replacingOccurrences(of: "طويلًا", with: "كثيرًا"), to: source)
+        #expect(word == source.replacingOccurrences(of: "طويلًا", with: "كثيرًا"))
+        #expect(DayOneMarkdown.inlineIdentifiers(word) == ["P1", "P2"])
+        #expect(DayOneMarkdown.plain(word).contains("مشينا كثيرًا #سفر"))
+        // One word inside the heading stays a heading.
+        let heading = DayOneMarkdown.applyingDisplayedEdit(shown.replacingOccurrences(of: "الساحل", with: "الشاطئ"), to: source)
+        #expect(heading == source.replacingOccurrences(of: "# رحلة الساحل", with: "# رحلة الشاطئ"))
+        // A new opening line goes before the heading, not into it.
+        #expect(DayOneMarkdown.applyingDisplayedEdit("مقدمة\n\n" + shown, to: source) == "مقدمة\n\n" + source)
+        // A word added at the end of the paragraph before a photo stays before the photo.
+        let tail = DayOneMarkdown.applyingDisplayedEdit(shown.replacingOccurrences(of: "على البحر.", with: "على البحر. كان الجو لطيفًا."), to: source)
+        #expect(tail == source.replacingOccurrences(of: "على البحر.", with: "على البحر. كان الجو لطيفًا."))
+        // Words added at the start of a paragraph that follows a photo stay after the photo.
+        let afterFirst = DayOneMarkdown.applyingDisplayedEdit(shown.replacingOccurrences(of: "ثم مشينا", with: "بعدها ثم مشينا"), to: source)
+        #expect(afterFirst == source.replacingOccurrences(of: "ثم مشينا", with: "بعدها ثم مشينا"))
+        let afterSecond = DayOneMarkdown.applyingDisplayedEdit(shown.replacingOccurrences(of: "عدنا مساءً.", with: "أخيرًا عدنا مساءً."), to: source)
+        #expect(afterSecond == source.replacingOccurrences(of: "عدنا مساءً.", with: "أخيرًا عدنا مساءً."))
+        let latin = "# Beach\n\nSwim.\n\n![](dayone-moment://AB12)\n\nmoments later"
+        let latinShown = DayOneMarkdown.displayed(latin)
+        #expect(DayOneMarkdown.applyingDisplayedEdit(latinShown.replacingOccurrences(of: "moments", with: "Then moments"), to: latin) == latin.replacingOccurrences(of: "moments", with: "Then moments"))
+    }
+
+    @Test func clearingTheWordsBetweenPhotosKeepsBothPhotosInOrder() {
+        let source = Self.trip
+        let shown = DayOneMarkdown.displayed(source)
+        let edited = shown.replacingOccurrences(of: "ثم مشينا طويلًا #سفر، والتفاصيل في [المدونة](https://example.com/a).\n\n", with: "")
+        let stored = DayOneMarkdown.applyingDisplayedEdit(edited, to: source)
+        #expect(DayOneMarkdown.inlineIdentifiers(stored) == ["P1", "P2"])
+        #expect(DayOneMarkdown.displayed(stored) == edited)
+        #expect(!stored.contains("مشينا"))
+    }
+
+    /// The rich field cannot show a link, so its Markdown comes back without the link syntax: the link is kept, not dropped silently.
+    @Test func anEditThatLostOnlyTheLinkSyntaxKeepsTheLink() {
+        let source = Self.trip
+        let shown = DayOneMarkdown.displayed(source)
+        let rich = shown.replacingOccurrences(of: "[المدونة](https://example.com/a)", with: "المدونة").replacingOccurrences(of: "طويلًا", with: "كثيرًا")
+        #expect(DayOneMarkdown.applyingDisplayedEdit(rich, to: source) == source.replacingOccurrences(of: "طويلًا", with: "كثيرًا"))
+        // Deleting the whole link, words and all, is honoured.
+        let gone = shown.replacingOccurrences(of: "، والتفاصيل في [المدونة](https://example.com/a)", with: "")
+        let stored = DayOneMarkdown.applyingDisplayedEdit(gone, to: source)
+        #expect(!stored.contains("example.com") && DayOneMarkdown.inlineIdentifiers(stored) == ["P1", "P2"])
+        #expect(DayOneMarkdown.displayed(stored) == gone)
+    }
+
+    @Test func applyingTheHeadingToolToAHeadingDoesNotDoubleIt() {
+        let source = "## عنوان اليوم\nسطر"
+        #expect(DayOneMarkdown.applyingDisplayedEdit("## عنوان اليوم\nسطر", to: source) == source)
+        #expect(DayOneMarkdown.applyingDisplayedEdit("**عنوان اليوم**\nسطر طويل", to: source) == "## عنوان اليوم\nسطر طويل")
+    }
 }

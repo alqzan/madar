@@ -94,22 +94,32 @@ struct DiaryEntryDeletion: Codable {
     static func edit(entry: UUID, revision: UUID, text: String, context: ModelContext, now: Date, writer: String) throws -> Data? {
         let rows = try context.fetch(FetchDescriptor<Entry>())
         if let existing = rows.first(where: { $0.id == revision }) {
-            guard existing.source == "revision", existing.sourceID == entry.uuidString, existing.text == text else { throw DataError.invalidValue("revision identity") }
+            let expected = rows.first(where: { $0.id == entry }).map { stored(text, for: $0) } ?? text
+            guard existing.source == "revision", existing.sourceID == entry.uuidString, existing.text == expected || existing.text == text else { throw DataError.invalidValue("revision identity") }
             return nil
         }
         let live = rows.filter { $0.deletedAt == nil && $0.mergedInto == nil }
         guard let row = live.first(where: { $0.id == entry }), row.source != "autoPinned", row.mediaID == nil,
               !live.contains(where: { $0.source == "revision" && $0.sourceID == entry.uuidString }) else { throw DataError.invalidValue("editable diary line required") }
-        guard row.text != text else { return nil }
+        let text = stored(text, for: row)
+        // OR-13 on the edit path too: a plain line given bold or a heading is read as Markdown; a Markdown line stays Markdown.
+        let format = row.textFormat == "markdown" || DayOneMarkdown.hasEditorMarks(text) ? "markdown" : "plain"
+        guard row.text != text || row.textFormat != format else { return nil }
         if now < (try freezesAt(row, context: context)) {
-            let before = try row.record(); row.text = text; row.updatedAt = StableIdentity.monotonic(now: now, previous: row.updatedAt); row.writerID = writer
+            let before = try row.record(); row.text = text; row.textFormat = format; row.updatedAt = StableIdentity.monotonic(now: now, previous: row.updatedAt); row.writerID = writer
             return try JSONEncoder().encode(DiaryInverse(model: "Entry", after: row.record(), dayKey: row.dayKey, previousOrigin: nil, before: before))
         }
         let next = Entry(); next.id = revision; next.dayKey = row.dayKey; next.eventAt = row.eventAt; next.tzID = row.tzID; next.dayPolicy = row.dayPolicy
-        next.text = text; next.textFormat = row.textFormat; next.ink = row.ink; next.attachmentMediaIDs = row.attachmentMediaIDs; next.projectID = row.projectID; next.tags = row.tags
+        next.text = text; next.textFormat = format; next.ink = row.ink; next.attachmentMediaIDs = row.attachmentMediaIDs; next.projectID = row.projectID; next.tags = row.tags
         next.place = row.place; next.lat = row.lat; next.lon = row.lon; next.source = "revision"; next.sourceID = row.id.uuidString
         next.createdAt = now; next.updatedAt = now; next.writerID = writer; context.insert(next)
         return try JSONEncoder().encode(DiaryInverse(model: "Entry", after: next.record(), dayKey: next.dayKey, previousOrigin: nil))
+    }
+    /// Review plan 02 §٣: editors send the text the page shows (`DayOneMarkdown.displayed`). For a Markdown line it is
+    /// applied to the stored Markdown, so Day One media references, headings and links survive a corrected word.
+    static func stored(_ text: String, for row: Entry) -> String {
+        guard row.textFormat == "markdown", !text.contains("dayone-moment:") else { return text }
+        return DayOneMarkdown.applyingDisplayedEdit(text, to: row.text)
     }
     static func deleteEntry(_ id: UUID, context: ModelContext, now: Date, writer: String) throws -> Data {
         let rows = try context.fetch(FetchDescriptor<Entry>())

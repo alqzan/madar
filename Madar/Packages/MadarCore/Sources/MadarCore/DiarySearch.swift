@@ -81,6 +81,12 @@ public struct DiarySearchParser: Sendable {
                 chips.append(.init(label:values[0].trimmingCharacters(in:.whitespaces),rule:rule)); source.replaceSubrange(range,with:" ")
             }
         }
+        // Review plan 02 §٥: a known tag or a marked project is the user's own word, so it is read before any date
+        // («#رمضان» is the tag, «رمضان» alone the month), longest first.
+        for tag in tags.sorted(by: { $0.count > $1.count }) {
+            take("#" + NSRegularExpression.escapedPattern(for: Self.normalize(tag))) { _ in .tag(tag) }
+        }
+        for (name,id) in projects.sorted(by:{$0.key.count>$1.key.count}) { take("(?:مشروع |⌗)"+NSRegularExpression.escapedPattern(for:Self.normalize(name))+"(?= |$)") { _ in .project(id) } }
         take("من (.+?) الي (.+)$") { v in guard let a=endpoint(v[1]),let b=endpoint(v[2],end:true),a<=b else{return nil};return .range(a,b) }
         take("اول امس|امس|اليوم") { v in let d=today.adding(days:v[0]=="اليوم" ? 0 : v[0]=="امس" ? -1 : -2);return .range(d,d) }
         take("(?:العام|السنه) الماضي(?:ه)?") { _ in .year(today.year-1,.gregorian) }
@@ -96,10 +102,6 @@ public struct DiarySearchParser: Sendable {
                 return .month(m,Int(v[1]),first)
             }
         }
-        for tag in tags.sorted(by: { $0.count > $1.count }) {
-            take("#" + NSRegularExpression.escapedPattern(for: Self.normalize(tag))) { _ in .tag(tag) }
-        }
-        for (name,id) in projects.sorted(by:{$0.key.count>$1.key.count}) { take("(?:مشروع |⌗)"+NSRegularExpression.escapedPattern(for:Self.normalize(name))+"(?= |$)") { _ in .project(id) } }
         for place in places.sorted(by:{$0.count>$1.count}) { take("في "+NSRegularExpression.escapedPattern(for:Self.normalize(place))+"(?= |$)") { _ in .place(place) } }
         let weekdays=[("الاحد",1),("الاثنين",2),("الثلاثاء",3),("الاربعاء",4),("الخميس",5),("الجمعه",6),("السبت",7),("الجمعات",6)]
         for (name,n) in weekdays { take("(?:يوم |في )?"+name) { _ in .weekday(n) } }
@@ -107,7 +109,8 @@ public struct DiarySearchParser: Sendable {
         take("(?<![0-9])[0-9]{4}(?![0-9])") { v in guard let y=Int(v[0]),y>=1300,y<=2200 else{return nil};return .year(y,y>=1900 ? .gregorian:.hijri) }
         for filler in ["ماذا كتبت عن","ماذا كتبت","متي","هل","عن"] { source=source.replacingOccurrences(of:"(?<![\\p{L}])"+filler+"(?![\\p{L}])",with:" ",options:.regularExpression) }
         let rest=source.split(whereSeparator:{$0.isWhitespace}).joined(separator:" ")
-        if !rest.isEmpty { chips.append(.init(label:rest,rule:.words(rest))) }
+        // A leftover with no word in it («#», «-») searches for nothing rather than every page.
+        if !rest.isEmpty, !Self.wordVariants(rest).isEmpty { chips.append(.init(label:rest,rule:.words(rest))) }
         return chips
     }
     public func matches(_ document:DiarySearchDocument, chips:[DiarySearchChip]) -> Bool {
@@ -141,7 +144,7 @@ public struct DiarySearchParser: Sendable {
         case .place(let place): Self.normalize(document.place ?? "")==Self.normalize(place)
         case .project(let id): document.projectID==id
         case .tag(let tag): document.tags.contains { Self.normalize($0)==Self.normalize(tag) }
-        case .words: Self.contains(document.words,needles:needles ?? [])
+        case .words: !(needles ?? []).isEmpty && Self.contains(document.words,needles:needles ?? [])
         } }
     }
     static func wordVariants(_ text:String) -> [Set<String>] {

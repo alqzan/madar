@@ -58,6 +58,33 @@ final class LockedFlags: @unchecked Sendable {
         XCTAssertFalse(try service.exportPages(options).flatMap(\.lines).contains { ["salah", "margin"].contains($0.kind) })
     }
 
+    /// Review plan 02 §٥: a margin written in January on an empty 31 December offers that year and appears once on each
+    /// day it concerns while margins are on; with margins off neither day is exported for the margin alone.
+    func testMarginOnAnEmptyDayOfAnotherYearIsExportedOnBothDaysOnlyWhenMarginsAreOn() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "DiaryExportMargin-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let container = try MadarContainerFactory.makeLocal(at: root.appending(path: "Data"))
+        let app = try AppSession(container: container, groupDirectory: root)
+        app.authorizeProtectedData()
+        let service = AppDiaryService(app: app), context = ModelContext(container)
+        let target = try GregorianDay("2025-12-31"), written = try GregorianDay("2026-01-05")
+        let margin = MarginNote(); margin.targetDayKey = target.description; margin.writtenDayKey = written.description; margin.text = "هامش على آخر يوم"; context.insert(margin)
+        try context.save()
+        XCTAssertTrue(try service.exportYears().contains(2025))
+        var options = DiaryExportOptions(); options.sources = false; options.year = 2025
+        let last = try service.exportPages(options)
+        XCTAssertEqual(last.map(\.day), [target])
+        XCTAssertEqual(last.flatMap(\.lines).filter { $0.kind == "margin" }.map(\.text), ["هامش على آخر يوم"])
+        options.year = 2026
+        let next = try service.exportPages(options)
+        XCTAssertEqual(next.map(\.day), [written])
+        XCTAssertEqual(next.flatMap(\.lines).filter { $0.kind == "margin" }.count, 1)
+        options.margins = false
+        XCTAssertTrue(try service.exportPages(options).isEmpty)
+        options.year = 2025
+        XCTAssertTrue(try service.exportPages(options).isEmpty)
+    }
+
     func testBatchExportsThousandsOfStoredDaysWithoutChangingTheirKeys() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "DiaryExportVolume-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
