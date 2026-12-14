@@ -1,4 +1,4 @@
-Owner: none — 2026-12-14 — no plan items claimed
+Owner: codex — 2026-12-15 — plan items 12–19
 
 # Current work — 14 December 2026
 
