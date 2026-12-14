@@ -154,3 +154,10 @@ Do not load the whole handoff into context. Each task card in `docs/PROGRESS.md`
 - `Madar/AGENTS.md` and `Madar/CLAUDE.md` point to this protocol and stay byte-identical.
 - `docs/HANDOFF/` holds the approved original spec. Keep changed spec contracts consistent with `Madar/Specification/` when relevant. `docs/reports/M<n>.md` is milestone-gate evidence only; `docs/archive/` is history.
 - `Madar/App/`, `Packages/`, `Tests/`, `scripts/` hold implementation and verification. `Madar/Artifacts/`, `output/`, `tmp/` are ignored local evidence. Do not add new status/report documents when the current board and handover suffice.
+
+## Two agents (Claude and Codex)
+- One agent owns the working tree at a time. The owner is named on an "Owner:" line at the top of docs/PROGRESS.md, with the date and the plan items it is on.
+- Before any edit: git fetch and read the Owner line. If the other agent owns the tree, or there are uncommitted changes you didn't make, stop. Do not edit, stash, revert, format or commit them.
+- Claim plan items in docs/PROGRESS.md before starting. Never work an item the other agent has claimed.
+- When done: commit through the shared commit gate, push to main without force, update PROGRESS (status and the Next line), then clear the Owner line.
+- Decisions go only in docs/DECISIONS.md. Read it before changing anything the other agent touched.
