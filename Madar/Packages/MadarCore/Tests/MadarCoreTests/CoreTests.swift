@@ -208,7 +208,13 @@ func routes() throws {
     // «أكمل القراءة» (Siri): the Mihbara room picks the book, so the route carries none and takes no parameters.
     let resume = try RouteRegistry.parse(URL(string: "madar://mihbara/continue")!, context: context)
     #expect(resume.room == .mihbara && resume.path == ["continue"])
+    let tripID = UUID()
+    let trip = try RouteRegistry.parse(URL(string: "madar://bahw/trip/\(tripID.uuidString)")!, context: context)
+    #expect(trip.room == .bahw && trip.path == ["trip", tripID.uuidString])
     for input in ["madar://mihbara/continue?id=1", "madar://mihbara/continue/extra"] {
+        #expect(throws: (any Error).self) { try RouteRegistry.parse(URL(string: input)!, context: context) }
+    }
+    for input in ["madar://bahw/trip/not-a-uuid", "madar://bahw/trip/\(tripID.uuidString)/extra"] {
         #expect(throws: (any Error).self) { try RouteRegistry.parse(URL(string: input)!, context: context) }
     }
     let locked = RouteContext(trackingStart: context.trackingStart, today: context.today, settingsKeys: context.settingsKeys, unavailableSettings: context.unavailableSettings, lock: .app, availability: context.availability)

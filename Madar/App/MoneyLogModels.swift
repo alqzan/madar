@@ -283,7 +283,7 @@ enum MoneyLogReadingBuilder {
                     deletionReason: deletion.reason(for: row), timeZoneID: row.tzID)))
         }
         let drafted = Set(tx.compactMap(\.messageID))
-        for message in messages where ["needsLook", "possibleDuplicate"].contains(message.status) && !drafted.contains(message.id) {
+        for message in messages where ["needsLook", "possibleDuplicate", "separate"].contains(message.status) && !drafted.contains(message.id) {
             if let day = try? DiaryLineRenderer.today(context: context, now: message.receivedAt) { pending[day.description, default: 0] += 1 }
         }
         let policies = try context.fetch(FetchDescriptor<CyclePolicy>()).filter { $0.deletedAt == nil && $0.mergedInto == nil }

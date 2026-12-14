@@ -7,6 +7,8 @@ struct DiaryDayView: View {
     let day: GregorianDay
     var initialEntryID: UUID? = nil
     var initialEntryRouteID: UUID? = nil
+    /// An archive photo opens this exact image while the day page preserves its context underneath.
+    var initialPhotoID: String? = nil
     var embeddedInNavigationStack = false
     /// The write buttons on the home open this page with the cursor in the composer.
     var focusComposerOnOpen = false
@@ -39,6 +41,7 @@ struct DiaryDayView: View {
     @State private var selected: GregorianDay?
     @State private var page: DiaryDisplayDay?
     @State private var photoViewer: DiaryPhotoViewerStart?
+    @State private var didOpenInitialPhoto = false
     @State private var photoStripToken = 0
     @State private var highlightedEntryID: UUID?
     @State private var highlightGeneration = 0
@@ -229,6 +232,20 @@ struct DiaryDayView: View {
                                     let lateMedia = Set(page.media.filter { page.added[$0.entryID] != nil }.map(\.id))
                                     let pagerPhotos = page.photos.filter { !lateMedia.contains($0.id) }
                                     let pagerLine = pagerPhotos.count >= 2 ? flow.first(where: { line in (mediaByEntry[line.id] ?? []).contains { media in media.kind == "photo" && !lateMedia.contains(media.id) } })?.id : nil
+                                    let displayableTimeLineIDs = Set(flow.compactMap { line -> String? in
+                                        if let run = runs[line.id], run.texts.count >= 2, !expandedRuns.contains(run.id) { return nil }
+                                        let attached = mediaByEntry[line.id] ?? []
+                                        let hasAudio = attached.contains { $0.kind == "audio" && $0.ownsLine }
+                                        let silent = !attached.isEmpty && line.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                        guard hasAudio || silent else { return line.id }
+                                        let cards = attached.filter { !(pagerLine != nil && $0.kind == "photo" && !lateMedia.contains($0.id)) }
+                                        let timedCard = silent ? cards.first?.id : cards.first(where: { $0.kind == "audio" })?.id
+                                        return timedCard == nil ? nil : line.id
+                                    })
+                                    let visibleTimeLabels = DiaryTimelineTimes.visibleLabelIDs(
+                                        lines: flow, displayableLineIDs: displayableTimeLineIDs,
+                                        periodLabelIDs: Set(periodLabels.keys), focusedLineID: corrections.active?.id
+                                    )
                                     ForEach(flow, id: \.id) { line in
                                         let attached = mediaByEntry[line.id] ?? []
                                         // Only the entry's own recording is its transcript; an imported audio file beside the words keeps the words visible.
@@ -238,14 +255,14 @@ struct DiaryDayView: View {
                                         let silent = !attached.isEmpty && line.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                                         // Owner, 13 Dec 2026: a missing attachment keeps its own slot in the entry's order (Day One's inline order), each with its reason.
                                         let cards = attached.filter { !(pagerLine != nil && $0.kind == "photo" && !lateMedia.contains($0.id)) }
-                                        let timedCard = silent ? cards.first?.id : nil
+                                        let timedCard = silent ? cards.first?.id : cards.first(where: { $0.kind == "audio" })?.id
                                         // A recording's text is its transcript: the card below shows it whole and editable, so the line itself is not repeated.
                                         if let label = periodLabels[line.id] { DiaryPeriodHeadingRow(label: label) }
                                         if let run = runs[line.id], run.texts.count >= 2, !expandedRuns.contains(run.id) {
                                             // 14 Nov owner (T10): what Madar wrote for a chapter is one faint line; a tap opens it.
                                             if run.first { autoRunSummary(run).id("diary-entry-" + line.id) }
                                         } else if !hasAudio && !silent {
-                                            lineRow(line, page: page).id("diary-entry-" + line.id)
+                                            lineRow(line, page: page, showsTime: visibleTimeLabels.contains(line.id)).id("diary-entry-" + line.id)
                                             if let run = runs[line.id], run.texts.count >= 2, run.last == line.id { collapseRunButton(run) }
                                         }
                                         if line.id == pagerLine {
@@ -262,7 +279,10 @@ struct DiaryDayView: View {
                                             DiaryMediaCard(app: app, media: media, transcript: media.ownsLine ? line.text : "", onFilled: { Task { await refreshLines() } },
                                                            openPhoto: { photoViewer = .init(id: $0.id.uuidString) }, onRetry: { retry += 1 })
                                                 .overlay(alignment: .topLeading) {
-                                                    if media.kind == "audio" || media.id == timedCard { Text(service.time(line.at, zone: line.tzID)).font(DiaryType.label).lineLimit(1).minimumScaleFactor(0.92).foregroundStyle(theme.color("ink3Text")).frame(width: DiaryDayMetrics.timeColumn).padding(.leading, 6).padding(.top, 20) }
+                                                    if media.id == timedCard, visibleTimeLabels.contains(line.id) {
+                                                        Text(service.time(line.at, zone: line.tzID)).font(DiaryType.label).lineLimit(1).minimumScaleFactor(0.92)
+                                                            .foregroundStyle(theme.color("ink3Text")).frame(width: DiaryDayMetrics.timeColumn).padding(.leading, 6).padding(.top, 20)
+                                                    }
                                                 }
                                                 .id(hasAudio ? "diary-entry-" + line.id : media.id.uuidString)
                                                 // 10 Nov owner: a photo or recording is as free as a line — hold it to delete, copy or write after it.
@@ -582,6 +602,7 @@ struct DiaryDayView: View {
             guard !Task.isCancelled, target == shownDay, canReadDiary else { return }
             for correction in app.failedDiaryCorrectionDrafts(for: fresh.lines.map(\.id)) { corrections.restorePending(correction) }
             page = fresh; periodLabels = service.periodLabels(for: fresh); echo = nil
+            openInitialPhotoIfAvailable(in: fresh)
         } catch is CancellationError {
         } catch {
             guard !Task.isCancelled, target == shownDay, canReadDiary else { return }
@@ -607,6 +628,7 @@ struct DiaryDayView: View {
             guard canReadDiary, target == shownDay else { return }
             for correction in app.failedDiaryCorrectionDrafts(for: displayPage.lines.map(\.id)) { corrections.restorePending(correction) }
             page = displayPage
+            openInitialPhotoIfAvailable(in: displayPage)
             periodLabels = service.periodLabels(for: displayPage)
             afterIsha = target == today && service.ishaPassed(on: target)
             appearance = try service.appearance(target)
@@ -750,6 +772,14 @@ struct DiaryDayView: View {
         }
         return items
     }
+    @MainActor private func openInitialPhotoIfAvailable(in loadedPage: DiaryDisplayDay? = nil) {
+        guard !didOpenInitialPhoto, let initialPhotoID, let loadedPage = loadedPage ?? page else { return }
+        let exists = loadedPage.photoID?.uuidString == initialPhotoID
+            || loadedPage.media.contains { $0.kind == "photo" && $0.id.uuidString == initialPhotoID }
+        guard exists else { return }
+        didOpenInitialPhoto = true
+        photoViewer = .init(id: initialPhotoID)
+    }
     /// 10 Nov owner: no permanent «اكتب هنا» between every item. Any line is the place to write: its menu (or a tap on a room's own line) writes right after it, in time.
     private func writeAfter(_ line: DiaryDisplayLine, page: DiaryDisplayDay) {
         guard inlineWriting else { return }
@@ -891,11 +921,13 @@ struct DiaryDayView: View {
             Text("اطوِ").font(DiaryType.label).foregroundStyle(theme.color("ink3Text")).frame(maxWidth: .infinity, minHeight: 44)
         }.buttonStyle(.madarPlain).accessibilityIdentifier("diary-auto-run-collapse")
     }
-    private func lineRow(_ line: DiaryDisplayLine, page: DiaryDisplayDay) -> some View {
+    private func lineRow(_ line: DiaryDisplayLine, page: DiaryDisplayDay, showsTime: Bool) -> some View {
         let auto = ["salah", "quran", "mihbara", "mal", "habits"].contains(line.kind)
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(service.time(line.at, zone: line.tzID)).font(DiaryType.label).lineLimit(1).minimumScaleFactor(0.92)
-                .foregroundStyle(theme.color("ink3Text")).frame(width: DiaryDayMetrics.timeColumn, alignment: .center).accessibilityIdentifier(
+                .foregroundStyle(theme.color("ink3Text")).opacity(showsTime ? 1 : 0)
+                .frame(width: DiaryDayMetrics.timeColumn, alignment: .center)
+                .accessibilityLabel(service.time(line.at, zone: line.tzID)).accessibilityIdentifier(
                 "diary-day-line-time")
             VStack(alignment: .leading, spacing: 5) {
                 if corrections.active?.id == line.id {

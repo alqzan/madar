@@ -12,12 +12,19 @@ public enum MoneyDraftRecheck {
     public struct Disagreement: Equatable, Sendable {
         public let draftID: UUID
         public let storedMinor: Int, storedCurrency: String
+        public var homeCurrency = "SAR"
         /// What the parser reads now; nil when it now finds no amount at all (or no longer reads a movement).
         public let readMinor: Int?, readCurrency: String?
         /// The same figure in the other direction (a purchase that now reads as money in, or the reverse).
         public var directionChanged = false
+        /// An old intake stored an equivalent as the final home charge, or the explicitly printed final total changed.
+        public var homeAmountNeedsReview = false
+        public var printedHomeIsOnlyEquivalent = false
+        /// The message itself has conflicting, explicit final home-currency totals; neither may be chosen automatically.
+        public var finalHomeTotalConflict = false
+        public var conflictingFinalHomeTotals: [Int] = []
         /// Only a reading with an amount, a currency and the stored direction can replace the stored figures.
-        public var adoptable: Bool { readMinor != nil && readCurrency != nil && !directionChanged }
+        public var adoptable: Bool { readMinor != nil && readCurrency != nil && !directionChanged && !finalHomeTotalConflict }
     }
     public enum Outcome: Equatable, Sendable {
         case matched
@@ -57,9 +64,21 @@ public enum MoneyDraftRecheck {
         let stored = direction(message.kind), now = direction(fresh.kind.rawValue)
         let turned = stored != nil && now != nil && stored != now
         let movement = movementKinds.contains(fresh.kind)
-        guard fresh.amountMinor != row.amountMinor || fresh.currency != row.currency || turned || !movement else { return .matched }
+        let storedAndCurrentHomeMatch = FX.sameCurrency(row.homeCurrency, home)
+        let explicitFinalChanged = storedAndCurrentHomeMatch && fresh.statedHomeIsFinal
+            && (fresh.statedHomeMinor != row.homeAmountMinor || row.rateSource != "message")
+        let messageFinalWasRemovedOrChanged = storedAndCurrentHomeMatch && row.rateSource == "message"
+            && !(fresh.statedHomeIsFinal && fresh.statedHomeMinor == row.homeAmountMinor)
+        let finalHomeTotalConflict = fresh.statedHomeTotalConflict
+        let homeAmountNeedsReview = explicitFinalChanged || messageFinalWasRemovedOrChanged || finalHomeTotalConflict
+        guard fresh.amountMinor != row.amountMinor || fresh.currency != row.currency || turned || !movement || homeAmountNeedsReview else { return .matched }
         return .differs(.init(draftID: row.id, storedMinor: row.amountMinor, storedCurrency: row.currency,
-            readMinor: movement ? fresh.amountMinor : nil, readCurrency: movement ? fresh.currency : nil, directionChanged: turned))
+            homeCurrency: row.homeCurrency,
+            readMinor: movement ? fresh.amountMinor : nil, readCurrency: movement ? fresh.currency : nil, directionChanged: turned,
+            homeAmountNeedsReview: homeAmountNeedsReview,
+            printedHomeIsOnlyEquivalent: !finalHomeTotalConflict && homeAmountNeedsReview && !fresh.statedHomeIsFinal,
+            finalHomeTotalConflict: finalHomeTotalConflict,
+            conflictingFinalHomeTotals: fresh.conflictingStatedHomeTotals))
     }
 
     /// Every open bank draft that is not `.matched`. A draft whose check fails is listed as `.unchecked`, never left out.

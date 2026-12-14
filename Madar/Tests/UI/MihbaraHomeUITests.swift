@@ -134,6 +134,13 @@ import UIKit
         app.buttons["mihbara-paper-quick-page-save"].tap()
         XCTAssertTrue(page.waitForNonExistence(timeout: 8), app.debugDescription)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "صفحة ١٤٨ من ٢٥٠")).firstMatch.waitForExistence(timeout: 8), app.debugDescription)
+        let undo = app.buttons["undo-button"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "A corrected page position should expose its undo action.")
+        undo.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "صفحة ١٤٩ من ٢٥٠")).firstMatch.waitForExistence(timeout: 8), app.debugDescription)
+        reach(app, continueButton); continueButton.tap()
+        XCTAssertTrue(page.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertEqual(page.value as? String, "١٤٩", app.debugDescription)
         app.terminate()
     }
 

@@ -10,6 +10,7 @@ import MadarCommands
 struct MoneyMessagesView: View {
     let app: AppSession
     @Binding var revealed: Bool
+    private let hostsUndoLocally: Bool
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicType
@@ -43,6 +44,9 @@ struct MoneyMessagesView: View {
     private var theme: RoomTheme { .init(room: "mal", dark: colorScheme == .dark) }
     private var service: AppMoneyService { .init(app: app) }
     private var visible: Bool { revealed || !app.bool("core.hideMoneyUntilTouch") }
+    init(app: AppSession, revealed: Binding<Bool>, hostsUndoLocally: Bool = false) {
+        self.app = app; self._revealed = revealed; self.hostsUndoLocally = hostsUndoLocally
+    }
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
@@ -70,6 +74,11 @@ struct MoneyMessagesView: View {
                 } else { ProgressView().frame(maxWidth: .infinity, minHeight: 240) }
             }.padding(.horizontal, 16).padding(.bottom, 30).frame(maxWidth: 620).frame(maxWidth: .infinity)
         }.clipped().background(theme.background.ignoresSafeArea()).foregroundStyle(theme.ink)
+            .safeAreaInset(edge: .bottom) {
+                if hostsUndoLocally && app.undoToastVisible {
+                    app.undoToast().hostsUndo(app).accessibilityIdentifier("money-messages-undo")
+                }
+            }
             .environment(\.roomTheme, theme).toolbarVisibility(.hidden, for: .navigationBar)
             .task { load() }.onChange(of: app.moneyRevision) { load() }
             .onChange(of: scenePhase) { _, phase in if phase != .active { looksRevealed = false } }
@@ -81,6 +90,7 @@ struct MoneyMessagesView: View {
                 // incoming, refunds and possible duplicates keep their own step.
                 // Review 02 ٦: choosing a category is never agreeing to a disputed or unchecked figure.
                 let plain = !draft.isSalary && !draft.isBigExpense && !draft.isIncomingBankDraft && draft.refund == nil && !draft.possibleDuplicate && !draft.needsRate
+                    && !draft.manualPurchaseWasSeparated
                     && draft.disagreement == nil && !draft.amountUnchecked
                 MoneyCategorizeSheet(app: app, draft: draft, confirmPayload: plain ? MoneyPhase3Reader.confirmPayload(draft, choice: nil) : nil).environment(\.roomTheme, theme)
             }
@@ -256,6 +266,17 @@ struct MoneyMessagesView: View {
                             .overlay { Rectangle().stroke(theme.color("dueText"), style: .init(lineWidth: 1, dash: [3, 2])) }.accessibilityIdentifier("money-draft-duplicate")
                     }
                     if d.needsRate { needsRateLine(d) }
+                    if let total = d.printedFinalHomeTotalMinor {
+                        Text(figure: "الإجمالي النهائي المطبوع من البنك: " + (visible ? amount(total, currency: d.homeCurrency) : "•••"))
+                            .font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
+                            .accessibilityIdentifier("money-draft-final-home-total")
+                    }
+                    if let equivalent = d.printedHomeEquivalentMinor {
+                        Text(figure: "المقابل المحلي المطبوع: " + (visible ? amount(equivalent, currency: d.homeCurrency) : "•••")
+                            + " — تقدير، لا يدخل في المصروف المؤكد؛ قد تُضاف الرسوم")
+                            .font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
+                            .accessibilityIdentifier("money-draft-home-equivalent-estimate")
+                    }
                     if let disagreement = d.disagreement {
                         // Nothing is rewritten automatically: the stored figure and the fresh reading are both shown (only while the
                         // numbers are revealed), and the draft waits for «راجع المبلغ».
@@ -268,6 +289,11 @@ struct MoneyMessagesView: View {
                     if let note = d.note {
                         Text(note).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
                     }
+                    if d.manualPurchaseWasSeparated {
+                        Text("اخترت إبقاء الحركتين منفصلتين. اعتمد رسالة البنك إذا كانت حركة إضافية فعلًا.")
+                            .font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
+                            .accessibilityIdentifier("money-draft-manual-match-separated")
+                    }
                     if let refund = d.refund { refundOrigin(d, refund) }
                 }
                 Spacer(minLength: 6)
@@ -276,7 +302,8 @@ struct MoneyMessagesView: View {
             }
             HStack(spacing: 8) {
                 primaryAction(d)
-                if d.canCategorize, d.categoryName != nil, !d.isSalary, !d.isBigExpense, !d.isIncomingBankDraft, d.disagreement == nil, !d.amountUnchecked {
+                if d.canCategorize, d.categoryName != nil, !d.isSalary, !d.isBigExpense, !d.isIncomingBankDraft,
+                   d.manualPurchaseMatches.isEmpty, d.disagreement == nil, !d.amountUnchecked {
                     Button { categorizing = d } label: {
                         Text("غيّر").font(MadarTypography.caption()).foregroundStyle(theme.color("reserveText"))
                             .padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
@@ -296,6 +323,7 @@ struct MoneyMessagesView: View {
                     Image(systemName: "ellipsis").font(.body).foregroundStyle(theme.secondaryInk).frame(width: 44, height: 44).contentShape(Rectangle())
                 }.accessibilityLabel("خيارات أخرى لـ" + d.title).accessibilityIdentifier("money-draft-more")
             }.environment(\.layoutDirection, .leftToRight)
+            manualPurchaseDecision(d)
             if deleteFailureID == d.id {
                 Text("تعذّر حذف الحركة.").font(MadarTypography.fine()).foregroundStyle(theme.color("dueText"))
                     .accessibilityIdentifier("money-draft-delete-error")
@@ -303,9 +331,60 @@ struct MoneyMessagesView: View {
         }.padding(12).background(theme.surface).overlay { TicketEdge().stroke(theme.line, lineWidth: 1) }
             .accessibilityElement(children: .contain).accessibilityIdentifier("money-draft-" + d.title)
     }
+    @ViewBuilder private func manualPurchaseDecision(_ d: MoneyMessageDraft) -> some View {
+        if !d.manualPurchaseMatches.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(d.manualPurchaseMatches.count == 1
+                    ? "وجدنا حركة يدوية قريبة بالقيمة والوقت. هل رسالة البنك تخص الحركة نفسها؟"
+                    : "وجدنا أكثر من حركة يدوية بالقيمة والوقت. اختر الحركة التي تخصها، أو أبقهما منفصلتين.")
+                    .font(MadarTypography.fine()).foregroundStyle(theme.color("dueText"))
+                    .accessibilityIdentifier("money-draft-manual-match-prompt")
+                if d.manualPurchaseArrivalUnknown {
+                    Text("وقت وصول الرسالة غير معروف؛ راجع تفاصيل الحركتين قبل الربط.")
+                        .font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
+                        .accessibilityIdentifier("money-draft-manual-match-arrival-unknown")
+                }
+                ForEach(d.manualPurchaseMatches, id: \.id) { match in
+                    let finalTotalConflict = d.printedFinalHomeTotalMinor.map { total in
+                        !FX.sameCurrency(match.homeCurrency, d.homeCurrency) || match.homeAmountMinor != total
+                    } ?? false
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(match.merchant).font(MadarTypography.caption())
+                            Text(([match.payment, amount(match.amountMinor, currency: match.currency), service.time(match.at)]
+                                .compactMap { $0 }).joined(separator: " · "))
+                                .font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
+                                .accessibilityIdentifier("money-draft-manual-match-detail")
+                            if finalTotalConflict, let total = d.printedFinalHomeTotalMinor {
+                                let bankFinal = visible ? amount(total, currency: d.homeCurrency) : "•••"
+                                let manualFinal = visible
+                                    ? (match.homeAmountMinor > 0 ? amount(match.homeAmountMinor, currency: match.homeCurrency) : "غير معروف")
+                                    : "•••"
+                                Text("الإجمالي النهائي من البنك \(bankFinal) لا يطابق المقابل المحفوظ \(manualFinal). صحّح الحركة اليدوية أو اختر عملية منفصلة.")
+                                    .font(MadarTypography.fine()).foregroundStyle(theme.color("dueText"))
+                                    .accessibilityIdentifier("money-draft-manual-match-final-conflict")
+                            }
+                        }
+                        Spacer(minLength: 4)
+                        Button { resolveManualPurchase(d, choice: "link", manualID: match.id) } label: {
+                            actionLabel("اربطها", filled: true)
+                        }.buttonStyle(.madarPlain).disabled(finalTotalConflict)
+                            .accessibilityIdentifier("money-draft-link-manual-" + match.id.uuidString)
+                    }
+                    .padding(8).overlay { RoundedRectangle(cornerRadius: 12).stroke(theme.line, lineWidth: 1) }
+                    .accessibilityElement(children: .contain).accessibilityIdentifier("money-draft-manual-match-" + match.id.uuidString)
+                }
+                Button { resolveManualPurchase(d, choice: "separate") } label: {
+                    actionLabel("عملية منفصلة", filled: false).frame(maxWidth: .infinity, alignment: .leading)
+                }.buttonStyle(.madarPlain).accessibilityIdentifier("money-draft-keep-both")
+            }.frame(maxWidth: .infinity)
+        }
+    }
     /// One primary action per row: approve (with the category already chosen), pick a category, or open the special flow.
     @ViewBuilder private func primaryAction(_ d: MoneyMessageDraft) -> some View {
-        if d.disagreement != nil || d.amountUnchecked {
+        if !d.manualPurchaseMatches.isEmpty {
+            EmptyView()
+        } else if d.disagreement != nil || d.amountUnchecked {
             // Review 02 ٦: checked before every special flow (income, salary, big expense): a disputed figure opens no cycle and no split.
             reviewAmount(d)
         } else if d.isIncomingBankDraft {
@@ -321,6 +400,16 @@ struct MoneyMessagesView: View {
         } else if d.needsRate {
             // Waits for its one reason: the rate (its own line carries the action).
             EmptyView()
+        } else if d.manualPurchaseWasSeparated, d.canCategorize, d.categoryName == nil, let usual = d.suggestedCategoryName {
+            Button { approveWithUsual(d) } label: { actionLabel("اعتمد الإضافية كـ" + usual, filled: true) }
+                .buttonStyle(.madarPlain).accessibilityIdentifier("money-draft-confirm")
+        } else if d.manualPurchaseWasSeparated, d.canCategorize, d.categoryName == nil {
+            Button { categorizing = d } label: { actionLabel("اختر فئة للحركة الإضافية", filled: true) }
+                .buttonStyle(.madarPlain).accessibilityIdentifier("money-draft-category")
+        } else if d.manualPurchaseWasSeparated {
+            Button { run("money.confirmTransaction", MoneyPhase3Reader.confirmPayload(d, choice: refundChoice[d.id])) } label: {
+                actionLabel("اعتمد كعملية إضافية", filled: true)
+            }.buttonStyle(.madarPlain).accessibilityIdentifier("money-draft-confirm")
         } else if d.canCategorize && d.categoryName == nil, let usual = d.suggestedCategoryName {
             Button { approveWithUsual(d) } label: { actionLabel("اعتمد كـ" + usual, filled: true) }
                 .buttonStyle(.madarPlain).accessibilityIdentifier("money-draft-confirm")
@@ -352,6 +441,16 @@ struct MoneyMessagesView: View {
     }
     private func disagreementText(_ d: MoneyDraftRecheck.Disagreement) -> String {
         if d.directionChanged { return "الرسالة تقرأ الحركة في الاتجاه المعاكس للمحفوظ؛ لا تُعتمد كما هي." }
+        if d.finalHomeTotalConflict {
+            guard visible else { return "الرسالة تطبع أكثر من إجمالي نهائي مختلف؛ لا يمكن اعتمادها قبل مراجعة الأرقام." }
+            let totals = d.conflictingFinalHomeTotals.map { amount($0, currency: d.homeCurrency) }
+            return "الرسالة تطبع إجماليين نهائيين مختلفين" + (totals.isEmpty ? "." : ": " + totals.joined(separator: "، ") + ".") + " لا يختار مدار بينهما تلقائيًا."
+        }
+        if d.homeAmountNeedsReview {
+            return d.printedHomeIsOnlyEquivalent
+                ? "المقابل المحلي المطبوع معادل تقديري، ولا يثبت إجمالي الخصم. اعتمد سعرًا موثوقًا أو أدخل السعر قبل تسجيل المصروف."
+                : "إجمالي الخصم المحلي الذي طبعته الرسالة تغيّر عن المحفوظ؛ راجع القراءة قبل الاعتماد."
+        }
         guard visible else { return "المبلغ المحفوظ يختلف عن نص الرسالة؛ أظهر الأرقام لترى الفرق." }
         return "المبلغ المحفوظ يختلف عن نص الرسالة: المحفوظ " + amount(d.storedMinor, currency: d.storedCurrency)
             + "، والمقروء " + (d.readMinor.map { amount($0, currency: d.readCurrency) } ?? "غير واضح")
@@ -371,6 +470,12 @@ struct MoneyMessagesView: View {
             saving = false
             load()
         }
+    }
+    private func resolveManualPurchase(_ draft: MoneyMessageDraft, choice: String, manualID: UUID? = nil) {
+        var payload: [String: MadarCore.JSONValue] = ["id": .string(draft.id.uuidString), "choice": .string(choice)]
+        if let manualID { payload["manualID"] = .string(manualID.uuidString) }
+        payload["candidateIDs"] = .array(draft.manualPurchaseMatches.map { .string($0.id.uuidString) })
+        run("money.resolveManualDuplicate", payload)
     }
     private func actionLabel(_ title: String, filled: Bool) -> some View {
         Text(title).font(.custom("thmanyahsans-Bold", size: 16, relativeTo: .subheadline))

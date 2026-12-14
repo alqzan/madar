@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 @MainActor final class DiaryEditorUITests: XCTestCase {
     // Two obsolete tests (inline transcript discard sheet; system microphone prompt) were deleted on 23 Nov 2026.
@@ -60,6 +61,32 @@ import XCTest
         let app = XCUIApplication(); app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_DIARY_FIXTURE": fixture, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-15T15:00:00+03:00"]
         app.launch(); XCTAssertTrue(app.diaryOpener.waitForExistence(timeout: 25)); return app
     }
+
+    func testReadingModeRestoresTheLastVisibleEntryAfterClosingAndReopening() throws {
+        continueAfterFailure = false
+        let app = launch("today")
+        app.buttons["diary-today"].tap()
+        let done = app.buttons["diary-keyboard-done"]
+        if done.waitForExistence(timeout: 5) { done.tap() }
+
+        func openReader() {
+            app.buttons["diary-day-more"].tap()
+            app.buttons["اقرأ"].tap()
+            XCTAssertTrue(app.buttons["diary-reading-close"].waitForExistence(timeout: 10), app.debugDescription)
+        }
+        let lastEntry = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "وصلت إلى آخر ما كتبت اليوم")).firstMatch
+        openReader()
+        for _ in 0..<6 where !lastEntry.isHittable { app.swipeUp(velocity: .slow) }
+        capture(app, "Madar-reading-position-first-open")
+        XCTAssertTrue(lastEntry.isHittable, app.debugDescription)
+        app.buttons["diary-reading-close"].tap()
+
+        openReader()
+        XCTAssertTrue(lastEntry.isHittable, "Reading mode should restore the last entry and its scroll offset")
+        capture(app, "Madar-reading-position-restored-L")
+        app.buttons["diary-reading-close"].tap()
+    }
+
     /// Owner 12 Nov: every day shows its own library photos by default, not only today.
     func testPastDayShowsItsLibraryPhotosAutomatically() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["MADAR_TEST_PHOTOS_SEEDED"] == "1", "Requires the explicit synthetic simulator Photos fixture")
@@ -165,6 +192,135 @@ import XCTest
         app.buttons["diary-editor-save"].tap()
         app.closeDiaryDay()
         XCTAssertTrue(app.diaryOpener.waitForExistence(timeout: 10), app.debugDescription)
+    }
+    func testReturnCommitsOneTimestampedEntryAndLeavesTheComposerOpen() throws {
+        continueAfterFailure = false
+        let app = launch("empty"); app.diaryOpener.tap()
+        let field = app.textFields["diary-inline-field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+
+        field.typeText("الأولى")
+        field.typeText(XCUIKeyboardKey.return.rawValue)
+        XCTAssertTrue(field.exists, "Return should keep the inline composer open for the next entry.")
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "The keyboard should stay available between entries.")
+        let firstDraftCleared = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", ""), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [firstDraftCleared], timeout: 10), .completed, app.debugDescription)
+
+        field.typeText("الثانية")
+        field.typeText(XCUIKeyboardKey.return.rawValue)
+        let secondDraftCleared = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", ""), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [secondDraftCleared], timeout: 10), .completed, app.debugDescription)
+
+        field.typeText(XCUIKeyboardKey.return.rawValue)
+        field.typeText(XCUIKeyboardKey.return.rawValue)
+        app.buttons["diary-keyboard-done"].tap()
+        let lines = app.staticTexts.matching(identifier: "diary-day-line")
+        XCTAssertEqual(lines.count, 2, "Each Return commits one nonempty entry, and empty Returns create no blank entries.\n\(app.debugDescription)")
+        let committedText = lines.allElementsBoundByIndex.map(\.label)
+        XCTAssertTrue(committedText.contains(where: { $0.contains("الأولى") }), committedText.joined(separator: " | "))
+        XCTAssertTrue(committedText.contains(where: { $0.contains("الثانية") }), committedText.joined(separator: " | "))
+        XCTAssertEqual(app.staticTexts.matching(identifier: "diary-day-line-time").count, 2,
+                       "Each committed entry has its own timestamp.")
+        app.closeDiaryDay()
+    }
+
+    func testTwentyLinePasteStaysOneEntryAcrossReturnAndUndo() throws {
+        continueAfterFailure = false
+        let app = launch("empty"); app.openDiaryEditorFromHome()
+        let field = app.textViews["diary-editor-text"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10), app.debugDescription)
+
+        let pastedLines = (1...20).map { "مقطع-\($0)" }
+        let pasted = pastedLines.joined(separator: "\n")
+        UIPasteboard.general.string = pasted
+        field.tap()
+        field.press(forDuration: 1.1)
+        let pasteAction = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["Paste", "لصق"])).firstMatch
+        XCTAssertTrue(pasteAction.waitForExistence(timeout: 5), app.debugDescription)
+        pasteAction.tap()
+        let pastedIntoField = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", pasted), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [pastedIntoField], timeout: 10), .completed, app.debugDescription)
+
+        field.typeText(XCUIKeyboardKey.return.rawValue)
+        let sent = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", ""), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [sent], timeout: 10), .completed, app.debugDescription)
+        app.buttons["diary-editor-save"].tap()
+
+        let lines = app.staticTexts.matching(identifier: "diary-day-line")
+        let oneEntry = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 1"), object: lines)
+        XCTAssertEqual(XCTWaiter.wait(for: [oneEntry], timeout: 10), .completed, app.debugDescription)
+        let committed = lines.firstMatch.label
+        XCTAssertTrue(committed.contains("مقطع-1") && committed.contains("مقطع-20"), committed)
+        XCTAssertEqual(app.staticTexts.matching(identifier: "diary-day-line-time").count, 1,
+                       "The entire paste is one timestamped entry.")
+
+        let undo = app.descendants(matching: .any)["diary-day-undo"].buttons["undo-button"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), app.debugDescription)
+        undo.tap()
+        XCTAssertTrue(lines.firstMatch.waitForNonExistence(timeout: 10), app.debugDescription)
+        app.closeDiaryDay()
+        app.openDiaryEditorFromHome()
+        let restored = app.textViews["diary-editor-text"]
+        XCTAssertTrue(restored.waitForExistence(timeout: 10), app.debugDescription)
+        let restoredPaste = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", pasted), object: restored)
+        XCTAssertEqual(XCTWaiter.wait(for: [restoredPaste], timeout: 10), .completed, app.debugDescription)
+        app.closeDiaryDay()
+    }
+
+    func testFormattedEditBackgroundReturnKeepsTheIndependentDraft() throws {
+        continueAfterFailure = false
+        let app = launch("editBackground")
+        app.buttons["diary-today"].tap()
+        let original = app.staticTexts.matching(identifier: "diary-day-line").firstMatch
+        XCTAssertTrue(original.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(original.label.contains("نص منسق"), original.label)
+        original.press(forDuration: 1.1)
+        let edit = app.buttons["عدّل السطر"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5), app.debugDescription)
+        edit.tap()
+
+        let field = app.textViews["diary-editor-text"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        field.typeText(" جديد")
+        XCUIDevice.shared.press(.home)
+        app.activate()
+
+        let restoredDraft = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "مسودة مستقلة"), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [restoredDraft], timeout: 15), .completed, app.debugDescription)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        field.typeText(XCUIKeyboardKey.return.rawValue)
+        let cleared = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", ""), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [cleared], timeout: 10), .completed, app.debugDescription)
+        app.buttons["diary-editor-save"].tap()
+
+        let lines = app.staticTexts.matching(identifier: "diary-day-line")
+        let twoLines = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 2"), object: lines)
+        XCTAssertEqual(XCTWaiter.wait(for: [twoLines], timeout: 10), .completed, app.debugDescription)
+        let labels = lines.allElementsBoundByIndex.map(\.label)
+        XCTAssertTrue(labels.contains(where: { $0.contains("نص منسق جديد") }), labels.joined(separator: " | "))
+        XCTAssertTrue(labels.contains(where: { $0.contains("مسودة مستقلة") }), labels.joined(separator: " | "))
+        app.closeDiaryDay()
+    }
+    func testNearbyDiaryLinesShareOneVisibleTimeLabelPerFifteenMinuteGroup() throws {
+        continueAfterFailure = false
+        let app = launch("timelineGroups")
+        app.buttons["diary-today"].tap()
+        let lines = app.staticTexts.matching(identifier: "diary-day-line")
+        XCTAssertTrue(lines.firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        for _ in 0..<5 where !lines.firstMatch.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(lines.element(matching: NSPredicate(format: "label == %@", "فكرة بدأت بها.")).waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(lines.count, 5, "Time grouping is a visual projection; it must keep all five diary entries.")
+        capture(app, "Diary-time-grouping-L")
+        let first = lines.element(matching: NSPredicate(format: "label == %@", "فكرة بدأت بها."))
+        first.press(forDuration: 1.1)
+        XCTAssertTrue(app.buttons["عدّل السطر"].waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons["عدّل السطر"].tap()
+        let exactTime = app.staticTexts.matching(identifier: "diary-day-line-time").matching(NSPredicate(format: "label CONTAINS %@", "٨:٠٠")).firstMatch
+        XCTAssertTrue(exactTime.waitForExistence(timeout: 8), app.debugDescription)
+        app.buttons["diary-inline-chip-clear"].tap()
+        app.closeDiaryDay()
     }
     func testDayIsOneFlowWithTheWholeTranscriptAndInsertBetweenLines() throws {
         continueAfterFailure = false

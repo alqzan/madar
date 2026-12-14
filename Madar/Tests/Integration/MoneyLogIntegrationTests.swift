@@ -39,6 +39,30 @@ import MadarMoney
         XCTAssertEqual(parsed.oversizedCount, 1)
     }
 
+    func testPinnedMerchantCategoryIsSuggestedBeforeManualLearningThreshold() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "MoneyPinnedSuggestion-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let container = try MadarContainerFactory.makeLocal(at: root), context = ModelContext(container)
+        _ = try SettingsStore(context: context).stage(["core.currency": .string("SAR")])
+        let category = MadarData.Category(); category.name = "مقاهٍ"; context.insert(category)
+        let rule = MerchantRule(); rule.pattern = BankDedupe.normalize("Coffee Shop")
+        rule.categoryID = category.id; rule.ignore = true; context.insert(rule)
+        try context.save()
+
+        let app = try AppSession(container: container, groupDirectory: root); app.authorizeProtectedData()
+        let reading = try AppMoneyService(app: app).loadExpense(at: Date())
+        XCTAssertNil(reading.merchantLearning(for: "Coffee Shop 42").suggestedCategoryID,
+                     "No manual category choices have reached the learning threshold.")
+        XCTAssertEqual(reading.suggestedCategory(for: "Coffee Shop 42"), category.id,
+                       "An explicit category pin should be available in a later manual expense, including when budget exclusion remains enabled.")
+    }
+
+    func testBankCategorySuggestionRequiresAConcreteMerchantName() {
+        XCTAssertNil(MoneyMerchantRuleName.resolved(nil))
+        XCTAssertNil(MoneyMerchantRuleName.resolved("…"), "A display title must not become a merchant rule key.")
+        XCTAssertEqual(MoneyMerchantRuleName.resolved("  Coffee Shop  "), "Coffee Shop")
+    }
+
     func testLogUsesOriginalRefundDayActualDripsAndNeutralPayments() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "MoneyLog-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -107,5 +131,71 @@ import MadarMoney
         XCTAssertEqual(try ModelContext(container).fetch(FetchDescriptor<MoneyTransaction>()).count, 5)
         XCTAssertEqual(try ModelContext(container).fetch(FetchDescriptor<Allocation>()).count, 6)
         XCTAssertEqual(original.dayKey, "2026-10-15")
+    }
+
+    func testMoneyBudgetLookupPerformanceAtTwentyThousandMovements() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "MoneyBudget20K-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let container = try MadarContainerFactory.makeLocal(at: root), context = ModelContext(container)
+        let now = Date(), zone = TimeZone(identifier: "Asia/Riyadh")!
+        let today = GregorianDay.containing(now, in: zone)
+        _ = try SettingsStore(context: context).stage(["core.currency": .string("SAR"), "core.dayStart": .string("midnight")])
+        let account = Account(); account.name = "حساب اصطناعي"; account.currency = "SAR"; account.ownership = "mine"
+        account.tracked = true; account.balanceMinor = 1_000_000; account.balanceAt = now.addingTimeInterval(-40 * 86_400)
+        context.insert(account)
+        let cycle = Cycle(); cycle.start = now.addingTimeInterval(-30 * 86_400); cycle.expectedEnd = now.addingTimeInterval(30 * 86_400)
+        cycle.incomeMinor = 100_000; context.insert(cycle)
+        let policy = CyclePolicy(); policy.cycleID = cycle.id; policy.effectiveFromDayKey = today.adding(days: -30).description
+        policy.allowanceMinor = 30_000; policy.dailyRateMinor = 1_000; context.insert(policy)
+
+        var movements: [MoneyTransaction] = []; movements.reserveCapacity(20_000)
+        var allocations: [Allocation] = []; allocations.reserveCapacity(20_000)
+        for index in 0..<20_000 {
+            let current = index < 200
+            let row = MoneyTransaction(); row.kind = "expense"; row.reviewState = "ok"; row.currency = "SAR"; row.homeCurrency = "SAR"
+            row.amountMinor = 100; row.homeAmountMinor = 100; row.fromAccountID = account.id
+            row.eventAt = current ? now.addingTimeInterval(Double(-index)) : now.addingTimeInterval(Double(-40 * 86_400 - index))
+            row.dayKey = (current ? today : today.adding(days: -40)).description
+            row.cycleID = current ? cycle.id : nil
+            context.insert(row); movements.append(row)
+            let allocation = Allocation(); allocation.transactionID = row.id; allocation.kind = "spend"; allocation.target = "daily"
+            allocation.amountMinor = -100; allocation.idempotencyKey = "budget20k:\(index)"
+            if current { allocation.cycleID = cycle.id }
+            context.insert(allocation); allocations.append(allocation)
+        }
+        try context.save()
+
+        let relevant = movements.filter { $0.cycleID == cycle.id }
+        let indexedStart = ProcessInfo.processInfo.systemUptime
+        var refundsByPurchase: [UUID: Int] = [:]
+        for row in movements where row.kind == "refund" {
+            if let purchase = row.relatedTransactionID { refundsByPurchase[purchase, default: 0] += row.homeAmountMinor }
+        }
+        var spendByMovement: [UUID: [Allocation]] = [:]
+        for allocation in allocations where allocation.kind == "spend" {
+            if let id = allocation.transactionID { spendByMovement[id, default: []].append(allocation) }
+        }
+        let indexedChecksum = relevant.reduce(0) { $0 + (refundsByPurchase[$1.id] ?? 0) + (spendByMovement[$1.id]?.count ?? 0) }
+        let indexedMilliseconds = (ProcessInfo.processInfo.systemUptime - indexedStart) * 1_000
+
+        let repeatedStart = ProcessInfo.processInfo.systemUptime
+        let repeatedChecksum = relevant.reduce(0) { total, row in
+            let refunds = movements.filter { $0.kind == "refund" && $0.relatedTransactionID == row.id }.reduce(0) { $0 + $1.homeAmountMinor }
+            let parts = allocations.filter { $0.kind == "spend" && $0.transactionID == row.id }.count
+            return total + refunds + parts
+        }
+        let repeatedMilliseconds = (ProcessInfo.processInfo.systemUptime - repeatedStart) * 1_000
+
+        let app = try AppSession(container: container, groupDirectory: root); app.authorizeProtectedData()
+        let readingStart = ProcessInfo.processInfo.systemUptime
+        let reading = try AppMoneyService(app: app).loadBudgetExclusions()
+        let screenMilliseconds = (ProcessInfo.processInfo.systemUptime - readingStart) * 1_000
+        XCTAssertEqual(indexedChecksum, 200)
+        XCTAssertEqual(repeatedChecksum, indexedChecksum, "The old repeated-search and indexed paths must agree")
+        XCTAssertEqual(reading.rows.count, 200)
+        XCTAssertEqual(reading.dailyMinor, 20_000)
+        let metrics = "Synthetic money budget: 20,000 movements / 20,000 allocations; 200 current-cycle rows. Repeated lookups: \(String(format: "%.2f", repeatedMilliseconds)) ms. Indexed lookups: \(String(format: "%.2f", indexedMilliseconds)) ms. Full SwiftData screen projection: \(String(format: "%.2f", screenMilliseconds)) ms."
+        print(metrics)
+        let attachment = XCTAttachment(string: metrics); attachment.name = "MoneyBudget-20K-timing"; attachment.lifetime = .keepAlways; add(attachment)
     }
 }

@@ -37,23 +37,38 @@ import MadarData
         let app = try AppSession(container: container, groupDirectory: root)
         app.authorizeProtectedData()
         let context = ModelContext(container)
+        let photoDay = try GregorianDay("2026-11-22")
 
         let older = Entry()
         older.dayKey = "2026-11-20"
         older.text = "خارج الأسبوع"
         context.insert(older)
         let photo = Media()
+        photo.id = UUID(uuidString: "00000000-0000-4000-8000-000000000003")!
         photo.kind = "photo"
         context.insert(photo)
         let duplicate = Media()
         duplicate.id = photo.id
         duplicate.kind = "photo"
         context.insert(duplicate)
+        let firstEntryPhoto = Media()
+        firstEntryPhoto.id = UUID(uuidString: "00000000-0000-4000-8000-000000000002")!
+        firstEntryPhoto.kind = "photo"
+        context.insert(firstEntryPhoto)
+        let secondEntryPhoto = Media()
+        secondEntryPhoto.id = UUID(uuidString: "00000000-0000-4000-8000-000000000001")!
+        secondEntryPhoto.kind = "photo"
+        context.insert(secondEntryPhoto)
 
         let page = DayPage()
-        page.dayKey = "2026-11-22"
+        page.dayKey = photoDay.description
         page.photoMediaID = photo.id
         context.insert(page)
+        let photoEntry = Entry()
+        photoEntry.dayKey = page.dayKey
+        photoEntry.eventAt = photoDay.date(in: TimeZone(identifier: "Asia/Riyadh")!).addingTimeInterval(9 * 3600)
+        photoEntry.attachmentMediaIDs = [firstEntryPhoto.id, secondEntryPhoto.id]
+        context.insert(photoEntry)
         let margin = MarginNote()
         margin.targetDayKey = older.dayKey
         margin.writtenDayKey = "2026-11-23"
@@ -69,10 +84,12 @@ import MadarData
         let ending = try GregorianDay("2026-11-24")
         let week = try await service.weekDaysOffMain(ending: ending)
         XCTAssertEqual(week.map(\.day.description), ["2026-11-22", "2026-11-23"])
-        XCTAssertEqual(week.first?.photoIDs, [photo.id])
+        XCTAssertEqual(week.first?.photoIDs, [photo.id, firstEntryPhoto.id, secondEntryPhoto.id],
+                       "The chosen cover leads; the remaining photos retain event and attachment order, with duplicate IDs removed.")
         XCTAssertEqual(week.last?.excerpt, margin.text)
         XCTAssertEqual(try service.weekDays(ending: ending).map(\.id), week.map(\.id))
         let archive = try await service.archiveOffMain()
-        XCTAssertEqual(archive.days.first { $0.day.description == page.dayKey }?.photoIDs, [photo.id])
+        XCTAssertEqual(archive.days.first { $0.day.description == page.dayKey }?.photoIDs,
+                       [photo.id, firstEntryPhoto.id, secondEntryPhoto.id])
     }
 }

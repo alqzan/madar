@@ -172,6 +172,216 @@ import XCTest
         app.terminate()
     }
 
+    func testWirdBridgePrecedesNewPortionAndOffersContinueOrStop() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light",
+            "MADAR_UI_NOW": "2026-10-15T15:00:00+03:00", "MADAR_UI_QURAN_FIXTURE": "home"]
+        app.launch()
+        let begin = app.buttons["quran-begin"]
+        XCTAssertTrue(begin.waitForExistence(timeout: 20), app.debugDescription)
+        begin.tap()
+
+        let advance = app.buttons["quran-session-advance"]
+        XCTAssertTrue(advance.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertEqual(advance.label, "ابدأ الورد", "the prior portion must be recited before today's wird")
+        advance.tap()
+        XCTAssertTrue(advance.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(advance.label, "أنهِ وسجّل", "the newly planned passage becomes the active step after the bridge")
+        advance.tap()
+
+        let continueNext = app.buttons.matching(identifier: "quran-continue-next-step").firstMatch
+        XCTAssertTrue(continueNext.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(continueNext.label.hasPrefix("تابع "), continueNext.label)
+        let stop = app.buttons.matching(identifier: "quran-stop-after-step").firstMatch
+        XCTAssertTrue(stop.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(stop.label, "اكتفِ الآن")
+        attach(app, "Quran-wird-continuation-L")
+        stop.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["quran-day-close"].waitForExistence(timeout: 10), app.debugDescription)
+        app.terminate()
+    }
+
+    func testWirdSessionContinueStartsTheActualNextReviewStepWithItsOwnAssessment() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light",
+            "MADAR_UI_NOW": "2026-10-15T15:00:00+03:00", "MADAR_UI_QURAN_FIXTURE": "home"]
+        app.launch()
+        let begin = app.buttons["quran-begin"]
+        XCTAssertTrue(begin.waitForExistence(timeout: 20), app.debugDescription)
+        begin.tap()
+
+        let advance = app.buttons["quran-session-advance"]
+        XCTAssertTrue(advance.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertEqual(advance.label, "ابدأ الورد")
+        advance.tap()
+        XCTAssertEqual(advance.label, "أنهِ وسجّل")
+
+        let needsGrade = app.buttons["quran-coach-grade-needs"]
+        XCTAssertTrue(needsGrade.waitForExistence(timeout: 5), app.debugDescription)
+        needsGrade.tap()
+        let selectedGrade = NSPredicate(format: "selected == true AND enabled == true")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: selectedGrade, object: needsGrade)], timeout: 5), .completed)
+        let readyToCommit = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: advance)
+        XCTAssertEqual(XCTWaiter.wait(for: [readyToCommit], timeout: 8), .completed, advance.debugDescription)
+        advance.tap()
+
+        let continueNext = app.buttons.matching(identifier: "quran-continue-next-step").firstMatch
+        XCTAssertTrue(continueNext.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertEqual(continueNext.label, "تابع المراجعة", "Continue must name the actual next step from the Quran schedule.")
+        continueNext.tap()
+
+        let reviewHint = app.buttons["quran-session-hint"]
+        let reviewStarted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "تعثّرت"), object: reviewHint)
+        XCTAssertEqual(XCTWaiter.wait(for: [reviewStarted], timeout: 15), .completed, app.debugDescription)
+        XCTAssertFalse(app.buttons["quran-coach-grade-needs"].exists,
+                       "The completed hifz assessment must not be carried into the new review draft.")
+        app.terminate()
+    }
+
+    func testWholeWirdCompletionOffersTheActualFollowingStep() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light",
+            "MADAR_UI_NOW": "2026-10-15T15:00:00+03:00", "MADAR_UI_QURAN_FIXTURE": "home"]
+        app.launch()
+        let finishWhole = app.buttons["quran-finish-whole"]
+        XCTAssertTrue(finishWhole.waitForExistence(timeout: 20), app.debugDescription)
+        finishWhole.tap()
+        let grade = app.buttons["متقن"]
+        XCTAssertTrue(grade.waitForExistence(timeout: 5), app.debugDescription)
+        grade.tap()
+
+        let continueNext = app.buttons.matching(identifier: "quran-continue-next-step").firstMatch
+        XCTAssertTrue(continueNext.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertEqual(continueNext.label, "تابع المراجعة", "The home action must offer the next scheduled Quran step.")
+        continueNext.tap()
+        XCTAssertTrue(app.buttons["quran-session-advance"].waitForExistence(timeout: 15), app.debugDescription)
+        app.terminate()
+    }
+
+    func testTwoPageBridgeCanBeReadAcrossBothPagesWithoutShowingGrades() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light",
+            "MADAR_UI_NOW": "2026-10-15T15:00:00+03:00", "MADAR_UI_QURAN_FIXTURE": "bridgeBoundary"]
+        app.launch()
+        let begin = app.buttons["quran-begin"]
+        XCTAssertTrue(begin.waitForExistence(timeout: 20), app.debugDescription)
+        begin.tap()
+
+        let advance = app.buttons["quran-session-advance"]
+        XCTAssertTrue(advance.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(advance.label, "ابدأ الورد")
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "ربط ورد أمس")).firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        let linkPreview = app.staticTexts["quran-coach-link-preview"]
+        XCTAssertTrue(linkPreview.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(linkPreview.label.contains("آخر آيتين"), linkPreview.label)
+        XCTAssertTrue(linkPreview.label.contains("أول آية"), linkPreview.label)
+        let pager = app.descendants(matching: .any)["quran-bridge-page-controls"]
+        XCTAssertTrue(pager.waitForExistence(timeout: 10), app.debugDescription)
+        let progress = app.staticTexts["quran-bridge-page-progress"]
+        let firstPage = progress.label
+        XCTAssertTrue(firstPage.contains("من"), firstPage)
+        XCTAssertEqual(app.buttons.matching(identifier: "quran-coach-grade-mastered").count, 0)
+        attach(app, "Quran-bridge-electronic-page1-L")
+
+        app.buttons["quran-bridge-page-next"].tap()
+        XCTAssertTrue(waitLabel(progress, "الوجه ٢ من ٢"), app.debugDescription)
+        XCTAssertNotEqual(progress.label, firstPage, "The complete bridge spans both adjoining mushaf pages.")
+        attach(app, "Quran-bridge-electronic-page2-L")
+        app.terminate()
+    }
+
+    func testPaperBridgeNamesItsFullTwoPageRange() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light",
+            "MADAR_UI_NOW": "2026-10-15T15:00:00+03:00", "MADAR_UI_QURAN_FIXTURE": "bridgeBoundary"]
+        app.launch()
+        let begin = app.buttons["quran-begin"]
+        XCTAssertTrue(begin.waitForExistence(timeout: 20), app.debugDescription)
+        let mode = app.buttons["quran-mushaf-mode"]
+        XCTAssertTrue(mode.waitForExistence(timeout: 5), app.debugDescription)
+        mode.tap()
+        XCTAssertTrue(waitLabel(mode, "معي مصحف ورقي"), app.debugDescription)
+        begin.tap()
+
+        XCTAssertTrue(app.descendants(matching: .any)["quran-paper-session-card"].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["ورد أمس من مصحفك"].exists, app.debugDescription)
+        let pageRange = app.staticTexts.matching(identifier: "quran-paper-pages").firstMatch
+        XCTAssertTrue(pageRange.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(pageRange.label.contains("الوجهان"), pageRange.label)
+        XCTAssertTrue(pageRange.label.contains("٢") && pageRange.label.contains("٣"), pageRange.label)
+        let linkReference = app.staticTexts["quran-paper-bridge-link"]
+        XCTAssertTrue(linkReference.waitForExistence(timeout: 5), app.debugDescription)
+        attach(app, "Quran-bridge-paper-two-page-L")
+        XCTAssertTrue(linkReference.label.contains("آخر ما حُفظ"), linkReference.label)
+        XCTAssertTrue(linkReference.label.contains("أول الورد الجديد"), linkReference.label)
+        XCTAssertEqual(app.buttons["quran-session-advance"].label, "ابدأ الورد")
+        app.terminate()
+    }
+
+    func testFailedNextStepStartLeavesDayCloseInsteadOfDeletedSessionControls() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light",
+            "MADAR_UI_NOW": "2026-10-15T15:00:00+03:00", "MADAR_UI_QURAN_FIXTURE": "home",
+            "MADAR_UI_QURAN_NEXT_STEP_START_FAILURE_ONCE": "1", "MADAR_UI_QURAN_KHATMA_PENDING_ON_START": "1"]
+        app.launch()
+        let begin = app.buttons["quran-begin"]
+        XCTAssertTrue(begin.waitForExistence(timeout: 20), app.debugDescription)
+        begin.tap()
+
+        let advance = app.buttons["quran-session-advance"]
+        XCTAssertTrue(advance.waitForExistence(timeout: 15), app.debugDescription)
+        advance.tap()
+        XCTAssertEqual(advance.label, "أنهِ وسجّل")
+        advance.tap()
+        let continueNext = app.buttons.matching(identifier: "quran-continue-next-step").firstMatch
+        XCTAssertTrue(continueNext.waitForExistence(timeout: 15), app.debugDescription)
+        continueNext.tap()
+
+        let dayClose = app.descendants(matching: .any)["quran-day-close"]
+        XCTAssertTrue(dayClose.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.alerts["لم تكتمل العملية"].waitForExistence(timeout: 5), app.debugDescription)
+        app.alerts.buttons["تمّ"].tap()
+        XCTAssertTrue(app.buttons["quran-day-close-back"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.buttons["quran-session-advance"].exists, "The committed draft's controls must not remain visible after a failed start.")
+        app.buttons["quran-day-close-back"].tap()
+        XCTAssertTrue(app.staticTexts["quran-khatma-moment-message"].waitForExistence(timeout: 10),
+                      "A khatma event carried into this step remains available at the end of the continuation path.\n\(app.debugDescription)")
+        app.terminate()
+    }
+
+    func testFinishWholeAtEndOfPathShowsTheKhatmaMoment() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light",
+            "MADAR_UI_NOW": "2026-10-15T15:00:00+03:00", "MADAR_UI_QURAN_FIXTURE": "khatmaStart"]
+        app.launch()
+        let finishWhole = app.buttons["quran-finish-whole"]
+        XCTAssertTrue(finishWhole.waitForExistence(timeout: 20), app.debugDescription)
+        finishWhole.tap()
+        let grade = app.buttons["متقن"]
+        XCTAssertTrue(grade.waitForExistence(timeout: 5), app.debugDescription)
+        grade.tap()
+
+        let continueNext = app.buttons.matching(identifier: "quran-continue-next-step").firstMatch
+        XCTAssertTrue(continueNext.waitForExistence(timeout: 15), app.debugDescription)
+        let stop = app.buttons.matching(identifier: "quran-stop-after-step").firstMatch
+        XCTAssertTrue(stop.waitForExistence(timeout: 5), app.debugDescription)
+        attach(app, "Quran-whole-completion-choice-L")
+        stop.tap()
+        XCTAssertTrue(app.buttons["quran-day-close-back"].waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["quran-day-close-back"].tap()
+        XCTAssertTrue(app.staticTexts["quran-khatma-moment-message"].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(app.buttons["quran-khatma-moment-dismiss"].exists, app.debugDescription)
+        attach(app, "Quran-khatma-moment-L")
+        app.terminate()
+    }
+
     func testFirstUseCanOpenMushafBeforeSettingUpPlan() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -271,8 +481,10 @@ import XCTest
         for _ in 0..<4 where !app.buttons["quran-begin"].isHittable { app.swipeDown(velocity: .slow) }
         app.buttons["quran-begin"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["quran-paper-session-card"].waitForExistence(timeout: 15), app.debugDescription)
-        XCTAssertTrue(app.buttons["quran-session-advance"].exists, app.debugDescription)
+        XCTAssertTrue(app.staticTexts["ورد أمس من مصحفك"].exists, app.debugDescription)
+        XCTAssertEqual(app.buttons["quran-session-advance"].label, "ابدأ الورد", "the bridge stays a reference in paper mode and does not complete today's hifz")
         XCTAssertFalse(app.buttons["quran-session-full-page"].exists, app.debugDescription)
+        XCTAssertFalse(app.descendants(matching: .any)["quran-mushaf-page"].exists, "paper mode must not draw app Mushaf text")
         app.buttons["quran-session-close"].tap()
         let keep = app.buttons["quran-session-keep"]
         XCTAssertTrue(keep.waitForExistence(timeout: 5), app.debugDescription)

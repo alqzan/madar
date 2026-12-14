@@ -10,6 +10,38 @@ import AppKit
 #endif
 import UniformTypeIdentifiers
 
+enum DiaryReturnBoundary {
+    /// Return inserts exactly one newline into the existing text, wherever the caret is. A replacement or multiline paste stays a draft.
+    static func insertedSingleNewline(previous: String, current: String) -> Bool {
+        let before = Array(previous), after = Array(current)
+        guard after.count == before.count + 1 else { return false }
+        for index in after.indices where after[index] == "\n" {
+            guard index <= before.count else { continue }
+            if after[..<index].elementsEqual(before[..<index]) && after[(index + 1)...].elementsEqual(before[index...]) {
+                return true
+            }
+        }
+        return false
+    }
+
+    static func shouldCommit(previous: String, current: String, editing: Bool) -> Bool {
+        !editing && insertedSingleNewline(previous: previous, current: current)
+            && !previous.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Attributed text is also replaced when an edit or restored draft is loaded. Only process changes that differ from that explicit baseline.
+    static func shouldHandleChange(currentMarkdown: String, baseline: String) -> Bool {
+        currentMarkdown != baseline
+    }
+}
+
+enum DiaryPhotoRetrySelection {
+    /// Preserve selection order while retaining only the items that failed to load or save.
+    static func failedItems<Item>(from items: [Item], at indices: IndexSet) -> [Item] {
+        indices.compactMap { items.indices.contains($0) ? items[$0] : nil }
+    }
+}
+
 /// A draft write begun as a page closes or the day tab changes. The next composer or the full page waits for it before it reads the draft,
 /// so leaving a page never shows an older draft for a moment (or loses the last words).
 @MainActor enum DiaryDraftFlush {
@@ -101,6 +133,8 @@ struct DiaryInlineComposer: View {
     @State private var notice: String?
     @State private var draftTask: Task<Void, Never>?
     @State private var photos: [PhotosPickerItem] = []
+    /// Only failed selections are held so a retry cannot duplicate photos already added.
+    @State private var photoRetryItems: [PhotosPickerItem] = []
     @State private var importingPhotos = false
     @State private var loaded = false
     /// The text last written to the store, so reopening or leaving never rewrites an unchanged draft.
@@ -118,6 +152,7 @@ struct DiaryInlineComposer: View {
     @Environment(\.scenePhase) private var scenePhase
     /// True while the field is being folded out or the keyboard bar is used: losing focus then is not a boundary.
     @State private var holdCommit = false
+    @State private var resumeRichFocusAfterEditBackground = false
     /// Only words typed in this view since the draft loaded are committed at a boundary; an untouched restored draft or a hidden composer never is.
     @State private var visible = false
     @State private var touchedSinceLoad = false
@@ -210,8 +245,20 @@ struct DiaryInlineComposer: View {
             if chipShown { chip }
             // One faint line at most: what just happened (a take saved, a photo added) or what went wrong. It fades by itself.
             if let failure {
-                Text(failure).font(MadarTypography.fine()).foregroundStyle(theme.color("late")).frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("diary-inline-failure")
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(failure).font(MadarTypography.fine()).foregroundStyle(theme.color("late"))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("diary-inline-failure")
+                    if !photoRetryItems.isEmpty {
+                        Button { retryFailedPhotos() } label: {
+                            Text(importingPhotos ? "يُعاد الحفظ…" : "أعد المحاولة")
+                                .font(MadarTypography.fine()).foregroundStyle(theme.color("accentText"))
+                                .fixedSize()
+                        }
+                        .buttonStyle(.madarPlain).disabled(importingPhotos)
+                        .accessibilityIdentifier("diary-inline-photo-retry")
+                    }
+                }
             } else if let notice {
                 Text(notice).font(MadarTypography.fine()).foregroundStyle(theme.color("ink3Text")).frame(maxWidth: .infinity, alignment: .leading)
                     .transition(.opacity).accessibilityIdentifier("diary-inline-notice")
@@ -285,7 +332,15 @@ struct DiaryInlineComposer: View {
         // Finish a paragraph in the inline field when leaving. The expanded surface keeps its draft and flushes it before suspension.
         .onChange(of: scenePhase) { _, phase in
             // A change open when the app goes to the background is saved (through the edit boundary below).
-            if phase == .background, visible, edit != nil, !saving { edit = nil; return }
+            if phase == .background, visible, edit != nil, !saving {
+                resumeRichFocusAfterEditBackground = expanded && focused
+                edit = nil
+                return
+            }
+            if phase == .active, resumeRichFocusAfterEditBackground {
+                resumeRichFocusAfterEditBackground = false
+                focusRich()
+            }
             guard phase == .background, visible, loaded, edit == nil, !saving else { return }
             if hasPendingBlankDraft || (expanded && text != lastSaved) {
                 DiaryDraftFlush.run { await keepDraft() }
@@ -300,7 +355,20 @@ struct DiaryInlineComposer: View {
             guard old, !new, !holdCommit, visible, touchedSinceLoad, loaded, edit == nil, canSend, !expanded, !voiceBusy, !cameraOpen, !choosingFile else { return }
             Task { await send() }
         }
-        .onChange(of: text) { _, _ in if edit == nil { failure = nil; notice = nil; if loaded, text != loadedText { touchedSinceLoad = true }; scheduleDraft() } }
+        .onChange(of: text) { old, value in
+            guard edit == nil else { return }
+            failure = nil; notice = nil
+            if loaded, value != loadedText { touchedSinceLoad = true }
+            if DiaryReturnBoundary.insertedSingleNewline(previous: old, current: value) {
+                // The folded field sends the same one-entry boundary as the expanded editor; pasted text stays untouched.
+                text = old
+                if DiaryReturnBoundary.shouldCommit(previous: old, current: value, editing: false) {
+                    Task { await send(keepWriting: true) }
+                }
+                return
+            }
+            scheduleDraft()
+        }
         .onChange(of: editText) { _, _ in failure = nil }
         .onChange(of: edit) { old, value in
             // Review plan 02 §٢: a change left without «احفظ» (a tap on another line, «اكتب بعده», another day, the background) is saved.
@@ -309,7 +377,11 @@ struct DiaryInlineComposer: View {
             if let value, value.id != old?.id {
                 editText = restoreEditText ?? value.text; restoreEditText = nil; failure = nil
                 // A line with formatting is edited on the full surface, where it shows formatted instead of as raw marks.
+                if expanded { loadRichField(from: editText) }
                 if DiaryRichText.hasFormatting(value.text) { toggle(true) } else { focused = true }
+            } else if old != nil, value == nil, expanded {
+                // Leaving a formatted correction (including on background) returns the editor to its independent text draft.
+                loadRichField(from: text)
             }
         }
         .onChange(of: launch) { _, request in
@@ -323,6 +395,8 @@ struct DiaryInlineComposer: View {
         .onChange(of: photos) { _, items in
             guard !items.isEmpty, !importingPhotos else { return }
             importingPhotos = true
+            failure = nil
+            photoRetryItems = []
             Task { await addPhotos(items) }
         }
         .onChange(of: expanded) { _, open in
@@ -331,10 +405,23 @@ struct DiaryInlineComposer: View {
                 focusRich()
             } else { focused = false }
         }
-        .onChange(of: rich) { _, new in
-            // The words are kept as Markdown: the draft, the commit and the collapsed field all read this one string.
+        .onChange(of: rich) { old, new in
+            let previousText = String(old.characters)
+            let currentText = String(new.characters)
             let markdown = DiaryRichText.markdown(from: new)
-            guard markdown != richBaseline else { return }
+            guard DiaryReturnBoundary.shouldHandleChange(currentMarkdown: markdown, baseline: richBaseline) else { return }
+            if edit == nil, DiaryReturnBoundary.insertedSingleNewline(previous: previousText, current: currentText) {
+                // Empty/repeated Return never makes an Entry. One newline added to the existing text commits; replacing
+                // selected text with a newline or pasting multiple lines stays in the draft.
+                let previousMarkdown = DiaryRichText.markdown(from: old)
+                richBaseline = previousMarkdown; rich = old
+                if field.wrappedValue != previousMarkdown { field.wrappedValue = previousMarkdown }
+                if DiaryReturnBoundary.shouldCommit(previous: previousText, current: currentText, editing: false) {
+                    Task { await send(keepWriting: true) }
+                }
+                return
+            }
+            // The words are kept as Markdown: the draft, the commit and the collapsed field all read this one string.
             richBaseline = markdown
             if markdown != field.wrappedValue { field.wrappedValue = markdown }
         }
@@ -776,7 +863,7 @@ struct DiaryInlineComposer: View {
         await settleDraftTask()
         do { try await persistDraft() } catch { failure = madarUserMessage(error) }
     }
-    private func send() async {
+    private func send(keepWriting: Bool = false) async {
         guard canSend else { return }
         saving = true; failure = nil
         defer { saving = false }
@@ -795,10 +882,15 @@ struct DiaryInlineComposer: View {
                 let remainder = DiaryDraftRemainder.remaining(current: text, sent: sent)
                 text = remainder; lastSaved = ""; hasDraftRecord = false; draftID = UUID(); approvalID = UUID(); draftDay = "today"; draftWritingDay = nil
                 insertAt = nil; anchor = nil; draftStatus = ""
-                rich = remainder.isEmpty ? AttributedString() : DiaryRichText.attributed(fromMarkdown: remainder)
-                richBaseline = remainder.isEmpty ? "" : DiaryRichText.markdown(from: rich)
-                if expanded { toggle(false) }
+                let nextRich = remainder.isEmpty ? AttributedString() : DiaryRichText.attributed(fromMarkdown: remainder)
+                richBaseline = remainder.isEmpty ? "" : DiaryRichText.markdown(from: nextRich)
+                rich = nextRich
+                if expanded, !keepWriting { toggle(false) }
                 flights += 1
+                if keepWriting {
+                    richSelection = AttributedTextSelection(insertionPoint: rich.endIndex)
+                    focused = true
+                }
             }
             saved()
         } catch { failure = madarUserMessage(error) }
@@ -811,11 +903,13 @@ struct DiaryInlineComposer: View {
             let insertion = margin == nil ? insertAt : nil
             var didSave = false
             var firstError: String?
-            for item in items {
+            var failedIndices = IndexSet()
+            for (index, item) in items.enumerated() {
                 do {
                     guard let data = try await item.loadTransferable(type: Data.self),
                           let copy = await Task.detached(priority: .userInitiated, operation: { DiaryPhotoLibrary.smallCopy(of: data) }).value else {
                         firstError = firstError ?? "تعذّر فتح الصورة. اخترها مرة أخرى."
+                        failedIndices.insert(index)
                         continue
                     }
                     // Only the first saved photo uses the position chosen through «اكتب بعده».
@@ -823,11 +917,23 @@ struct DiaryInlineComposer: View {
                     try await service.appendMedia(data: copy, kind: "photo", contentType: "image/jpeg", day: "today", writingDay: writingDay, at: at)
                     if !didSave, let insertion, insertAt == insertion { insertAt = nil; anchor = nil }
                     didSave = true
-                } catch { firstError = firstError ?? madarUserMessage(error) }
+                } catch {
+                    firstError = firstError ?? madarUserMessage(error)
+                    failedIndices.insert(index)
+                }
             }
+            photoRetryItems = DiaryPhotoRetrySelection.failedItems(from: items, at: failedIndices)
             if didSave { saved() }
             failure = didSave && firstError != nil ? "حُفظت بعض الصور وتعذّر حفظ البقية." : firstError
         } catch { failure = madarUserMessage(error) }
+    }
+    private func retryFailedPhotos() {
+        guard !photoRetryItems.isEmpty, !importingPhotos else { return }
+        let failed = photoRetryItems
+        photoRetryItems = []
+        importingPhotos = true
+        failure = nil
+        Task { await addPhotos(failed) }
     }
     private func linkLibraryPhoto(_ asset: PHAsset) async -> Bool {
         guard let data = await DiaryPhotoLibrary.data(asset), let copy = await Task.detached(priority: .userInitiated, operation: { DiaryPhotoLibrary.smallCopy(of: data) }).value else { failure = "تعذّر فتح الصورة من تطبيق الصور."; return false }

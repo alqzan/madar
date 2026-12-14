@@ -12,12 +12,20 @@ public struct CurrencyExponents: Sendable {
         }
         return .init(table)
     }()
-    public func exponent(_ code: String) -> Int? { exponents[code] }
+    /// ISO currency codes are case-insensitive; normalize caller input before looking up minor units.
+    public func exponent(_ code: String) -> Int? { exponents[FX.normalizedCode(code)] }
 }
 
 public enum FXError: Error, Equatable { case unknownCurrency(String), invalidRate(String), amountOverflow }
 
 public enum FX {
+    public static func normalizedCode(_ code: String) -> String { code.uppercased() }
+
+    /// ISO currency codes are case-insensitive for identity comparisons.
+    public static func sameCurrency(_ left: String, _ right: String) -> Bool {
+        normalizedCode(left) == normalizedCode(right)
+    }
+
     /// A rate is a canonical decimal string (ASCII digits, "." separator), > 0, ≤ 12 fraction digits (§11 FX rate).
     public static func parseRate(_ text: String) throws -> Decimal {
         let parts = text.split(separator: ".", omittingEmptySubsequences: false)
@@ -31,7 +39,7 @@ public enum FX {
     public static func homeAmount(amountMinor: Int, currency: String, rate: String, home: String = "SAR", exponents: CurrencyExponents = .specified) throws -> Int {
         guard let exp = exponents.exponent(currency) else { throw FXError.unknownCurrency(currency) }
         guard let homeExp = exponents.exponent(home) else { throw FXError.unknownCurrency(home) }
-        if currency == home { return amountMinor }
+        if sameCurrency(currency, home) { return amountMinor }
         var value = Decimal(amountMinor) * (try parseRate(rate))
         let shift = homeExp - exp
         if shift >= 0 { for _ in 0..<shift { value *= 10 } } else { for _ in 0..<(-shift) { value /= 10 } }

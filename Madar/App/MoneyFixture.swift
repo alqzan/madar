@@ -15,13 +15,13 @@ extension AppSession {
     /// Named synthetic stores only. Never reads or writes the owner's store.
     func prepareMoneyFixture(group: URL) throws {
         let environment = ProcessInfo.processInfo.environment
-        guard let variant = environment["MADAR_UI_MONEY_FIXTURE"], ["funding", "goal", "zakat", "zakatHidden", "travel", "travelDupTRY", "travelDupSAR", "travelMissing", "travelHidden", "travelMultiLeg", "travelMultiLegHidden", "accounts", "expense", "showcase", "empty", "hidden", "zero", "shortfall", "messages", "salarySourceFlow", "bankCorpus", "rules", "salary", "budget", "cards", "cardsHidden", "analysis", "analysisHidden", "reconcile", "reconcileHidden", "bankInsights", "phase3", "cashback", "cashbackHidden", "subscriptions", "subscriptionsHidden"].contains(variant), group.deletingLastPathComponent().lastPathComponent == "UITestStores" else { return }
+        guard let variant = environment["MADAR_UI_MONEY_FIXTURE"], ["funding", "goal", "zakat", "zakatHidden", "travel", "travelDupTRY", "travelDupSAR", "travelMissing", "travelHidden", "travelMultiLeg", "travelMultiLegHidden", "accounts", "expense", "showcase", "empty", "hidden", "zero", "shortfall", "messages", "manualMatch", "manualMatchFinalConflict", "salarySourceFlow", "finalTotal", "finalTotalHidden", "bankCorpus", "rules", "salary", "budget", "cards", "cardsHidden", "analysis", "analysisHidden", "reconcile", "reconcileHidden", "bankInsights", "phase3", "cashback", "cashbackHidden", "subscriptions", "subscriptionsHidden"].contains(variant), group.deletingLastPathComponent().lastPathComponent == "UITestStores" else { return }
         let c = ModelContext(container)
         guard !(try c.fetch(FetchDescriptor<DeviceSetting>())).contains(where: { $0.key == "sys.moneyFixture" }) else { return }
         for key in ["sys.moneyFixture", "sys.onboardingCompleted"] { let marker = DeviceSetting(); marker.key = key; marker.valueJSON = Data("true".utf8); c.insert(marker) }
         let settings = try SettingsStore(context: c)
         let homeCurrencyOverride = environment["MADAR_UI_MONEY_CURRENCY"] == "USD" && ["cashback", "showcase"].contains(variant) ? "USD" : nil
-        var seed: [String: MadarData.JSONValue] = ["core.dayStart": .string("midnight"), "core.hideMoneyUntilTouch": .bool(["zakatHidden", "travelHidden", "travelMultiLegHidden", "hidden", "cardsHidden", "analysisHidden", "reconcileHidden", "cashbackHidden", "subscriptionsHidden"].contains(variant))]
+        var seed: [String: MadarData.JSONValue] = ["core.dayStart": .string("midnight"), "core.hideMoneyUntilTouch": .bool(["zakatHidden", "travelHidden", "travelMultiLegHidden", "hidden", "finalTotalHidden", "cardsHidden", "analysisHidden", "reconcileHidden", "cashbackHidden", "subscriptionsHidden"].contains(variant))]
         if let homeCurrencyOverride {
             var home = try settings.value(for: "core.homeCity").object ?? [:]
             home["currency"] = .string(homeCurrencyOverride)
@@ -78,7 +78,7 @@ extension AppSession {
             let o = Obligation(); o.name = title; o.kind = index == 0 ? "loan" : "bill"; o.amountMinor = amount; o.dueDay = min(28, today.day + index + 2); c.insert(o)
             if index == 0 { let item = InstallmentItem(); item.obligationID = o.id; item.amountMinor = amount; item.dueDate = today.adding(days: 2).date(in: zone); c.insert(item) }
         }
-        if !["messages", "salarySourceFlow", "bankCorpus"].contains(variant) { let m = BankMessage(); m.text = "شراء اصطناعي ينتظر التوزيع"; m.kind = "purchase"; m.status = "needsLook"; m.receivedAt = now; c.insert(m) }
+        if !["messages", "manualMatch", "manualMatchFinalConflict", "salarySourceFlow", "finalTotal", "finalTotalHidden", "bankCorpus"].contains(variant) { let m = BankMessage(); m.text = "شراء اصطناعي ينتظر التوزيع"; m.kind = "purchase"; m.status = "needsLook"; m.receivedAt = now; c.insert(m) }
         account.bank = "بنك الاختبار"; account.senderIDs = ["بنك الاختبار"]; account.last4 = "5512"; account.ownership = "mine"
         if variant == "bankCorpus" {
             for name in ["Barq", "STC Pay", "STC Bank", "Tiqmo", "Drahim", "D360", "Tweeq", "urpay", "Alinma Investment", "Sukuk"] {
@@ -201,7 +201,33 @@ extension AppSession {
             let travelStatement = Statement(); travelStatement.cardID = travel.id; travelStatement.statementMinor = 115_000; travelStatement.closeDate = today.adding(days: -3).date(in: zone); travelStatement.dueDate = today.adding(days: 18).date(in: zone); c.insert(travelStatement)
             try c.save()
         }
-        if variant == "messages" || variant == "salarySourceFlow" { seedMoneyMessages(today: today, zone: zone, salarySourceFlow: variant == "salarySourceFlow") }
+        if ["manualMatch", "manualMatchFinalConflict"].contains(variant) {
+            let manual = MoneyTransaction(); manual.source = "manual"; manual.kind = "expense"; manual.reviewState = "ok"; manual.method = "card"
+            let finalConflict = variant == "manualMatchFinalConflict"
+            manual.amountMinor = finalConflict ? 2_000 : 1_850; manual.homeAmountMinor = finalConflict ? 7_500 : 1_850
+            manual.rateAtTime = finalConflict ? "3.75" : nil; manual.rateSource = finalConflict ? "manual" : nil
+            manual.currency = finalConflict ? "USD" : "SAR"; manual.homeCurrency = "SAR"
+            manual.merchant = "مخبز الحي"; manual.cardID = debit.id; manual.fromAccountID = account.id
+            manual.dayKey = today.description; manual.eventAt = today.date(in: zone).addingTimeInterval(10 * 3600 + 20 * 60)
+            manual.createdAt = today.date(in: zone).addingTimeInterval(10 * 3600 + 21 * 60)
+            manual.tzID = zone.identifier; manual.dayPolicy = "midnight@1"; c.insert(manual); try c.save()
+        }
+        if ["messages", "manualMatch", "manualMatchFinalConflict", "salarySourceFlow"].contains(variant) {
+            seedMoneyMessages(today: today, zone: zone, salarySourceFlow: variant == "salarySourceFlow",
+                              manualMatch: ["manualMatch", "manualMatchFinalConflict"].contains(variant),
+                              finalHomeConflict: variant == "manualMatchFinalConflict")
+        }
+        if ["finalTotal", "finalTotalHidden"].contains(variant) {
+            let receivedAt = today.date(in: zone).addingTimeInterval(10 * 3600 + 20 * 60)
+            let day = today.description
+            let text = "شراء مدى Apple Pay\nبطاقة *3317\n20.00 USD\nلدى: متجر خارجي\nبما يعادل 74.00 SAR\nإجمالي المبلغ المخصوم 77.00 SAR\nرسوم 2.00 SAR\n\(day) 10:20"
+            Task { @MainActor in
+                await executeFixtureCommand(.init(name: MoneyCommandPayload.intakeName,
+                    payload: .object(["text": .string(text), "sender": .string("بنك الاختبار"), "receivedAt": .string(ISO8601DateFormatter().string(from: receivedAt))]),
+                    source: .shortcut, issuedAt: receivedAt))
+                try? reload()
+            }
+        }
         if variant == "bankCorpus" { seedCorpusBankMessages() }
         if variant == "rules" {
             // Merchants the user already filed: rules, their movements, and one merchant filed two ways.
@@ -378,21 +404,27 @@ extension AppSession {
     }
 
     /// Synthetic texts through the real intake (parser, dedupe, duplicate flag), as the Shortcut would send them.
-    private func seedMoneyMessages(today: GregorianDay, zone: TimeZone, salarySourceFlow: Bool = false) {
+    private func seedMoneyMessages(today: GregorianDay, zone: TimeZone, salarySourceFlow: Bool = false,
+                                   manualMatch: Bool = false, finalHomeConflict: Bool = false) {
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = zone; f.dateFormat = "yyyy-MM-dd"
         let day = f.string(from: today.date(in: zone)), due = f.string(from: today.adding(days: 12).date(in: zone))
+        let bakeryPurchase = finalHomeConflict
+            ? "شراء مدى Apple Pay\nبطاقة *3317\n20.00 USD\nإجمالي المبلغ المخصوم 77.00 SAR\nلدى: مخبز الحي\n\(day) 10:20"
+            : "شراء مدى Apple Pay\nبطاقة *3317\n18.50 SAR\nلدى: مخبز الحي\n\(day) 10:20"
         var texts = [
             "مرحبًا بك في خدماتنا",
             "كشف حساب البطاقة *8844\nالمبلغ المستحق: 4,250.00 SAR\nالحد الأدنى: 213.00 SAR\nتاريخ الاستحقاق: \(due)",
             salarySourceFlow ? "حوالة واردة\nإلى: 5512*\nمن: شركة المدار\nمبلغ: 15000 SAR\n\(day) 11:40" : "حوالة واردة\nإلى: 5512*\nمن: سالم\nمبلغ: 120 SAR\n\(day) 11:40",
-            "شراء مدى Apple Pay\nبطاقة *3317\n18.50 SAR\nلدى: مخبز الحي\n\(day) 10:20",
+            bakeryPurchase,
             "شراء مدى Apple Pay\nبطاقة *3317\n42.00 SAR\nلدى: مقهى الزاوية\n\(day) 09:05",
             "شراء مدى Apple Pay\nبطاقة *3317\n42.00 SAR\nلدى: مقهى الزاوية\n\(day) 09:05",
         ]
         if salarySourceFlow { texts.insert("حوالة واردة\nإلى: 5512*\nمن: شركة المدار\nمبلغ: 18000 SAR\n\(day) 12:40", at: 3) }
         Task { @MainActor in
             for (index, text) in texts.enumerated() {
-                let at = today.date(in: zone).addingTimeInterval(Double(9 * 3600 + index * 60))
+                let at = manualMatch && text.contains("لدى: مخبز الحي")
+                    ? today.date(in: zone).addingTimeInterval(10 * 3600 + 22 * 60)
+                    : today.date(in: zone).addingTimeInterval(Double(9 * 3600 + index * 60))
                 await executeFixtureCommand(.init(name: MoneyCommandPayload.intakeName, payload: .object(["text": .string(text), "sender": .string("بنك الاختبار"), "receivedAt": .string(ISO8601DateFormatter().string(from: at))]), source: .shortcut, issuedAt: at))
             }
             try? reload()

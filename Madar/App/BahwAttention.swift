@@ -95,10 +95,10 @@ struct BahwAttentionSheet: View {
         .interactiveDismissDisabled(saving)
         .onDisappear { markSeen() }
         .sheet(isPresented: $reconcileOpen, onDismiss: refreshReconcile) {
-            NavigationStack { MoneyReconcileView(app: session, revealed: $revealed) }
+            NavigationStack { MoneyReconcileView(app: session, revealed: $revealed, hostsUndoLocally: true) }
         }
         .sheet(isPresented: $moneyOpen, onDismiss: { attention.moneyCount = service.pendingBankDecisions(); if attention.isEmpty { dismiss() } }) {
-            NavigationStack { MoneyMessagesView(app: session, revealed: $revealed) }
+            NavigationStack { MoneyMessagesView(app: session, revealed: $revealed, hostsUndoLocally: true) }
         }
     }
 

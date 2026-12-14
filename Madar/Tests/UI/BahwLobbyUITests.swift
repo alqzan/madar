@@ -193,17 +193,27 @@ import XCTest
         XCTAssertTrue(suggestion.label.contains("قراءة هادئة"), suggestion.label)
         let log = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "bahw-suggestion-habit-log-")).firstMatch
         XCTAssertTrue(log.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(log.label.contains("قراءة هادئة"), log.label)
         XCTAssertTrue(log.label.contains("١٥ دقيقة"), log.label)
-        log.tap()
+        let targetLog = app.buttons[log.identifier]
+        capture(app, "M4-habit-suggestion-before-log-L")
+        targetLog.tap()
 
-        let undo = app.buttons["تراجع"]
+        let undo = app.buttons["undo-button"]
         XCTAssertTrue(undo.waitForExistence(timeout: 8), app.debugDescription)
-        XCTAssertTrue(suggestion.waitForNonExistence(timeout: 8), "A completed suggestion must disappear from the lobby.")
+        XCTAssertTrue(targetLog.waitForExistence(timeout: 8), "One 15-minute entry leaves the 30-minute habit due.")
+        targetLog.tap()
+        XCTAssertTrue(targetLog.waitForNonExistence(timeout: 8), "The second 15-minute entry completes the target habit.")
+        capture(app, "M4-habit-suggestion-after-completion-L")
         undo.tap()
-        XCTAssertTrue(suggestion.waitForExistence(timeout: 8), "Undo must restore a still-due suggestion.")
+        XCTAssertTrue(targetLog.waitForExistence(timeout: 8), "Undo must restore the same habit's quick-log action.")
+        XCTAssertTrue(suggestion.label.contains("قراءة هادئة"), suggestion.label)
+        capture(app, "M4-habit-suggestion-after-undo-L")
 
         suggestion.tap()
-        XCTAssertTrue(app.staticTexts["habit-progress"].waitForExistence(timeout: 10), app.debugDescription)
+        let progress = app.staticTexts["habit-progress"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(progress.label.contains("١٥ من ٣٠"), progress.label)
     }
     func testLobbySuggestionCanBeDeferredWithoutLogging() throws {
         continueAfterFailure = false
@@ -573,6 +583,41 @@ import XCTest
         XCTAssertTrue(app.descendants(matching: .any)["habit-progress"].waitForExistence(timeout: 10), app.debugDescription)
     }
 
+    func testLobbySearchOpensTheMatchingPastTripWithoutEndingIt() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "MADAR_UI_STORE_ID": UUID().uuidString,
+            "MADAR_UI_DIARY_FIXTURE": "travel",
+            "MADAR_UI_NOW": "2026-10-25T12:00:00+03:00",
+            "MADAR_UI_SIZE": "L",
+            "MADAR_UI_THEME": "light"
+        ]
+        app.launch(); finishOnboarding(app)
+        app.buttons["tab-foundation"].tap()
+        let search = app.buttons["bahw-search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 15), app.debugDescription)
+        search.tap()
+        let field = app.textFields["madar-search-field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 8), app.debugDescription)
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), app.debugDescription)
+        field.typeText("القاهرة")
+
+        let hit = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "madar-search-hit-trip-")).firstMatch
+        XCTAssertTrue(hit.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(hit.label.contains("القاهرة"), hit.label)
+        hit.tap()
+
+        XCTAssertTrue(app.staticTexts["bahw-trip-history-label"].waitForExistence(timeout: 10), app.debugDescription)
+        let title = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "رحلتك إلى")).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(title.label.contains("القاهرة"), title.label)
+        XCTAssertTrue(app.staticTexts["bahw-trip-map-title"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(app.buttons["bahw-trip-end"].exists, "A past search result must not offer to end a trip.")
+        capture(app, "BAHW-trip-search-history-L")
+    }
+
     /// Owner, 30 Nov 2026 («البحث يصير أوامر»): the search also does things — an example fills the field, a found habit is
     /// logged in place, and «سطر …» writes today's diary line after one tap.
     func testLobbySearchRunsCommands() throws {
@@ -791,7 +836,52 @@ import XCTest
         let legs = app.staticTexts["bahw-trip-legs"]
         XCTAssertTrue(legs.waitForExistence(timeout: 8), app.debugDescription)
         XCTAssertEqual(legs.label, itinerary)
+        let mapTitle = app.staticTexts["bahw-trip-map-title"]
+        XCTAssertTrue(mapTitle.waitForExistence(timeout: 8), app.debugDescription)
+        let map = app.descendants(matching: .any).matching(identifier: "bahw-trip-map").firstMatch
+        XCTAssertTrue(map.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(map.label.contains(firstStop), map.label)
+        XCTAssertFalse(map.label.contains(secondStop), "An unsupported city-country pair is omitted from the map: \(map.label)")
+        capture(app, "BAHW-trip-map-multileg-L", window: true)
         XCTAssertFalse(add.exists, "The new stop is already the active leg.")
+    }
+
+    func testTripMapShowsTwoKnownCityCenters() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let base = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_HABIT_FIXTURE": "lobbySix", "MADAR_UI_THEME": "light"]
+        func launch(fix: String, now: String) {
+            app.launchEnvironment = base.merging(["MADAR_UI_TRAVEL_FIX": fix, "MADAR_UI_NOW": now]) { _, value in value }
+            app.launch()
+        }
+        func pill(containing label: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "bahw-travel-pill", label)).firstMatch
+        }
+        func open(_ button: XCUIElement) {
+            XCTAssertTrue(button.waitForExistence(timeout: 20), app.debugDescription)
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: button)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed, app.debugDescription)
+            button.tap()
+        }
+
+        launch(fix: "51.5074,-0.1278,لندن,GB,Europe/London", now: "2026-10-15T20:00:00+03:00")
+        XCTAssertTrue(app.buttons["bahw-habits-open"].waitForExistence(timeout: 20), app.debugDescription)
+        open(pill(containing: "خارج مدينتك"))
+        open(app.buttons["bahw-travel-yes"])
+        XCTAssertTrue(pill(containing: "مسافر في لندن").waitForExistence(timeout: 15), app.debugDescription)
+        app.terminate()
+
+        launch(fix: "43.6532,-79.3832,تورنتو,CA,America/Toronto", now: "2026-10-16T20:00:00+03:00")
+        open(pill(containing: "وصلت إلى تورنتو"))
+        let continueTrip = app.buttons["bahw-trip-continue"]
+        XCTAssertTrue(continueTrip.waitForExistence(timeout: 8), app.debugDescription)
+        continueTrip.tap()
+        open(pill(containing: "لندن ← تورنتو"))
+        let map = app.descendants(matching: .any).matching(identifier: "bahw-trip-map").firstMatch
+        XCTAssertTrue(map.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(map.label.contains("لندن"), map.label)
+        XCTAssertTrue(map.label.contains("تورنتو"), map.label)
+        capture(app, "BAHW-trip-map-two-cities-L", window: true)
     }
 
     func testManualTravelStartsContinuesAndEndsWithoutUsingTheLocationFix() throws {

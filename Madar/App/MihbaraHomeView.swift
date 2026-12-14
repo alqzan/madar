@@ -933,6 +933,9 @@ struct MihbaraHomeView: View {
     }
     private func library(_ r: MihbaraHomeReading) -> some View {
         let leathers = MihbaraBookCovers.leatherIndices(for: r.books)
+        let quoteBooks = MihbaraQuoteSearch.savedPassageBooks(in: r.books).sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        let quoteBookIDs = Set(quoteBooks.map(\.id))
+        let selectedQuoteBookID = libraryQuoteBookID.flatMap { quoteBookIDs.contains($0) ? $0 : nil }
         let query = foldedForSearch(libraryQuery.trimmingCharacters(in: .whitespacesAndNewlines))
         let matchingBookIDs = Set(r.books.lazy.filter { book in
             let matchesText = query.isEmpty || foldedForSearch(book.title + " " + book.author).contains(query)
@@ -967,17 +970,20 @@ struct MihbaraHomeView: View {
                 }.frame(height: 125).padding(.horizontal, 65).accessibilityHidden(true)
                 TextField("ابحث في كتبك…", text: $libraryQuery).font(MadarTypography.body()).padding(15).background(theme.surface, in: .capsule).accessibilityIdentifier("mihbara-library-search")
                 Picker("رفّ الكتب", selection: $libraryShelf) { Text("كل الكتب").tag("all"); Text("أقرؤها الآن").tag("reading"); Text("أبي أقرأها").tag("want"); Text("أنهيتها").tag("finished"); Text("قديمًا").tag("old") }.pickerStyle(.menu)
-                if !r.books.isEmpty {
-                    Picker("فوائد من", selection: $libraryQuoteBookID) {
+                if !quoteBooks.isEmpty {
+                    Picker("فوائد من", selection: Binding(
+                        get: { selectedQuoteBookID },
+                        set: { libraryQuoteBookID = $0 }
+                    )) {
                         Text("كل الكتب").tag(Optional<UUID>.none)
-                        ForEach(r.books.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }) { book in
+                        ForEach(quoteBooks) { book in
                             Text(MihbaraBookCovers.split(book.title).main).tag(Optional(book.id))
                         }
                     }
                     .pickerStyle(.menu)
                     .accessibilityIdentifier("mihbara-quote-book-filter")
                 }
-                MihbaraQuoteSearchSection(query: libraryQuery, books: r.books, bookID: libraryQuoteBookID, app: app, digits: service.digits) { hit in
+                MihbaraQuoteSearchSection(query: libraryQuery, books: r.books, bookID: selectedQuoteBookID, app: app, digits: service.digits) { hit in
                     guard let book = r.book(hit.bookID) else { return }
                     openBook(book, locatorJSON: hit.locator)
                 }

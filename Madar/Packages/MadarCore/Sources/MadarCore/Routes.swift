@@ -47,6 +47,7 @@ public enum RouteRegistry {
                 switch (r, path[0], path.count) {
                 case (.bahw, "habits", 1): room = .habits; allowed = ["habit"]; if let value = p["habit"] { try uuid(value) }
                 case (.bahw, "habits", 2): room = .habits; try uuid(path[1])
+                case (.bahw, "trip", 2): try uuid(path[1])
                 case (.bahw, "year", 1): room = .year
                 case (.bahw, "year", 3): guard path[1] == "day" else { throw CoreError.invalidRoute }; room = .year; try uuid(path[2])
                 case (.bahw, "widget-maker", 1): allowed = ["template"]; if let t = p["template"], Room(rawValue: t) == nil { throw CoreError.invalidRoute }

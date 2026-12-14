@@ -232,7 +232,22 @@ final class LockedFlags: @unchecked Sendable {
         XCTAssertTrue(lineRows.contains{($0["text"] as? String)=="قرأت صفحة من الورد" && ($0["at"] as? String)?.isEmpty==false && ($0["timeZone"] as? String)?.isEmpty==false})
         XCTAssertFalse(String(data:try XCTUnwrap(jsonFiles["Madar-lines.json"]),encoding:.utf8)!.contains("DO-NOT"))
         XCTAssertEqual(json.omittedNote,"لا يشمل رسالة مختومة واحدة لم تُفتح بعد.")
-        options.sources=false;options.margins=false;XCTAssertFalse(try service.exportPages(options).flatMap(\.lines).contains{["margin","salah"].contains($0.kind)})
+        options.sources=false;options.margins=false
+        let withoutSections = try service.exportPages(options).flatMap(\.lines)
+        XCTAssertFalse(withoutSections.contains { ["margin", "salah", "quran", "mihbara", "habits", "mal"].contains($0.kind) })
+        for format in ["pdf", "markdown", "json"] {
+            options.format = format
+            let filtered = try await service.exportDiary(options)
+            XCTAssertFalse(filtered.contents.hasSectionLines, "The sections switch must apply to \(format)")
+            if format == "pdf" {
+                XCTAssertFalse(try XCTUnwrap(PDFDocument(url: filtered.url)?.string).contains("قرأت صفحة من الورد"))
+            } else {
+                let archive = try DiaryExportArchive.files(Data(contentsOf: filtered.url))
+                let filename = format == "json" ? "Madar-lines.json" : "days/2024-03-11.md"
+                XCTAssertFalse(String(data: try XCTUnwrap(archive[filename]), encoding: .utf8)!.contains("قرأت صفحة من الورد"))
+            }
+            try? FileManager.default.removeItem(at: filtered.url.deletingLastPathComponent())
+        }
         options.year=2020;do { _ = try await service.exportDiary(options); XCTFail("expected an empty-period error") } catch {}
     }
 }

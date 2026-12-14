@@ -48,7 +48,7 @@ struct MoneyCycleMembership {
 extension MoneyRepository {
     public func pendingDecisionCount() throws -> Int {
         // B2-15: two counting queries with the conditions in the store, not two whole-table reads filtered in memory.
-        let messages = try context.fetchCount(FetchDescriptor<BankMessage>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil && ($0.status == "needsLook" || $0.status == "possibleDuplicate") }))
+        let messages = try context.fetchCount(FetchDescriptor<BankMessage>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil && ($0.status == "needsLook" || $0.status == "possibleDuplicate" || $0.status == "separate") }))
         let manualRows = try context.fetch(FetchDescriptor<MoneyTransaction>(predicate: #Predicate<MoneyTransaction> { $0.reviewState != "ok" }))
         let manual = manualRows.filter { $0.deletedAt == nil && $0.mergedInto == nil && $0.messageID == nil }.count
         return messages + manual

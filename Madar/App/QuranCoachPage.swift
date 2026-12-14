@@ -46,9 +46,10 @@ struct QuranCoachPage: View {
                 }.font(.custom("Amiri-Bold", size: 13)).foregroundStyle(theme.color("hifzText"))
                     .padding(.horizontal, 12).frame(height: 26)
             }
-            if let reference = coach.referenceText, stage == .repetition, !coach.bridge {
+            if let reference = coach.referenceText, stage == .repetition {
                 Text(reference).font(.custom(page.postScriptName, size: 16)).foregroundStyle(theme.color("mushafInk"))
                     .padding(8).frame(maxWidth: .infinity).background(theme.color("hifzTint"))
+                    .accessibilityIdentifier("quran-coach-link-preview")
             }
             ZStack {
                 if coach.review, stage == .review {

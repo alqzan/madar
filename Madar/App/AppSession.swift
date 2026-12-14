@@ -69,6 +69,10 @@ final class AppSession {
     /// A lobby-root link waits for the habits editor to close so its local, unsaved fields stay visible.
     var bahwRootRequestID: UUID?
     var habitRouteID:UUID?
+    /// One-shot return to the selected year-month after opening one of its habit records.
+    var bahwYearReturnAfterHabitRoute = false
+    /// A search result can open the matching saved trip leg in the lobby's travel sheet.
+    var bahwTripRouteID: UUID?
     private(set) var container: ModelContainer
     let managedStore: ManagedDataStore?
     let snapshotStore: SnapshotStore
@@ -666,6 +670,15 @@ final class AppSession {
                 else { habitsOpen = false }
                 return
             }
+            if route.room == .bahw, route.path.count == 2, route.path[0] == "trip",
+               let tripID = UUID(uuidString: route.path[1]) {
+                guard roomEnabled(.upcoming) else {
+                    bahwTripRouteID = nil
+                    throw CoreError.unavailableFeature
+                }
+                bahwRootRequestID = nil; habitsOpen = false; yearOpen = false
+                bahwTripRouteID = tripID; selectedTab = "foundation"; return
+            }
             if route.room == .bahw, route.path == ["widget-maker"] { widgetMakerRoute = route; widgetMakerRouteID = UUID(); selectedTab = "customize"; return }
             if route.room == .quran {
                 quranRoute = route; selectedTab = "quran"; return
@@ -680,7 +693,7 @@ final class AppSession {
                 }
                 return
             }
-            if route.room == .habits { bahwRootRequestID = nil; habitRouteID=route.path.last.flatMap(UUID.init(uuidString:)) ?? route.parameters["habit"].flatMap(UUID.init(uuidString:)); yearOpen = false; selectedTab = "foundation"; habitsOpen = true; return }
+            if route.room == .habits { bahwRootRequestID = nil; bahwYearReturnAfterHabitRoute = yearOpen; habitRouteID=route.path.last.flatMap(UUID.init(uuidString:)) ?? route.parameters["habit"].flatMap(UUID.init(uuidString:)); yearOpen = false; selectedTab = "foundation"; habitsOpen = true; return }
             if route.room == .year {
                 yearDayID = route.path.count == 3 ? route.path.last.flatMap(UUID.init(uuidString:)) : nil
                 bahwRootRequestID = nil; habitsOpen = false; selectedTab = "foundation"; yearOpen = true; return
@@ -1152,7 +1165,7 @@ final class AppSession {
             // A confirmed spend can cross a category's 80% line (M5-V10); re-plan room reminders through the one arbiter.
             requestPrayerNotificationRefresh()
         }
-        if let token = result.undoToken, name != "money.linkRefund" { showUndo(.init(id: token, expiresAt: now.addingTimeInterval(600)), message: name == "money.confirmSalary" ? "فُتحت الدورة" : name == "money.logExpense" ? "سُجّل المصروف" : name == "money.deleteTransaction" ? "حُذفت الحركة" : name == "money.removeAccount" ? "حُذف الحساب" : name == "money.setCurrencyRate" ? "حُفظ السعر" : name == "money.editTransaction" ? "عُدّلت الحركة" : name == "money.logIncome" ? "سُجّل الدخل" : name == "money.saveCategory" ? "حُفظت الفئة" : name == "money.removeCategory" ? "حُذفت الفئة" : "حُفظ التغيير") }
+        if let token = result.undoToken, name != "money.linkRefund" { showUndo(.init(id: token, expiresAt: now.addingTimeInterval(600)), message: name == "money.confirmSalary" ? "فُتحت الدورة" : name == "money.logExpense" ? "سُجّل المصروف" : name == "money.deleteTransaction" ? "حُذفت الحركة" : name == "money.removeAccount" ? "حُذف الحساب" : name == "money.setCurrencyRate" ? "حُفظ السعر" : name == "money.editTransaction" ? "عُدّلت الحركة" : name == "money.logIncome" ? "سُجّل الدخل" : name == "money.saveCategory" ? "حُفظت الفئة" : name == "money.removeCategory" ? "حُذفت الفئة" : name == "money.resolveManualDuplicate" ? "حُسم سؤال المطابقة" : "حُفظ التغيير") }
     }
 
     /// The command is already committed when this runs: a failed refresh is reported as a refresh problem, never as a failed save,
@@ -1420,12 +1433,11 @@ final class AppSession {
         catch { errorMessage = "لم يكتمل تنظيف سجلات الصلاة القديمة. \(madarUserMessage(error))" }
         undoToken = nil; setUndoToast(false); expiryTask?.cancel()
     }
-    /// Owner, 5 Nov 2026: «زر التراجع الغبي ذا شله، خله باماكن بسيطه بس لاشياء تستحق التراجع مهب في كل مكان». Every save used to raise
-    /// a «تراجع» chip. Only a removal (something the user would lose) shows it now; every other change is simply done, and is corrected
-    /// where it was made. The undo token itself is unchanged, so the screens that offer their own undo still work.
+    /// Owner, 5 Nov 2026: only changes worth reversing show a «تراجع» chip. Owner, 10 Dec: a newly logged habit is explicitly
+    /// reversible too; its success feedback stays with the habit ring so the person never feels it twice.
     static func undoIsWorthShowing(_ message: String) -> Bool {
-        // A removal, or a confirmed return of every setting to the agreed defaults (the protocol keeps a reset undoable).
-        ["حُذف", "حذف", "أُزيل", "أزيل", "عادت الإعدادات المتفق عليها"].contains { message.hasPrefix($0) }
+        // A removal, an explicitly reversible habit log, bank-match decision, reading-position correction, or a confirmed return to defaults.
+        message == "سُجّلت" || ["حُذف", "حذف", "أُزيل", "أزيل", "حُسم", "تحدّث موضع القراءة", "عادت الإعدادات المتفق عليها"].contains { message.hasPrefix($0) }
     }
     private func showUndo(_ token: AppUndoToken, message: String) {
         let earlier = undoToastVisible && Self.undoIsWorthShowing(message) ? undoMessage : nil

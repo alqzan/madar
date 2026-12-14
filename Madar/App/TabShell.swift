@@ -373,7 +373,7 @@ struct MadarRootView: View {
         // Owner, 29 Nov 2026: unsorted bank and Shortcut messages come to the owner in any room, every time Madar opens, and are sorted
         // right in this sheet, so they never pile up waiting for a visit to the money room.
         .sheet(isPresented: $messagesPopup) {
-            NavigationStack { MoneyMessagesView(app: session, revealed: $messagesRevealed) }
+            NavigationStack { MoneyMessagesView(app: session, revealed: $messagesRevealed, hostsUndoLocally: true) }
                 .environment(\.roomTheme, RoomTheme(room: "mal", dark: dark)).madarSheetErrorAlert(session)
                 .presentationDragIndicator(.visible)
                 .onAppear { messagesPopupAppeared = true; session.messagesPopupShowing = true }

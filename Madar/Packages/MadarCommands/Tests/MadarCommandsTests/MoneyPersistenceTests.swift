@@ -476,6 +476,247 @@ import MadarInbox
         #expect(draft.reviewState == message.status)
         #expect(try f.transaction(original.id).reviewState == "ok", "Import never changes the confirmed original")
     }
+    @Test func manualPurchaseMatchLinksOneConfirmedFactAndUndoRestoresBothRows() async throws {
+        let f = try MoneyFixture(); defer { f.clean() }; try await f.setup()
+        let text = "شراء مدى Apple Pay\nبطاقة *3333\n18.50 SAR\nلدى: مخبز الحي فرع ٤٢\n2026-10-16 10:20"
+        let eventAt = try #require(BankMessageParser.parse(text, timeZone: TimeZone(identifier: "Asia/Riyadh")!).eventAt)
+        let c = ModelContext(f.container), manual = MoneyTransaction()
+        manual.source = "manual"; manual.kind = "expense"; manual.reviewState = "ok"; manual.method = "card"
+        manual.amountMinor = 1_850; manual.homeAmountMinor = 1_850; manual.currency = "sar"; manual.homeCurrency = "SAR"
+        manual.merchant = "مخبز الحي"; manual.cardID = f.debit; manual.fromAccountID = f.bank
+        manual.eventAt = eventAt; manual.dayKey = "2026-10-16"; manual.createdAt = f.now.addingTimeInterval(-60); c.insert(manual); try c.save()
+        #expect(try await f.ingest(text).status == .applied)
+        let ingested = ModelContext(f.container)
+        let message = try #require(try ingested.fetch(FetchDescriptor<BankMessage>()).first)
+        let bankRow = try #require(try ingested.fetch(FetchDescriptor<MoneyTransaction>()).first { $0.messageID == message.id })
+        #expect(message.status == "possibleDuplicate" && bankRow.reviewState == "possibleDuplicate")
+        let resolve = UUID()
+        #expect(MoneyCommandPayload.validate(name: "money.resolveManualDuplicate", payload: [
+            "id": .string(bankRow.id.uuidString), "choice": .string("link"), "manualID": .string(manual.id.uuidString),
+            "candidateIDs": .array([.string(manual.id.uuidString)])
+        ]))
+        #expect(try await f.run("money.resolveManualDuplicate", ["id": .string(bankRow.id.uuidString), "choice": .string("link"),
+            "manualID": .string(manual.id.uuidString), "candidateIDs": .array([.string(manual.id.uuidString)])], id: resolve).status == .applied)
+        let linkedContext = ModelContext(f.container)
+        let linked = try #require(try linkedContext.fetch(FetchDescriptor<MoneyTransaction>()).first { $0.id == manual.id })
+        let linkedMessage = try #require(try linkedContext.fetch(FetchDescriptor<BankMessage>()).first { $0.id == message.id })
+        #expect(linked.reviewState == "ok" && linked.source == "manual" && linked.amountMinor == 1_850 && linked.messageID == message.id)
+        #expect(linkedMessage.status == "ignored")
+        #expect(try linkedContext.fetch(FetchDescriptor<MoneyTransaction>()).first { $0.id == bankRow.id }?.deletedAt != nil)
+        #expect(try MoneyRepository(context: linkedContext).pendingDecisionCount() == 0)
+        try RecordValidator.validate(RecordBridge.all(linkedContext))
+
+        #expect(try await f.run("system.undo", ["undoToken": .string(resolve.uuidString)]).status == .applied)
+        let undone = ModelContext(f.container)
+        let restored = try #require(try undone.fetch(FetchDescriptor<MoneyTransaction>()).first { $0.id == manual.id })
+        let restoredMessage = try #require(try undone.fetch(FetchDescriptor<BankMessage>()).first { $0.id == message.id })
+        #expect(restored.messageID == nil && restored.reviewState == "ok")
+        #expect(restoredMessage.status == "possibleDuplicate")
+        #expect(try undone.fetch(FetchDescriptor<MoneyTransaction>()).first { $0.id == bankRow.id }?.deletedAt == nil)
+        #expect(try MoneyRepository(context: undone).pendingDecisionCount() == 1)
+        try RecordValidator.validate(RecordBridge.all(undone))
+    }
+
+    @Test func manualPurchaseCannotBeLinkedWhenItsHomeAmountConflictsWithThePrintedFinalTotal() async throws {
+        let f = try MoneyFixture(); defer { f.clean() }; try await f.setup()
+        let text = "شراء مدى Apple Pay\nبطاقة *3333\n20 USD\nTotal amount debited: 77 SAR\nلدى: مقهى الميناء\n2026-10-16 10:20"
+        let eventAt = try #require(BankMessageParser.parse(text, timeZone: TimeZone(identifier: "Asia/Riyadh")!).eventAt)
+        let c = ModelContext(f.container), manual = MoneyTransaction()
+        manual.source = "manual"; manual.kind = "expense"; manual.reviewState = "ok"; manual.method = "card"
+        manual.amountMinor = 2_000; manual.homeAmountMinor = 7_500; manual.rateAtTime = "3.75"; manual.rateSource = "manual"
+        manual.currency = "USD"; manual.homeCurrency = "SAR"; manual.merchant = "مقهى الميناء"
+        manual.cardID = f.debit; manual.fromAccountID = f.bank
+        manual.eventAt = eventAt; manual.dayKey = "2026-10-16"; manual.createdAt = f.now.addingTimeInterval(-60); c.insert(manual); try c.save()
+        #expect(try await f.ingest(text).status == .applied)
+        let read = ModelContext(f.container)
+        let message = try #require(read.fetch(FetchDescriptor<BankMessage>()).first)
+        let bankRow = try #require(read.fetch(FetchDescriptor<MoneyTransaction>()).first { $0.messageID == message.id })
+        #expect(bankRow.reviewState == "possibleDuplicate" && bankRow.homeAmountMinor == 7_700)
+
+        let payload: [String: MadarCore.JSONValue] = ["id": .string(bankRow.id.uuidString), "choice": .string("link"),
+            "manualID": .string(manual.id.uuidString), "candidateIDs": .array([.string(manual.id.uuidString)])]
+        let rejected = try await f.run("money.resolveManualDuplicate", payload)
+        #expect(rejected.status == .rejected && rejected.reason == "amountDisputed")
+        let stillOpen = ModelContext(f.container)
+        #expect(try stillOpen.fetch(FetchDescriptor<MoneyTransaction>()).first { $0.id == manual.id }?.homeAmountMinor == 7_500)
+        #expect(try stillOpen.fetch(FetchDescriptor<MoneyTransaction>()).first { $0.id == bankRow.id }?.deletedAt == nil)
+        #expect(try stillOpen.fetch(FetchDescriptor<BankMessage>()).first { $0.id == message.id }?.status == "possibleDuplicate")
+
+        var separate = payload; separate["choice"] = .string("separate"); separate.removeValue(forKey: "manualID")
+        #expect(try await f.run("money.resolveManualDuplicate", separate).status == .applied)
+        #expect(try ModelContext(f.container).fetch(FetchDescriptor<BankMessage>()).first { $0.id == message.id }?.status == "separate")
+    }
+
+    @Test func manualLocalPurchaseCannotHideASeparatePrintedFinalCharge() async throws {
+        let f = try MoneyFixture(); defer { f.clean() }; try await f.setup()
+        let text = "شراء مدى Apple Pay\nبطاقة *3333\n100.00 SAR\nTotal amount debited: 102.00 SAR\nلدى: مقهى الميناء\n2026-10-16 10:20"
+        let eventAt = try #require(BankMessageParser.parse(text, timeZone: TimeZone(identifier: "Asia/Riyadh")!).eventAt)
+        let c = ModelContext(f.container), manual = MoneyTransaction()
+        manual.source = "manual"; manual.kind = "expense"; manual.reviewState = "ok"; manual.method = "card"
+        manual.amountMinor = 10_000; manual.homeAmountMinor = 10_000; manual.currency = "SAR"; manual.homeCurrency = "SAR"
+        manual.merchant = "مقهى الميناء"; manual.cardID = f.debit; manual.fromAccountID = f.bank
+        manual.eventAt = eventAt; manual.dayKey = "2026-10-16"; manual.createdAt = f.now.addingTimeInterval(-60); c.insert(manual); try c.save()
+        #expect(try await f.ingest(text).status == .applied)
+        let read = ModelContext(f.container)
+        let message = try #require(read.fetch(FetchDescriptor<BankMessage>()).first)
+        let bankRow = try #require(read.fetch(FetchDescriptor<MoneyTransaction>()).first { $0.messageID == message.id })
+        #expect(bankRow.homeAmountMinor == 10_200 && bankRow.rateSource == "message")
+        let payload: [String: MadarCore.JSONValue] = ["id": .string(bankRow.id.uuidString), "choice": .string("link"),
+            "manualID": .string(manual.id.uuidString), "candidateIDs": .array([.string(manual.id.uuidString)])]
+        let rejected = try await f.run("money.resolveManualDuplicate", payload)
+        #expect(rejected.status == .rejected && rejected.reason == "amountDisputed")
+        #expect(try ModelContext(f.container).fetch(FetchDescriptor<MoneyTransaction>()).first { $0.id == manual.id }?.homeAmountMinor == 10_000)
+        #expect(try ModelContext(f.container).fetch(FetchDescriptor<MoneyTransaction>()).first { $0.id == bankRow.id }?.deletedAt == nil)
+    }
+
+    @Test func confirmationRechecksManualMatchesAndCannotBeBatchApprovedAfterSeparation() async throws {
+        let f = try MoneyFixture(); defer { f.clean() }; try await f.setup()
+        let text = "شراء مدى Apple Pay\nبطاقة *3333\n18.50 SAR\nلدى: مخبز الحي\n2026-10-16 10:20"
+        let eventAt = try #require(BankMessageParser.parse(text, timeZone: TimeZone(identifier: "Asia/Riyadh")!).eventAt)
+        #expect(try await f.ingest(text).status == .applied)
+        let c = ModelContext(f.container)
+        let message = try #require(try c.fetch(FetchDescriptor<BankMessage>()).first)
+        let bankRow = try #require(try c.fetch(FetchDescriptor<MoneyTransaction>()).first { $0.messageID == message.id })
+        let lateDiscoveredManual = MoneyTransaction(); lateDiscoveredManual.source = "manual"; lateDiscoveredManual.kind = "expense"
+        lateDiscoveredManual.reviewState = "ok"; lateDiscoveredManual.amountMinor = 1_850; lateDiscoveredManual.homeAmountMinor = 1_850
+        lateDiscoveredManual.currency = "SAR"; lateDiscoveredManual.homeCurrency = "SAR"; lateDiscoveredManual.merchant = "مخبز الحي فرع ٤٢"
+        lateDiscoveredManual.eventAt = eventAt.addingTimeInterval(60); lateDiscoveredManual.createdAt = f.now.addingTimeInterval(-60)
+        lateDiscoveredManual.dayKey = "2026-10-16"; c.insert(lateDiscoveredManual); try c.save()
+        #expect(try await f.run("money.confirmTransaction", ["id": .string(bankRow.id.uuidString)]).status == .rejected,
+            "Confirmation must re-read exact matches instead of trusting the earlier inbox projection.")
+        #expect(try await f.run("money.confirmClear", ["ids": .array([.string(bankRow.id.uuidString)])]).status == .rejected)
+        let category = MadarData.Category(); category.name = "مقاهٍ"; c.insert(category); try c.save()
+        #expect(try await f.run("money.categorize", ["id": .string(bankRow.id.uuidString), "categoryID": .string(category.id.uuidString)]).status == .rejected,
+            "A category change cannot bypass the same-transaction choice.")
+        #expect(try await f.run("money.resolveManualDuplicate", ["id": .string(bankRow.id.uuidString), "choice": .string("separate"),
+            "candidateIDs": .array([.string(UUID().uuidString)])]).status == .rejected,
+            "A stale candidate list cannot hide a newly discovered manual match.")
+        #expect(try await f.run("money.resolveManualDuplicate", ["id": .string(bankRow.id.uuidString), "choice": .string("separate"),
+            "candidateIDs": .array([.string(lateDiscoveredManual.id.uuidString)])]).status == .applied)
+        #expect(try await f.run("money.confirmClear", ["ids": .array([.string(bankRow.id.uuidString)])]).status == .rejected,
+            "An explicit separate choice still requires one-at-a-time approval.")
+        #expect(try await f.run("money.confirmTransaction", ["id": .string(bankRow.id.uuidString)]).status == .applied)
+        #expect(try await f.run("money.categorize", ["id": .string(bankRow.id.uuidString),
+            "categoryID": .string(category.id.uuidString)]).status == .applied,
+            "Once the owner chose a separate purchase and confirmed it, its category remains editable.")
+        try RecordValidator.validate(RecordBridge.all(ModelContext(f.container)))
+    }
+
+    @Test func purchaseWithoutMerchantStillChecksSamePaymentBeforeConfirmation() async throws {
+        let f = try MoneyFixture(); defer { f.clean() }; try await f.setup()
+        let text = "شراء مدى Apple Pay\nبطاقة *3333\n18.50 SAR\n2026-10-16 10:20"
+        let eventAt = try #require(BankMessageParser.parse(text, timeZone: TimeZone(identifier: "Asia/Riyadh")!).eventAt)
+        let c = ModelContext(f.container)
+        let manual = MoneyTransaction(); manual.source = "manual"; manual.kind = "expense"; manual.reviewState = "ok"
+        manual.method = "card"; manual.amountMinor = 1_850; manual.homeAmountMinor = 1_850
+        manual.currency = "SAR"; manual.homeCurrency = "SAR"; manual.merchant = "مخبز الحي"
+        manual.cardID = f.debit; manual.fromAccountID = f.bank; manual.eventAt = eventAt.addingTimeInterval(60)
+        manual.createdAt = f.now.addingTimeInterval(-60); manual.dayKey = "2026-10-16"
+        c.insert(manual); try c.save()
+
+        #expect(try await f.ingest(text).status == .applied)
+        let read = ModelContext(f.container)
+        let message = try #require(try read.fetch(FetchDescriptor<BankMessage>()).first)
+        let bankRow = try #require(try read.fetch(FetchDescriptor<MoneyTransaction>()).first { $0.messageID == message.id })
+        #expect(bankRow.merchant == nil)
+        #expect(try await f.run("money.confirmTransaction", ["id": .string(bankRow.id.uuidString)]).status == .rejected,
+            "A missing merchant name must not bypass a same-card amount/time match.")
+        #expect(try await f.run("money.resolveManualDuplicate", ["id": .string(bankRow.id.uuidString), "choice": .string("separate"),
+            "candidateIDs": .array([.string(manual.id.uuidString)])]).status == .applied)
+        #expect(try await f.run("money.confirmTransaction", ["id": .string(bankRow.id.uuidString)]).status == .applied)
+    }
+
+    @Test func confirmationPayloadCardCannotBypassManualPurchaseMatch() async throws {
+        let f = try MoneyFixture(); defer { f.clean() }; try await f.setup()
+        let text = "شراء مدى Apple Pay\n18.50 SAR\nلدى: مقهى الميناء\n2026-10-16 10:20"
+        let eventAt = try #require(BankMessageParser.parse(text, timeZone: TimeZone(identifier: "Asia/Riyadh")!).eventAt)
+        let c = ModelContext(f.container)
+        let manual = MoneyTransaction(); manual.source = "manual"; manual.kind = "expense"; manual.reviewState = "ok"
+        manual.method = "card"; manual.amountMinor = 1_850; manual.homeAmountMinor = 1_850
+        manual.currency = "SAR"; manual.homeCurrency = "SAR"; manual.merchant = "مخبز الحي"
+        manual.cardID = f.debit; manual.fromAccountID = f.bank; manual.eventAt = eventAt.addingTimeInterval(60)
+        manual.createdAt = f.now.addingTimeInterval(-60); manual.dayKey = "2026-10-16"
+        c.insert(manual); try c.save()
+
+        #expect(try await f.ingest(text).status == .applied)
+        let read = ModelContext(f.container)
+        let message = try #require(try read.fetch(FetchDescriptor<BankMessage>()).first)
+        let bankRow = try #require(try read.fetch(FetchDescriptor<MoneyTransaction>()).first { $0.messageID == message.id })
+        #expect(bankRow.cardID == nil)
+        #expect(try await f.run("money.confirmTransaction", ["id": .string(bankRow.id.uuidString),
+            "cardID": .string(f.debit.uuidString)]).status == .rejected,
+            "Duplicate checks must use payment identity supplied with the confirmation.")
+        #expect(try ModelContext(f.container).fetch(FetchDescriptor<MoneyTransaction>()).first { $0.id == bankRow.id }?.cardID == nil,
+            "A rejected confirmation must roll back the supplied identity.")
+    }
+
+    @Test func confirmationPayloadCannotReplaceAProvenMatchingCardToAvoidReview() async throws {
+        let f = try MoneyFixture(); defer { f.clean() }; try await f.setup()
+        let text = "شراء مدى Apple Pay\nبطاقة *3333\n18.50 SAR\nلدى: مقهى الميناء\n2026-10-16 10:20"
+        let eventAt = try #require(BankMessageParser.parse(text, timeZone: TimeZone(identifier: "Asia/Riyadh")!).eventAt)
+        let c = ModelContext(f.container)
+        let manual = MoneyTransaction(); manual.source = "manual"; manual.kind = "expense"; manual.reviewState = "ok"
+        manual.method = "card"; manual.amountMinor = 1_850; manual.homeAmountMinor = 1_850
+        manual.currency = "SAR"; manual.homeCurrency = "SAR"; manual.merchant = "مخبز الحي"
+        manual.cardID = f.debit; manual.fromAccountID = f.bank; manual.eventAt = eventAt.addingTimeInterval(60)
+        manual.createdAt = f.now.addingTimeInterval(-60); manual.dayKey = "2026-10-16"
+        let alternate = Card(); alternate.name = "بطاقة خصم أخرى"; alternate.kind = "debit"; alternate.accountID = f.bank
+        c.insert(manual); c.insert(alternate); try c.save()
+
+        #expect(try await f.ingest(text).status == .applied)
+        let read = ModelContext(f.container)
+        let message = try #require(try read.fetch(FetchDescriptor<BankMessage>()).first)
+        let bankRow = try #require(try read.fetch(FetchDescriptor<MoneyTransaction>()).first { $0.messageID == message.id })
+        #expect(bankRow.cardID == f.debit)
+        #expect(try await f.run("money.confirmTransaction", ["id": .string(bankRow.id.uuidString),
+            "cardID": .string(alternate.id.uuidString)]).status == .rejected,
+            "The original card match must be considered before a payload can switch cards.")
+        #expect(try ModelContext(f.container).fetch(FetchDescriptor<MoneyTransaction>()).first { $0.id == bankRow.id }?.cardID == f.debit)
+    }
+
+    @Test func ambiguousManualPurchasesCanLinkTheChosenRowOrStaySeparateForReview() async throws {
+        let f = try MoneyFixture(); defer { f.clean() }; try await f.setup()
+        let text = "شراء مدى Apple Pay\nبطاقة *3333\n18.50 SAR\nلدى: مخبز الحي\n2026-10-16 10:20"
+        let eventAt = try #require(BankMessageParser.parse(text, timeZone: TimeZone(identifier: "Asia/Riyadh")!).eventAt)
+        let c = ModelContext(f.container)
+        for offset in [0.0, -60.0] {
+            let manual = MoneyTransaction(); manual.source = "manual"; manual.kind = "expense"; manual.reviewState = "ok"; manual.method = "card"
+            manual.amountMinor = 1_850; manual.homeAmountMinor = 1_850; manual.currency = "SAR"; manual.homeCurrency = "SAR"
+            manual.merchant = "مخبز الحي"; manual.cardID = f.debit; manual.fromAccountID = f.bank
+            manual.eventAt = eventAt.addingTimeInterval(offset); manual.dayKey = "2026-10-16"
+            manual.createdAt = f.now.addingTimeInterval(-60); c.insert(manual)
+        }
+        try c.save(); #expect(try await f.ingest(text).status == .applied)
+        let ingested = ModelContext(f.container)
+        let message = try #require(try ingested.fetch(FetchDescriptor<BankMessage>()).first)
+        let bankRow = try #require(try ingested.fetch(FetchDescriptor<MoneyTransaction>()).first { $0.messageID == message.id })
+        let manuals = try ingested.fetch(FetchDescriptor<MoneyTransaction>()).filter { $0.source == "manual" }
+        #expect(manuals.count == 2)
+        let selectedID = manuals[0].id, linkID = UUID()
+        let candidateIDs: [MadarCore.JSONValue] = manuals.map { .string($0.id.uuidString) }
+        #expect(try await f.run("money.resolveManualDuplicate", ["id": .string(bankRow.id.uuidString), "choice": .string("link"),
+            "manualID": .string(selectedID.uuidString), "candidateIDs": .array(candidateIDs)], id: linkID).status == .applied)
+        let linked = ModelContext(f.container)
+        #expect(try linked.fetch(FetchDescriptor<MoneyTransaction>()).first { $0.id == selectedID }?.messageID == message.id)
+        #expect(try linked.fetch(FetchDescriptor<MoneyTransaction>()).first { $0.id == bankRow.id }?.deletedAt != nil)
+        try RecordValidator.validate(RecordBridge.all(linked))
+        #expect(try await f.run("system.undo", ["undoToken": .string(linkID.uuidString)]).status == .applied)
+        #expect(try await f.run("money.resolveManualDuplicate", ["id": .string(bankRow.id.uuidString), "choice": .string("separate"),
+            "candidateIDs": .array(candidateIDs)]).status == .applied)
+        let separated = ModelContext(f.container)
+        let separatedRow = try #require(try separated.fetch(FetchDescriptor<MoneyTransaction>()).first { $0.id == bankRow.id })
+        let separatedMessage = try #require(try separated.fetch(FetchDescriptor<BankMessage>()).first { $0.id == message.id })
+        #expect(separatedRow.reviewState == "needsLook" && separatedMessage.status == "separate")
+        #expect(try MoneyRepository(context: separated).pendingDecisionCount() == 1, "The bank copy and its movement count as one open decision")
+        #expect(try await f.run("money.confirmTransaction", ["id": .string(bankRow.id.uuidString)]).status == .applied)
+        let confirmedContext = ModelContext(f.container)
+        let confirmed = try confirmedContext.fetch(FetchDescriptor<MoneyTransaction>()).filter { $0.deletedAt == nil && $0.mergedInto == nil && $0.kind == "expense" && $0.reviewState == "ok" }
+        #expect(confirmed.count == 3 && confirmed.reduce(0) { $0 + $1.amountMinor } == 5_550)
+        try RecordValidator.validate(RecordBridge.all(confirmedContext))
+        #expect(separatedMessage.status == "separate")
+        #expect(try confirmedContext.fetch(FetchDescriptor<BankMessage>()).first { $0.id == message.id }?.status == "ok")
+        #expect(try MoneyRepository(context: confirmedContext).pendingDecisionCount() == 0)
+    }
     @Test func splitDeleteAndUndoAreAtomicAndExactToTheHalala() async throws {
         let f = try MoneyFixture(); defer { f.clean() }; try await f.setup()
         let context = ModelContext(f.container), envelope = Envelope(); envelope.name = "هدف"; context.insert(envelope); try context.save()
@@ -923,6 +1164,8 @@ import MadarInbox
         #expect(MoneyCommandPayload.validate(name: "money.categorize", payload: ["id": .string(UUID().uuidString), "categoryID": .string(cafe.id.uuidString)]))
         #expect(MoneyCommandPayload.validate(name: "money.categorize", payload: ["id": .string(UUID().uuidString), "categoryID": .string(cafe.id.uuidString), "categorySource": .string("rule")]))
         #expect(MoneyCommandPayload.validate(name: "money.categorize", payload: ["id": .string(UUID().uuidString), "categoryID": .string(cafe.id.uuidString), "remember": .bool(true)]))
+        #expect(MoneyCommandPayload.validate(name: "money.categorize", payload: ["id": .string(UUID().uuidString), "categoryID": .string(cafe.id.uuidString), "pinForMerchant": .bool(true)]))
+        #expect(!MoneyCommandPayload.validate(name: "money.categorize", payload: ["id": .string(UUID().uuidString), "categoryID": .null, "pinForMerchant": .bool(true)]))
         #expect(!MoneyCommandPayload.validate(name: "money.categorize", payload: ["id": .string(UUID().uuidString), "categoryID": .string(cafe.id.uuidString), "categorySource": .string("other")]))
         // The expense sheet sends the category's origin with a hand-logged purchase.
         for source in ["manual", "learned"] {
@@ -971,6 +1214,58 @@ import MadarInbox
         let nextOldCafe = try #require(try ModelContext(f.container).fetch(FetchDescriptor<MoneyTransaction>()).first { $0.merchant == "Old Cafe" && $0.amountMinor == 1_800 })
         #expect(nextOldCafe.categoryID == nil, "An automatic migration choice must not train a future suggestion")
     }
+    @Test func pinningMerchantCategoryIsAtomicAndUndoable() async throws {
+        let f = try MoneyFixture(); defer { f.clean() }; try await f.setup()
+        let context = ModelContext(f.container), cafe = MadarData.Category()
+        cafe.name = "مطاعم"; context.insert(cafe); try context.save()
+        let merchant = "مقهى الراية", expenseID = UUID()
+        #expect(try await f.run("money.logExpense", [
+            "amountMinor": .string("1500"), "currency": .string("SAR"),
+            "fromAccountID": .string(f.cash.uuidString), "merchant": .string(merchant)
+        ], id: expenseID).status == .applied)
+
+        let legacy = UUID()
+        #expect(try await f.run("money.categorize", [
+            "id": .string(expenseID.uuidString), "categoryID": .string(cafe.id.uuidString), "remember": .bool(true)
+        ], id: legacy).status == .applied)
+        #expect(try MoneyRepository(context: ModelContext(f.container)).merchantRule(for: merchant) == nil,
+                "An already-queued legacy `remember` flag remains inert")
+        #expect(try await f.run("system.undo", ["undoToken": .string(legacy.uuidString)]).status == .applied)
+
+        let pin = UUID()
+        #expect(try await f.run("money.categorize", [
+            "id": .string(expenseID.uuidString), "categoryID": .string(cafe.id.uuidString), "pinForMerchant": .bool(true)
+        ], id: pin).status == .applied)
+        #expect(try f.transaction(expenseID).categoryID == cafe.id)
+        #expect(try MoneyRepository(context: ModelContext(f.container)).merchantRule(for: merchant)?.categoryID == cafe.id)
+        #expect(try await f.run("system.undo", ["undoToken": .string(pin.uuidString)]).status == .applied)
+        #expect(try f.transaction(expenseID).categoryID == nil)
+        #expect(try MoneyRepository(context: ModelContext(f.container)).merchantRule(for: merchant) == nil)
+
+        let ignore = UUID()
+        #expect(try await f.run("money.saveMerchantRule", [
+            "merchant": .string(merchant), "categoryID": .null, "ignore": .bool(true)
+        ], id: ignore).status == .applied)
+        let ignoredRuleValue = try MoneyRepository(context: ModelContext(f.container)).merchantRule(for: merchant)
+        let ignoredRule = try #require(ignoredRuleValue)
+        #expect(ignoredRule.ignore)
+        #expect(ignoredRule.categoryID == nil)
+
+        let pinWhileIgnored = UUID()
+        #expect(try await f.run("money.categorize", [
+            "id": .string(expenseID.uuidString), "categoryID": .string(cafe.id.uuidString), "pinForMerchant": .bool(true)
+        ], id: pinWhileIgnored).status == .applied)
+        let pinnedIgnoredRuleValue = try MoneyRepository(context: ModelContext(f.container)).merchantRule(for: merchant)
+        let pinnedIgnoredRule = try #require(pinnedIgnoredRuleValue)
+        #expect(pinnedIgnoredRule.ignore, "Pinning a future category must not silently remove an existing budget exclusion.")
+        #expect(pinnedIgnoredRule.categoryID == cafe.id)
+        #expect(try await f.run("system.undo", ["undoToken": .string(pinWhileIgnored.uuidString)]).status == .applied)
+        let restoredIgnoreRule = try MoneyRepository(context: ModelContext(f.container)).merchantRule(for: merchant)
+        let restoredIgnore = try #require(restoredIgnoreRule)
+        #expect(restoredIgnore.ignore)
+        #expect(restoredIgnore.categoryID == nil)
+    }
+
     /// M5-V08 «نزل الراتب»: one command closes the cycle (L02 offset), opens the next with a frozen policy, moves the
     /// salary day's movement, fills the surplus to its cap then the reserve, and undo stands only until the new cycle is used.
     @Test func confirmSalaryClosesOpensAndUndoesUntilTheNewCycleIsUsed() async throws {
@@ -1585,6 +1880,20 @@ import MadarInbox
         let expense = try untracked.transaction()
         #expect(expense.kind == "expense" && expense.reviewState == "needsLook")
         #expect(expense.fromAccountID == untracked.bank && expense.toAccountID == nil)
+    }
+
+    @Test func lowercaseHomeCurrencyConfirmsWithoutAnExchangeRate() async throws {
+        let f = try MoneyFixture(); defer { f.clean() }; try await f.setup()
+        let result = try await f.run("money.logExpense", [
+            "amountMinor": .string("1500"), "currency": .string("sar"),
+            "fromAccountID": .string(f.cash.uuidString), "merchant": .string("اختبار")
+        ])
+        #expect(result.status == .applied)
+        let row = try f.transaction()
+        #expect(row.reviewState == "ok")
+        #expect(row.currency == "SAR")
+        #expect(row.homeAmountMinor == 1_500)
+        #expect(row.rateAtTime == nil)
     }
 
     @Test func addFundsMessageStaysANeutralTransferAndMatchesConfiguredBankAlias() async throws {

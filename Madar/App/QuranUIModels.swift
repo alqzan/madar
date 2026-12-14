@@ -196,6 +196,8 @@ struct QuranUISessionState: Identifiable, Sendable {
     var similar: QuranUISimilar?
     var resourceError: String?
     var coach: QuranUICoach?
+    /// Full, transient display range for yesterday's bridge. This is UI state only and is never persisted.
+    var bridgePages: [QuranUIPage] = []
     var drill: QuranUIDrillCard? = nil
     var qiyam: QuranUIQiyamSession? = nil
     var startedAt: Date? = nil

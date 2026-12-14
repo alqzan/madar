@@ -43,6 +43,33 @@ import XCTest
         capture(app, "OWNER-diary-audio-only-calendar-L")
     }
 
+    func testPhotoWallOpensTheChosenPhotoAndReturnsToItsPlace() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_DIARY_FIXTURE": "photos",
+            "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-15T15:00:00+03:00"]
+        app.launch()
+        XCTAssertTrue(app.diaryDoor("diary-days").waitForExistence(timeout: 25), app.debugDescription)
+        app.diaryDoor("diary-days").tap()
+        showDayView("photos", app)
+        let photo = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'diary-photo-'" )).firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 15), app.debugDescription)
+        let photoID = String(photo.identifier.dropFirst("diary-photo-".count))
+        let originalFrame = photo.frame
+        photo.tap()
+
+        let selectedImage = app.descendants(matching: .any).matching(identifier: "diary-photo-viewer-item-" + photoID).firstMatch
+        XCTAssertTrue(selectedImage.waitForExistence(timeout: 15), "The photo wall must open the tapped image: \(app.debugDescription)")
+        app.buttons["diary-photo-viewer-close"].tap()
+        XCTAssertTrue(app.buttons["diary-day-close"].waitForExistence(timeout: 10), app.debugDescription)
+        app.closeDiaryDay()
+
+        let returnedPhoto = app.buttons["diary-photo-" + photoID]
+        XCTAssertTrue(returnedPhoto.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(returnedPhoto.isHittable, "The archive should return to the same visible photo")
+        XCTAssertEqual(returnedPhoto.frame.minY, originalFrame.minY, accuracy: 3, "The wall should retain its prior scroll position")
+    }
+
     /// Owner trial, 22 Oct 2026. Runs only when TEST_RUNNER_MADAR_TRIAL_ZIP names the converted old-Madar diary; it
     /// imports into a fresh UI-test store through the shipped Day One importer and captures the rooms at real volume.
     func testOwnerLegacyDiaryTrial() throws {

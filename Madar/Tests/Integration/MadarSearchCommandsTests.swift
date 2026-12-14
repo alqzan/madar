@@ -1,4 +1,7 @@
 import XCTest
+import SwiftData
+import MadarCore
+import MadarData
 @testable import Madar
 
 /// Owner, 30 Nov 2026 («البحث يصير أوامر»): what is typed in «ابحث في مدار» is offered as a command only when it plainly
@@ -41,5 +44,65 @@ final class MadarSearchCommandsTests: XCTestCase {
         XCTAssertTrue(MadarSearchCommands.commands(for: "ورد", rooms: rooms, currencyExponent: 2).isEmpty)
         XCTAssertTrue(MadarSearchCommands.examples(rooms: rooms).isEmpty)
         XCTAssertTrue(MadarSearchCommands.commands(for: "قهوة ١٥", rooms: all, currencyExponent: nil).isEmpty)
+    }
+
+    func testTravelSearchFindsCountryAndOpensTheStoredTripDay() throws {
+        let zone = try XCTUnwrap(TimeZone(identifier: "America/Toronto"))
+        let day = try GregorianDay("2026-10-17")
+        let first = Trip(); first.city = "لندن"; first.country = "GB"; first.start = day.date(in: zone); first.tzID = "Europe/London"
+        let second = Trip(); second.city = "لندن"; second.country = "CA"; second.start = day.adding(days: 2).date(in: zone); second.tzID = "America/Toronto"; second.journeyID = first.id
+        let declined = Trip(); declined.city = "تورنتو"; declined.country = "CA"; declined.start = day.date(in: zone); declined.tzID = "America/Toronto"; declined.dismissed = true
+
+        let hits = MadarSearch.tripHits("كندا", from: [first, second, declined])
+
+        XCTAssertEqual(hits.map(\.id), ["trip-" + second.id.uuidString])
+        XCTAssertEqual(hits.first?.room, .travel)
+        XCTAssertEqual(hits.first?.title, "لندن، كندا")
+        XCTAssertEqual(hits.first?.day, day.adding(days: 2))
+        XCTAssertEqual(hits.first?.url.absoluteString, "madar://bahw/trip/\(second.id.uuidString)")
+        XCTAssertTrue(hits.first?.detail.contains("لندن، المملكة المتحدة ← لندن، كندا") == true)
+    }
+
+    @MainActor func testTravelSearchDoesNotReadHiddenMoney() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "MadarTravelSearch-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let container = try MadarContainerFactory.makeLocal(at: root.appending(path: "Data"))
+        let context = ModelContext(container), now = Date()
+        let trip = Trip(); trip.city = "القاهرة"; trip.country = "EG"; trip.lat = 30.0444; trip.lon = 31.2357
+        trip.tzID = "Africa/Cairo"; trip.start = now.addingTimeInterval(-3_600); context.insert(trip)
+        let riyadh = try XCTUnwrap(TimeZone(identifier: "Asia/Riyadh"))
+        let movement = MoneyTransaction(); movement.merchant = "القاهرة"; movement.dayKey = GregorianDay.containing(now, in: riyadh).description
+        movement.eventAt = now; movement.tzID = "Asia/Riyadh"; context.insert(movement)
+        try context.save()
+
+        let app = try AppSession(container: container, groupDirectory: root)
+        app.authorizeProtectedData()
+        let result = await MadarSearch(session: app).search(for: "القاهرة", attempt: 1, enabledRooms: [.travel])
+
+        XCTAssertEqual(result.hits.map(\.room), [.travel])
+        XCTAssertEqual(result.hits.map(\.title), ["القاهرة"])
+    }
+
+    @MainActor func testTravelDeepLinkIsRejectedWhenUpcomingSectionIsHidden() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "MadarHiddenTravelRoute-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let container = try MadarContainerFactory.makeLocal(at: root.appending(path: "Data"))
+        let context = ModelContext(container), now = Date()
+        let trip = Trip(); trip.city = "القاهرة"; trip.country = "EG"; trip.lat = 30.0444; trip.lon = 31.2357
+        trip.tzID = "Africa/Cairo"; trip.start = now.addingTimeInterval(-3_600); context.insert(trip)
+        try context.save()
+
+        let app = try AppSession(container: container, groupDirectory: root)
+        app.authorizeProtectedData()
+        guard case .object(var layout) = app.values["bahw.layout"] else { return XCTFail("The lobby layout must be loaded") }
+        layout["hidden"] = .array([.string("upcoming")])
+        try await app.applySettingsAndWait(["bahw.layout": .object(layout)])
+        XCTAssertFalse(app.roomEnabled(.upcoming))
+
+        app.bahwTripRouteID = UUID()
+        app.open(try XCTUnwrap(URL(string: "madar://bahw/trip/\(trip.id.uuidString)")))
+        XCTAssertNotNil(app.errorMessage)
+        XCTAssertNil(app.bahwTripRouteID)
+        XCTAssertNil(try BahwTravelModel().routeSheet(for: trip.id, in: app))
     }
 }

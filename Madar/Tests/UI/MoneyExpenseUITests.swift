@@ -155,6 +155,21 @@ import XCTest
         shot(app, "M5-V17-empty-L")
     }
 
+    func testPinnedMerchantCategoryIsSuggestedForTheNextManualExpense() {
+        continueAfterFailure = false
+        let app = openExpense("rules")
+        let merchant = app.buttons["money-expense-merchant-مقهى الزاوية"]
+        for _ in 0..<8 where !merchant.isOnScreen(in: app) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(merchant.isOnScreen(in: app), app.debugDescription)
+        merchant.tapCentre()
+
+        let category = app.descendants(matching: .any)["money-expense-category"]
+        for _ in 0..<4 where !category.isOnScreen(in: app) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(category.isOnScreen(in: app), app.debugDescription)
+        XCTAssertTrue(category.label.contains("مطاعم"), "An explicit merchant category is available before the automatic learning threshold.")
+        XCTAssertTrue(app.staticTexts["اقتراح من اختياراتك السابقة؛ تقدر تغيّره لهذه العملية."].exists)
+    }
+
     func testQueuedMoneyExpenseSeedsPresentInFIFOOrderWithoutSaving() {
         continueAfterFailure = false
         let app = XCUIApplication()

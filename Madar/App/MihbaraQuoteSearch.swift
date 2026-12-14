@@ -26,10 +26,15 @@ struct MihbaraQuoteHit: Identifiable, Equatable, Sendable {
     /// A kept passage before it is matched: one per highlight or margin note.
     struct Candidate: Sendable { let id: UUID; let bookID: UUID; let locator: String; let note: String?; let pageLabel: String?; let date: Date }
 
+    /// Only books whose saved passages may be searched or shown as quote sources.
+    static func savedPassageBooks(in books: [MihbaraBook]) -> [MihbaraBook] {
+        books.filter { $0.turathID == nil }
+    }
+
     static func hits(_ query: String, in books: [MihbaraBook], within bookID: UUID? = nil, app: AppSession) throws -> [MihbaraQuoteHit] {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard needle.count >= 2, app.protectedDataAuthorized else { return [] }
-        let allowed = Dictionary(books.filter { $0.turathID == nil && (bookID == nil || $0.id == bookID) }.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+        let allowed = Dictionary(savedPassageBooks(in: books).filter { bookID == nil || $0.id == bookID }.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
         guard !allowed.isEmpty else { return [] }
         return try readHits(needle, titles: allowed, container: app.container)
     }
@@ -40,7 +45,7 @@ struct MihbaraQuoteHit: Identifiable, Equatable, Sendable {
                             container: ModelContainer) async throws -> [MihbaraQuoteHit] {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard needle.count >= 2 else { return [] }
-        let allowed = Dictionary(books.filter { $0.turathID == nil && (bookID == nil || $0.id == bookID) }.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+        let allowed = Dictionary(savedPassageBooks(in: books).filter { bookID == nil || $0.id == bookID }.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
         guard !allowed.isEmpty else { return [] }
         return try await readHitsOffMain(needle, titles: allowed, container: container)
     }
@@ -81,7 +86,7 @@ struct MihbaraQuoteHit: Identifiable, Equatable, Sendable {
     /// notes into a user-facing list. Private notes, deleted passages and Turath books are never included.
     static func recent(in books: [MihbaraBook], app: AppSession, limit: Int = 30) throws -> [MihbaraQuoteHit] {
         guard app.protectedDataAuthorized, limit > 0 else { return [] }
-        let allowed = Dictionary(books.filter { $0.turathID == nil }.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+        let allowed = Dictionary(savedPassageBooks(in: books).map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
         guard !allowed.isEmpty else { return [] }
         let context = ModelContext(app.container)
         var latestByBook: [MihbaraQuoteHit] = []
@@ -120,7 +125,7 @@ struct MihbaraQuoteHit: Identifiable, Equatable, Sendable {
     static func older(in books: [MihbaraBook], before date: Date, app: AppSession,
                       rotationDay: GregorianDay? = nil, limit: Int = 180) throws -> [MihbaraQuoteHit] {
         guard app.protectedDataAuthorized, limit > 0 else { return [] }
-        let allowed = Dictionary(books.filter { $0.turathID == nil }.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+        let allowed = Dictionary(savedPassageBooks(in: books).map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
         guard !allowed.isEmpty else { return [] }
         let orderedBookIDs = allowed.keys.sorted { $0.uuidString < $1.uuidString }
         let cohortSize = min(10, orderedBookIDs.count, max(1, min(60, limit)))

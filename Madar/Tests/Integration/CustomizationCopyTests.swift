@@ -95,4 +95,14 @@ final class CustomizationCopyTests: XCTestCase {
         XCTAssertEqual(AppSession.feel(for: "حُفظ السطر"), .saved)
         XCTAssertNil(AppSession.feel(for: "سُجّلت"), "the habit ring already answers a completion")
     }
+
+    /// Owner 10 Dec: a manually logged habit has a visible undo, while its ring owns the success feedback.
+    @MainActor func test_owner20261210_HabitCompletionUndoMatchesQuickLogDecision() {
+        XCTAssertTrue(AppSession.undoIsWorthShowing("سُجّلت"))
+        XCTAssertTrue(AppSession.undoIsWorthShowing("حُسم سؤال المطابقة"), "An explicit bank-match decision exposes its undo control")
+        XCTAssertTrue(AppSession.undoIsWorthShowing("تحدّث موضع القراءة"), "A corrected paper-book position is reversible")
+        XCTAssertNil(AppSession.feel(for: "سُجّلت"))
+        XCTAssertFalse(AppSession.undoIsWorthShowing("حُفظت العادة"), "ordinary habit edits do not raise a global undo")
+        XCTAssertFalse(AppSession.undoIsWorthShowing("سُجّلت الجلسة"), "the habit-specific exception does not include Quran sessions")
+    }
 }

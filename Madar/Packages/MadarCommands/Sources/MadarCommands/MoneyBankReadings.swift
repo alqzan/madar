@@ -77,7 +77,7 @@ public extension MoneyRepository {
         guard !candidates.isEmpty else { return [] }
         let skipped: Set<BankMessageKind> = [.marketing, .otp, .unknown, .declined, .statement]
         var items: [UnknownTailQuestions.Item] = []
-        for message in try context.fetch(FetchDescriptor<BankMessage>()) where (message.deletedAt == nil && message.mergedInto == nil) && ["needsLook", "possibleDuplicate"].contains(message.status) {
+        for message in try context.fetch(FetchDescriptor<BankMessage>()) where (message.deletedAt == nil && message.mergedInto == nil) && ["needsLook", "possibleDuplicate", "separate"].contains(message.status) {
             guard let bytes = message.parsedJSON, let fields = try? JSONDecoder().decode(MoneyParsedFields.self, from: bytes), !skipped.contains(fields.messageKind) else { continue }
             var checked = Set<String>()
             for tail in [fields.last4, fields.accountLast4].compactMap({ $0 }) where checked.insert(tail).inserted {

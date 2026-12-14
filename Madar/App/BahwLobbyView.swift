@@ -79,13 +79,13 @@ private struct BahwMinuteTimelineSchedule: TimelineSchedule, Equatable, Sendable
 enum BahwTravelSheet: Identifiable {
     case question(TravelFix, Double)
     case manual
-    case trip(PrayerTrip)
+    case trip(PrayerTrip, isActive: Bool)
     case status
     var id: String {
         switch self {
         case .question(let fix, _): "q-" + fix.city
         case .manual: "manual"
-        case .trip(let trip): "t-" + trip.id.uuidString
+        case .trip(let trip, _): "t-" + trip.id.uuidString
         case .status: "status"
         }
     }
@@ -109,6 +109,7 @@ struct BahwLobbyView: View {
     @State private var pendingSearchRequest: MadarIntentRequest?
     @State private var travel = BahwTravelModel()
     @State private var travelSheet: BahwTravelSheet?
+    @State private var routedTripSheet: BahwTripSheetRoute?
     /// «ليلتك في سطر»: computed off the main actor in `.task(id:)`, never in `body`.
     @State private var nightLine: String?
     /// The tiles fade up one after another the first time the lobby appears in a launch, never on every return.
@@ -186,7 +187,7 @@ struct BahwLobbyView: View {
         .toolbarVisibility(.hidden, for: .navigationBar)
         .navigationDestination(isPresented: $session.habitsOpen) { HabitsRoomView(session: session) }
         .navigationDestination(isPresented: $session.yearOpen) { BahwYearView(session: session) }
-        .sheet(item: $travelSheet, onDismiss: { travel.refresh(session) }) { sheet in
+        .sheet(item: $travelSheet, onDismiss: { routedTripSheet = nil; travel.refresh(session) }) { sheet in
             Group {
                 switch sheet {
                 case .question(let fix, let km): BahwTravelQuestionSheet(session: session, fix: fix, homeKm: km) { travelSheet = nil }
@@ -195,11 +196,37 @@ struct BahwLobbyView: View {
                         .presentationDetents([.medium, .large])
                 case .status:
                     BahwTravelStatusSheet(session: session, travel: travel, finished: { travelSheet = nil }) { travelSheet = .manual }
-                case .trip(let trip):
-                    BahwTripSheet(session: session, trip: trip, legs: travel.legs, fix: travel.detectedFix(session),
-                                  thresholdKm: travel.thresholdKm(session), manual: travel.isManual(session)) { travelSheet = nil }
+                case .trip(let trip, let isActive):
+                    let route = routedTripSheet?.trip.id == trip.id ? routedTripSheet : nil
+                    BahwTripSheet(session: session, trip: trip, legs: route?.legs ?? travel.legs, fix: travel.detectedFix(session),
+                                  thresholdKm: travel.thresholdKm(session), manual: travel.isManual(session), isActive: isActive) { travelSheet = nil }
                 }
             }.madarSheetErrorAlert(session)
+        }
+        .task(id: "\(session.bahwTripRouteID?.uuidString ?? "")-\(session.protectedDataAuthorized)-\(session.maintenanceInProgress)-\(session.roomEnabled(.upcoming))") {
+            guard session.roomEnabled(.upcoming), session.protectedDataAuthorized, !session.maintenanceInProgress else {
+                session.bahwTripRouteID = nil
+                if routedTripSheet != nil {
+                    routedTripSheet = nil
+                    travelSheet = nil
+                }
+                return
+            }
+            guard let tripID = session.bahwTripRouteID else { return }
+            do {
+                guard let route = try travel.routeSheet(for: tripID, in: session) else {
+                    session.bahwTripRouteID = nil
+                    session.errorMessage = "لم تعد هذه الرحلة متاحة."
+                    return
+                }
+                guard session.roomEnabled(.upcoming) else { session.bahwTripRouteID = nil; return }
+                routedTripSheet = route
+                travelSheet = .trip(route.trip, isActive: route.isActive)
+                session.bahwTripRouteID = nil
+            } catch {
+                session.bahwTripRouteID = nil
+                session.errorMessage = madarUserMessage(error)
+            }
         }
         .task { travel.refresh(session) }
         .onChange(of: session.string("core.travelMode")) { _, _ in travel.refresh(session) }
@@ -242,7 +269,8 @@ struct BahwLobbyView: View {
     }
 
     private func openTravel() {
-        if let trip = travel.trip { travelSheet = .trip(trip); return }
+        routedTripSheet = nil
+        if let trip = travel.trip { travelSheet = .trip(trip, isActive: true); return }
         if travel.isManual(session) { travelSheet = .manual; return }
         guard let fix = travel.awayFix(session) else { travelSheet = .status; return }
         travelSheet = .question(fix, max(0, TravelRule.distanceKm(from: session.activePlace, to: fix.place) - TravelRule.homeRadiusKm))
@@ -480,6 +508,7 @@ private struct BahwReturnPlanCard: View {
 private struct BahwSuggestionsView: View {
     @Bindable var session: AppSession
     @State private var suggestions: [BahwSuggestion] = []
+    @State private var hasLoadedSuggestions = false
     @State private var habitCompletionsInFlight: Set<UUID> = []
     @Environment(\.roomTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -554,12 +583,21 @@ private struct BahwSuggestionsView: View {
         let now = AppBahwService(session: session).now
         let expired = session.bahwSuggestionSnoozes.filter { $0.value <= now }.map(\.key)
         for id in expired { session.bahwSuggestionSnoozes[id] = nil }
-        guard next.map({ $0.id + $0.title + $0.detail }) != suggestions.map({ $0.id + $0.title + $0.detail }) else { return }
-        // The first reading arrives quietly; later changes (a step done, the next one rising) move in place.
-        if suggestions.isEmpty { suggestions = next } else { withAnimation(reduceMotion ? nil : .smooth(duration: 0.45)) { suggestions = next } }
+        guard hasLoadedSuggestions else {
+            hasLoadedSuggestions = true
+            suggestions = next
+            return
+        }
+        guard next.map(\.renderKey) != suggestions.map(\.renderKey) else { return }
+        // The first reading arrives quietly. Later, the completed row fades and its successor settles into place.
+        if reduceMotion {
+            suggestions = next
+        } else {
+            withAnimation(MadarMotion.settle.animation) { suggestions = next }
+        }
     }
     private var suggestionTransition: AnyTransition {
-        reduceMotion ? .opacity : .asymmetric(insertion: .push(from: .bottom).combined(with: .opacity), removal: .scale(scale: 0.92).combined(with: .opacity))
+        reduceMotion ? .opacity.animation(MadarMotion.reduced) : .opacity
     }
     private func suggestionButton(_ suggestion: BahwSuggestion, lead: Bool) -> some View {
         Button { open(suggestion.destination) } label: {

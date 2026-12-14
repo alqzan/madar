@@ -723,7 +723,7 @@ struct MihbaraBookCard: View {
     }
     private func savePosition() {
         guard let n = mihbaraInteger(page) else { app.errorMessage = "اكتب رقم صفحة صحيحًا"; return }
-        saving = true; Task { do { try await app.executeBookCommand("book.setPosition", payload: ["id":.string(book.id.uuidString),"page":.number(Double(n)),"finished":.bool(finish)]); dismiss() } catch { app.errorMessage = madarUserMessage(error) }; saving = false }
+        saving = true; Task { do { try await app.executeBookCommand("book.setPosition", payload: ["id":.string(book.id.uuidString),"page":.number(Double(n)),"finished":.bool(finish)], undoMessage: "تحدّث موضع القراءة"); dismiss() } catch { app.errorMessage = madarUserMessage(error) }; saving = false }
     }
 }
 struct MihbaraHadithView: View {

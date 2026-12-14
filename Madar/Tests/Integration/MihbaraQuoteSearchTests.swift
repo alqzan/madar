@@ -36,6 +36,8 @@ import MadarData
         try context.save()
 
         let books = try AppMihbaraService(app: app).load().books
+        XCTAssertEqual(Set(MihbaraQuoteSearch.savedPassageBooks(in: books).map(\.id)), Set([first.id, second.id]),
+                       "The quote-source filter should not offer books whose source content is excluded from v1 search.")
         // «الصبر» without marks finds the marked passage too; newest first; deleted, Turath and private stay out.
         let patience = try MihbaraQuoteSearch.hits("الصبر", in: books, app: app)
         XCTAssertEqual(patience.map(\.passage), ["لا يأتي الصبر إلا بخير", "الصَّبرُ مفتاحُ الفرج"])

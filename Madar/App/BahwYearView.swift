@@ -45,7 +45,7 @@ private enum BahwMonthSource: String, CaseIterable, Identifiable, Sendable {
         case .diary: "ذكرياتك"
         case .books: "كتب أنهيتها"
         case .trips: "رحلاتك"
-        case .quran: "الحفظ"
+        case .quran: "جلسات القرآن"
         case .habits: "العادات"
         case .personalDays: "أيامك المهمة"
         }
@@ -60,6 +60,7 @@ private struct BahwMonthItem: Identifiable, Sendable {
     let detail: String?
     let route: String?
     let personalDayID: UUID?
+    var tripID: UUID? = nil
 }
 
 private struct BahwMonthRecords: Sendable {
@@ -70,21 +71,31 @@ private struct BahwMonthRecords: Sendable {
 
 struct BahwMonthTravelEvent: Equatable, Sendable {
     let id: String
+    let tripID: UUID
     let day: GregorianDay
     let title: String
 }
 
-func bahwMonthTravelEvents(_ stamps: [DiaryTravelStamp], in range: ClosedRange<GregorianDay>) -> [BahwMonthTravelEvent] {
+struct BahwMonthEventMatch: Hashable, Sendable {
+    let day: GregorianDay
+    let title: String
+}
+
+func bahwMonthTravelEvents(
+    _ stamps: [DiaryTravelStamp],
+    in range: ClosedRange<GregorianDay>,
+    excluding matches: Set<BahwMonthEventMatch> = []
+) -> [BahwMonthTravelEvent] {
     var events: [BahwMonthTravelEvent] = []
     for stamp in stamps {
         if range.contains(stamp.arrival) {
-            events.append(.init(id: "trip-arrival-\(stamp.id)", day: stamp.arrival, title: "وصلت إلى " + stamp.city))
+            events.append(.init(id: "trip-arrival-\(stamp.id)", tripID: stamp.id, day: stamp.arrival, title: "وصلت إلى " + stamp.city))
         }
         if let departure = stamp.departure, range.contains(departure), departure != stamp.arrival {
-            events.append(.init(id: "trip-return-\(stamp.id)", day: departure, title: "عدت من " + stamp.city))
+            events.append(.init(id: "trip-return-\(stamp.id)", tripID: stamp.id, day: departure, title: "عدت من " + stamp.city))
         }
     }
-    return events
+    return events.filter { !matches.contains(.init(day: $0.day, title: $0.title)) }
 }
 
 extension AppBahwService {
@@ -282,7 +293,7 @@ struct BahwYearView: View {
                     // The hero right above already says how much has passed and how many days are left; the strip draws it.
                 }
                 yearStrip(period: period, month: monthIndex, landmarks: model.landmarks)
-            }.accessibilityElement(children: .combine).accessibilityIdentifier("bahw-year-strip")
+            }.accessibilityElement(children: .contain).accessibilityIdentifier("bahw-year-strip")
             row("الشهر", detail: names[monthIndex], share: Double(month.elapsed) / Double(max(1, month.length)), segments: 1, tone: "sepia",
                 caption: "بقي " + service.daysPhrase(month.remaining), id: "month")
             row("الأسبوع", detail: nil, share: Double(week.elapsed) / 7, segments: 7, tone: "green",
@@ -527,6 +538,28 @@ private struct BahwMonthDaySelection: Identifiable {
     var id: String { day.description }
 }
 
+private struct BahwMonthTripSelection: Identifiable {
+    let route: BahwTripSheetRoute
+    let fix: TravelFix?
+    let thresholdKm: Double
+    let manual: Bool
+    var id: UUID { route.trip.id }
+}
+
+private enum BahwMonthPresentedSheet: Identifiable {
+    case reading(BahwMonthDaySelection)
+    case editing(BahwDayDraft)
+    case trip(BahwMonthTripSelection)
+
+    var id: String {
+        switch self {
+        case .reading(let selection): "reading-\(selection.id)"
+        case .editing(let draft): "editing-\(draft.id.uuidString)"
+        case .trip(let selection): "trip-\(selection.id.uuidString)"
+        }
+    }
+}
+
 /// A month is read only when opened. It asks each visible room for just this month's small read models; it never
 /// materializes the year's media or exposes a room the owner hid from the lobby.
 private struct BahwMonthDetailView: View {
@@ -543,8 +576,7 @@ private struct BahwMonthDetailView: View {
     @State private var loadedAccessKey: String?
     @State private var isLoading = true
     @State private var failure: String?
-    @State private var readingDay: BahwMonthDaySelection?
-    @State private var editingDay: BahwDayDraft?
+    @State private var presentedSheet: BahwMonthPresentedSheet?
 
     private var theme: RoomTheme { RoomTheme(room: "bahw", dark: colorScheme == .dark) }
     /// A cached month is visible only while every room and store generation it came from is still current.
@@ -629,21 +661,42 @@ private struct BahwMonthDetailView: View {
             .foregroundStyle(theme.ink).background(theme.background.ignoresSafeArea())
             .toolbarVisibility(.hidden, for: .navigationBar).toolbarVisibility(.hidden, for: .tabBar)
         }
-        .sheet(item: $readingDay) { selection in
-            DiaryDayView(app: session, day: selection.day, showsNavigationTools: false)
-                .environment(\.roomTheme, RoomTheme(room: "notes", dark: colorScheme == .dark))
+        .sheet(item: $presentedSheet) { selection in
+            switch selection {
+            case .reading(let day):
+                DiaryDayView(app: session, day: day.day, showsNavigationTools: false)
+                    .environment(\.roomTheme, RoomTheme(room: "notes", dark: colorScheme == .dark))
+                    .madarSheetErrorAlert(session)
+            case .editing(let draft):
+                BahwDaySheet(session: session, draft: draft, didSave: {
+                    onDaysChanged()
+                    Task { await load() }
+                }).presentationDetents([.large])
+            case .trip(let trip):
+                BahwTripSheet(session: session, trip: trip.route.trip, legs: trip.route.legs, fix: trip.fix,
+                              thresholdKm: trip.thresholdKm, manual: trip.manual, isActive: trip.route.isActive) {
+                    presentedSheet = nil
+                }
                 .madarSheetErrorAlert(session)
-        }
-        .sheet(item: $editingDay) { draft in
-            BahwDaySheet(session: session, draft: draft, didSave: {
-                onDaysChanged()
-                Task { await load() }
-            }).presentationDetents([.large])
+            }
         }
         .onChange(of: accessKey) { _, _ in
             items = []; loadedSavedDays = nil; loadedAccessKey = nil; failure = nil; isLoading = true
-            if !session.protectedDataAuthorized || !session.roomEnabled(.notes) { readingDay = nil }
-            if !session.protectedDataAuthorized || !session.roomEnabled(.upcoming) { editingDay = nil }
+            guard session.protectedDataAuthorized, !session.maintenanceInProgress else {
+                presentedSheet = nil
+                return
+            }
+            if let presentedSheet {
+                switch presentedSheet {
+                case .reading(_) where !session.roomEnabled(.notes): self.presentedSheet = nil
+                case .editing(_):
+                    if !session.roomEnabled(.upcoming) { self.presentedSheet = nil }
+                case .trip(_):
+                    if !session.roomEnabled(.upcoming) { self.presentedSheet = nil }
+                default:
+                    break
+                }
+            }
         }
         .task(id: accessKey) { await load() }
     }
@@ -672,11 +725,27 @@ private struct BahwMonthDetailView: View {
 
     private func open(_ item: BahwMonthItem) {
         if let id = item.personalDayID {
-            editingDay = (loadedSavedDays ?? savedDays).first(where: { $0.id == id })
+            if let draft = (loadedSavedDays ?? savedDays).first(where: { $0.id == id }) {
+                presentedSheet = .editing(draft)
+            }
             return
         }
         if item.source == .diary {
-            readingDay = .init(day: item.day)
+            presentedSheet = .reading(.init(day: item.day))
+            return
+        }
+        if let tripID = item.tripID {
+            let travel = BahwTravelModel()
+            do {
+                guard let route = try travel.routeSheet(for: tripID, in: session) else {
+                    session.errorMessage = "لم تعد هذه الرحلة متاحة."
+                    return
+                }
+                presentedSheet = .trip(.init(route: route, fix: travel.detectedFix(session),
+                                             thresholdKm: travel.thresholdKm(session), manual: travel.isManual(session)))
+            } catch {
+                session.errorMessage = madarUserMessage(error)
+            }
             return
         }
         guard let route = item.route, let url = URL(string: route) else { return }
@@ -719,11 +788,14 @@ private struct BahwMonthDetailView: View {
             let refreshedSavedDays = showTripsAndEvents ? try Self.readSavedDays(container: container, session: session) : []
             if showTripsAndEvents {
                 let travel = AppDiaryService(app: session)
-                loaded += bahwMonthTravelEvents(try travel.travelStamps(), in: month.start...month.end).map { event in
+                let personalItems = personalDayItems(refreshedSavedDays)
+                let matchingPersonalDays = Set(personalItems.map { BahwMonthEventMatch(day: $0.day, title: $0.title) })
+                loaded += bahwMonthTravelEvents(try travel.travelStamps(), in: month.start...month.end,
+                                                excluding: matchingPersonalDays).map { event in
                     .init(id: event.id, source: .trips, day: event.day, title: event.title,
-                          detail: nil, route: "madar://notes/day/\(event.day)", personalDayID: nil)
+                          detail: nil, route: nil, personalDayID: nil, tripID: event.tripID)
                 }
-                loaded += personalDayItems(refreshedSavedDays)
+                loaded += personalItems
             }
             try Task.checkCancellation()
             guard session.container === container, session.storeGeneration == generation, accessKey == requestKey else { throw CancellationError() }
@@ -789,15 +861,24 @@ private struct BahwMonthDetailView: View {
         }
         if includeQuran {
             var descriptor = FetchDescriptor<HifzSession>(predicate: #Predicate {
-                $0.deletedAt == nil && $0.mergedInto == nil && $0.dayKey >= lower && $0.dayKey <= upper && $0.kind == "hifz"
+                $0.deletedAt == nil && $0.mergedInto == nil && $0.dayKey >= lower && $0.dayKey <= upper
             })
             descriptor.propertiesToFetch = [\.id, \.dayKey, \.pages, \.kind]
             for session in try context.fetch(descriptor) {
                 try Task.checkCancellation()
                 guard let day = try? GregorianDay(session.dayKey) else { continue }
                 let pageCount = Set(session.pages).count
-                let detail = pageCount == 0 ? "جلسة حفظ مسجّلة" : numbers.string(pageCount) + " صفحات في جلسة الحفظ"
-                quran.append(.init(id: "quran-\(session.id)", source: .quran, day: day, title: "تقدّم الحفظ",
+                let sessionName: String? = switch session.kind {
+                case "hifz": "الحفظ"
+                case "review": "المراجعة"
+                case "free": "القراءة الحرة"
+                case "qiyam": "ورد القيام"
+                case "drill": "اختبار مواضع الخطأ"
+                default: nil
+                }
+                guard let sessionName else { continue }
+                let detail = pageCount == 0 ? "جلسة " + sessionName + " مسجّلة" : numbers.string(pageCount) + " صفحات في " + sessionName
+                quran.append(.init(id: "quran-\(session.id)", source: .quran, day: day, title: sessionName,
                                    detail: detail, route: "madar://quran/history/\(session.id.uuidString)", personalDayID: nil))
             }
         }

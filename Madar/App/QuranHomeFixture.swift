@@ -9,7 +9,7 @@ import MadarQuran
 extension AppSession {
     func prepareQuranHomeFixture(group: URL) throws {
         let env = ProcessInfo.processInfo.environment
-        guard let variant = env["MADAR_UI_QURAN_FIXTURE"], ["home", "missedDay", "malformedDraft", "drill", "dayClose", "dayCloseStart", "khatmaStart", "widgetReview", "historyRoute", "reference", "referencePartial", "referenceBoundary", "referenceFatiha", "referenceFatihaOpening", "referenceKursi", "referenceSadi183", "referenceAalImran", "referenceAalImran191195", "referenceAalImran198200", "referenceNisaa36", "referenceBaqara178186", "referenceBaqara189", "referenceBaqara190", "referenceBaqara191", "referenceBaqara192", "referenceBaqara193", "referenceBaqara194", "referenceBaqara195", "referenceBaqara196198", "referenceBaqara199202", "referenceBaqara203206", "referenceBaqara208209", "referenceBaqara211213", "referenceBaqara214215", "referenceBaqara219", "referenceBaqara220"].contains(variant), let id = env["MADAR_UI_STORE_ID"],
+        guard let variant = env["MADAR_UI_QURAN_FIXTURE"], ["home", "missedDay", "malformedDraft", "drill", "dayClose", "dayCloseStart", "khatmaStart", "bridgeBoundary", "widgetReview", "historyRoute", "reference", "referencePartial", "referenceBoundary", "referenceFatiha", "referenceFatihaOpening", "referenceKursi", "referenceSadi183", "referenceAalImran", "referenceAalImran191195", "referenceAalImran198200", "referenceNisaa36", "referenceBaqara178186", "referenceBaqara189", "referenceBaqara190", "referenceBaqara191", "referenceBaqara192", "referenceBaqara193", "referenceBaqara194", "referenceBaqara195", "referenceBaqara196198", "referenceBaqara199202", "referenceBaqara203206", "referenceBaqara208209", "referenceBaqara211213", "referenceBaqara214215", "referenceBaqara219", "referenceBaqara220"].contains(variant), let id = env["MADAR_UI_STORE_ID"],
               group.lastPathComponent == id, group.deletingLastPathComponent().lastPathComponent == "UITestStores" else { return }
         let context = ModelContext(container)
         selectedTab = "quran"
@@ -122,6 +122,10 @@ extension AppSession {
             historyRouteSessionID = row.id
         } else if variant == "dayCloseStart" {
             plan.unit = "ayah"; plan.amount = 7; plan.rhythm = "light"; plan.activeFrom = now
+        } else if variant == "bridgeBoundary" {
+            let boundary = catalog.ayahs(on: 3).first!.id
+            plan.startAyah = boundary - 2; plan.unit = "ayah"; plan.amount = 1; plan.rhythm = "light"; plan.activeFrom = now
+            append(kind: "hifz", first: boundary - 2, last: boundary + 1, pages: [2, 3], offset: -1)
         } else if variant == "khatmaStart" {
             let finalAyah = catalog.ayahs(on: 604).last!.id
             plan.startAyah = finalAyah; plan.unit = "ayah"; plan.amount = 1; plan.rhythm = "light"; plan.activeFrom = now

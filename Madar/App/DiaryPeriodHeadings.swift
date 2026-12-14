@@ -29,6 +29,55 @@ extension AppDiaryService {
     }
 }
 
+/// Times stay exact in the store and in VoiceOver. In the reading flow, nearby diary lines share only one visible clock label.
+enum DiaryTimelineTimes {
+    static let groupingWindow: TimeInterval = 15 * 60
+    private static let roomKinds: Set<String> = ["salah", "quran", "mihbara", "mal", "habits"]
+
+    static func visibleLabelIDs(
+        lines: [DiaryDisplayLine],
+        displayableLineIDs: Set<String>,
+        periodLabelIDs: Set<String>,
+        focusedLineID: String?
+    ) -> Set<String> {
+        var visible = Set<String>()
+        var groupStart: Date?
+
+        for line in lines {
+            let canShowTime = displayableLineIDs.contains(line.id)
+            if roomKinds.contains(line.kind) {
+                if canShowTime { visible.insert(line.id) }
+                groupStart = nil
+                continue
+            }
+
+            if periodLabelIDs.contains(line.id) {
+                if canShowTime {
+                    visible.insert(line.id)
+                    groupStart = line.at
+                } else {
+                    groupStart = nil
+                }
+                continue
+            }
+
+            guard canShowTime else { continue }
+            if let groupStart,
+                      line.at >= groupStart,
+                      line.at.timeIntervalSince(groupStart) < groupingWindow {
+                if focusedLineID == line.id { visible.insert(line.id) }
+            } else {
+                visible.insert(line.id)
+                groupStart = line.at
+            }
+
+            if focusedLineID == line.id { visible.insert(line.id) }
+        }
+
+        return visible
+    }
+}
+
 extension AppDiaryService {
     /// True once Isha has begun on `day` in the place in effect (the quiet link to the night review appears then).
     func ishaPassed(on day: GregorianDay) -> Bool {

@@ -6,6 +6,15 @@ import MadarCore
 
 /// Idea 2 (owner, 17 Nov 2026): the Saturday lobby note about a struggling daily habit. It never changes the habit.
 @MainActor final class HabitSuggestionIntegrationTests: XCTestCase {
+    func testSuggestionRenderKeyTracksDestinationWhenCopyMatches() {
+        let firstID = UUID(), nextID = UUID()
+        let first = BahwSuggestion(id: "habit", title: "قراءة هادئة", detail: "وقتها الآن", symbol: "MadarHabits", destination: .habit(firstID))
+        let next = BahwSuggestion(id: "habit", title: "قراءة هادئة", detail: "وقتها الآن", symbol: "MadarHabits", destination: .habit(nextID))
+        let same = BahwSuggestion(id: "habit", title: "قراءة هادئة", detail: "وقتها الآن", symbol: "MadarHabits", destination: .habit(firstID))
+        XCTAssertNotEqual(first.renderKey, next.renderKey)
+        XCTAssertEqual(first.renderKey, same.renderKey)
+    }
+
     private func session(events: [String: [String]]) throws -> (AppSession, [String: Habit]) {
         let root = FileManager.default.temporaryDirectory.appending(path: "MadarHabitSuggestion-\(UUID())")
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }

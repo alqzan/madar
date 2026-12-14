@@ -5,16 +5,34 @@ import MadarData
 import MadarMoney
 import MadarCommands
 
+private struct MoneyManualPurchaseKey: Hashable {
+    var amountMinor: Int
+    var currency: String
+    init(amountMinor: Int, currency: String) {
+        self.amountMinor = amountMinor; self.currency = currency.uppercased()
+    }
+}
+
+enum MoneyMerchantRuleName {
+    static func resolved(_ value: String?) -> String? {
+        guard let name = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty, !MerchantKey.key(name).isEmpty else { return nil }
+        return name
+    }
+}
+
 /// One draft movement read from a bank message, waiting for ✓ or ✕.
 struct MoneyMessageDraft: Identifiable, Equatable {
     enum Direction { case out, incoming, neutral }
     var id: UUID
     var sender: String
     var title: String
+    var merchantName: String? = nil
     var kindLabel: String
     var payment: String?
     var amountMinor: Int
     var currency: String
+    var homeCurrency: String
     var direction: Direction
     var possibleDuplicate: Bool
     /// A fact the data already holds (linked obligation, paired own accounts, card payment), never invented.
@@ -34,6 +52,10 @@ struct MoneyMessageDraft: Identifiable, Equatable {
     var isBigExpense = false
     /// The engine's own FX gap: a foreign amount with no rate on the movement, the trip, or the entered rates (MoneyMutationHandler confirm).
     var needsRate = false
+    /// A home-currency equivalent printed by the bank, shown for context only until the final charge is known.
+    var printedHomeEquivalentMinor: Int? = nil
+    /// An explicit settled home-currency total from the bank's message, distinct from an estimated equivalent.
+    var printedFinalHomeTotalMinor: Int? = nil
     /// The merchant's usual category, offered only while the movement has none (a chosen one is never overridden).
     var suggestedCategoryID: UUID? = nil
     var suggestedCategoryName: String? = nil
@@ -45,6 +67,23 @@ struct MoneyMessageDraft: Identifiable, Equatable {
     var refund: MoneyRefundLink? = nil
     /// A Tamara/Tabby instalment payment not yet tied to one of the owner's instalments: the engine links it alone only on an exact match.
     var needsInstalmentLink = false
+    /// Every exact manual purchase match; ambiguous logs remain available for an explicit per-row choice.
+    var manualPurchaseMatches: [MoneyManualPurchaseMatch] = []
+    /// Imported messages do not carry a trustworthy original arrival time; the prompt says so before a choice.
+    var manualPurchaseArrivalUnknown = false
+    /// The owner already chose «عملية منفصلة»; the bank draft still needs its own explicit approval.
+    var manualPurchaseWasSeparated = false
+}
+
+struct MoneyManualPurchaseMatch: Equatable {
+    var id: UUID
+    var merchant: String
+    var amountMinor: Int
+    var currency: String
+    var homeAmountMinor: Int
+    var homeCurrency: String
+    var at: Date
+    var payment: String?
 }
 
 struct MoneyMessageStatement: Identifiable, Equatable {
@@ -97,13 +136,14 @@ extension AppMoneyService {
         func live<T: MadarRecordModel>(_ row: T) -> Bool { (try? row.record().isLive) == true }
         let messages = try context.fetch(FetchDescriptor<BankMessage>()).filter(live)
         let rows = try context.fetch(FetchDescriptor<MoneyTransaction>()).filter(live)
+        let rowsByID = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let cards = try context.fetch(FetchDescriptor<Card>()).filter(live)
         let accounts = try context.fetch(FetchDescriptor<Account>()).filter(live)
         let obligations = try context.fetch(FetchDescriptor<Obligation>()).filter(live)
         let statements = try context.fetch(FetchDescriptor<Statement>()).filter(live)
         let categories = try context.fetch(FetchDescriptor<MadarData.Category>()).filter(live)
         let home = app.string("core.currency")
-        let open = ["needsLook", "possibleDuplicate"]
+        let open = ["needsLook", "possibleDuplicate", "separate"]
         let byMessage = Dictionary(rows.compactMap { row in row.messageID.map { ($0, row) } }, uniquingKeysWith: { first, _ in first })
         // Today follows core.dayStart: a movement by its stored dayKey, a message without one by its civil day.
         let shortcut = messages.filter { message in
@@ -133,6 +173,13 @@ extension AppMoneyService {
         let bigFrom = bigExpenseThreshold(cycle: try repo.cycle(at: now))
         func cardName(_ id: UUID?) -> String? { cards.first { $0.id == id }?.name }
         func accountName(_ id: UUID?) -> String? { accounts.first { $0.id == id }?.name }
+        func manualPayment(_ row: MoneyTransaction) -> String? {
+            if let card = cards.first(where: { $0.id == row.cardID }) {
+                return card.name + (card.last4.isEmpty ? "" : "، آخرها " + card.last4)
+            }
+            if let account = accountName(row.fromAccountID ?? row.toAccountID) { return account }
+            switch row.method { case "cash": return "نقد"; case "card": return "بطاقة"; case "transfer": return "تحويل"; default: return nil }
+        }
         let confirmable = MoneyMutationHandler.confirmableAsRead(rows.filter { $0.reviewState == "needsLook" }.map(\.id), container: app.container, now: now)
         var drafts: [MoneyMessageDraft] = []
         // Review 02 ٦: «متطابق», «مختلف» and «تعذّر الفحص» stay three answers; a failed check never reads as «no disagreement».
@@ -145,10 +192,40 @@ extension AppMoneyService {
                 categoryID: row.categoryID, categorySource: row.categorySource, kind: row.kind,
                 reviewState: row.reviewState, isDeleted: row.deletedAt != nil, isMerged: row.mergedInto != nil)
         }, liveCategoryIDs: Set(categories.filter { $0.deletedAt == nil && $0.mergedInto == nil }.map(\.id)))
+        var manualPurchaseIndex: [MoneyManualPurchaseKey: [BankDedupe.ManualPurchase]] = [:]
+        for row in rows {
+            guard row.source == "manual", row.kind == "expense", row.reviewState == "ok", row.messageID == nil else { continue }
+            let purchase = BankDedupe.ManualPurchase(id: row.id.uuidString, amountMinor: row.amountMinor, currency: row.currency,
+                merchant: row.merchant ?? row.counterparty ?? "", at: row.eventAt, recordedAt: row.createdAt,
+                paymentIdentity: row.cardID?.uuidString ?? row.fromAccountID?.uuidString ?? row.toAccountID?.uuidString)
+            manualPurchaseIndex[.init(amountMinor: row.amountMinor, currency: row.currency), default: []].append(purchase)
+        }
         // Every open movement is listed, with or without a bank message (a manual draft too): the counter reads the same set.
         for row in rows where open.contains(row.reviewState) {
             let message = row.messageID.flatMap { messagesByID[$0] }
             let dir = direction(row, message: message)
+            let manualPurchaseWasSeparated = message?.status == "separate"
+            var manualPurchaseMatches: [MoneyManualPurchaseMatch] = []
+            var manualPurchaseArrivalUnknown = false
+            if row.source == "bank", row.kind == "expense", !manualPurchaseWasSeparated,
+               checks[row.id] == nil && !(checkFailed && row.messageID != nil),
+               let message {
+                let bankPurchase = BankDedupe.ManualPurchase(id: row.id.uuidString, amountMinor: row.amountMinor,
+                     currency: row.currency, merchant: row.merchant ?? row.counterparty ?? "", at: row.eventAt, recordedAt: message.createdAt,
+                     paymentIdentity: row.cardID?.uuidString ?? row.fromAccountID?.uuidString ?? row.toAccountID?.uuidString)
+                 let arrivalKnown = message.channel == "shortcut" && message.importBatchID == nil
+                let key = MoneyManualPurchaseKey(amountMinor: row.amountMinor, currency: row.currency)
+                 let matches = BankDedupe.manualPurchaseMatches(for: bankPurchase, receivedAt: message.receivedAt,
+                     observedAt: message.createdAt, arrivalKnown: arrivalKnown, among: manualPurchaseIndex[key] ?? [])
+                 manualPurchaseArrivalUnknown = !matches.isEmpty && !arrivalKnown
+                 manualPurchaseMatches = matches.compactMap { rawID -> MoneyManualPurchaseMatch? in
+                     guard let id = UUID(uuidString: rawID), let source = rowsByID[id] else { return nil }
+                     return .init(id: source.id, merchant: source.merchant ?? source.counterparty ?? "مشتريات يدوية",
+                         amountMinor: source.amountMinor, currency: source.currency,
+                         homeAmountMinor: source.homeAmountMinor, homeCurrency: source.homeCurrency, at: source.eventAt,
+                         payment: manualPayment(source))
+                 }.sorted { $0.at == $1.at ? $0.id.uuidString < $1.id.uuidString : $0.at > $1.at }
+            }
             var note: String?
             if let obligation = obligations.first(where: { $0.id == row.obligationID }) { note = "مرتبطة بـ" + obligation.name }
             else if row.kind == "transfer" && dir == .neutral { note = "تحويل بين حساباتك، لا مصروف" }
@@ -170,7 +247,12 @@ extension AppMoneyService {
             }
             let disagreement = checks[row.id]?.disagreement
             let unchecked = checks[row.id] == .unchecked || (checkFailed && row.source == "bank" && row.messageID != nil)
+            let parsed = message?.parsedJSON.flatMap { try? JSONDecoder().decode(MoneyParsedFields.self, from: $0) }
+            let printedHomeEquivalentMinor = row.currency == home || parsed?.statedHomeIsFinal == true ? nil : parsed?.statedHomeMinor
+            let printedFinalHomeTotalMinor = parsed?.currency == row.currency && parsed?.statedHomeIsFinal == true
+                ? parsed?.statedHomeMinor : nil
             let clear = row.reviewState == "needsLook" && resolvable && !incomingBankDraft && !big && !needsRate && disagreement == nil && !unchecked
+                && manualPurchaseMatches.isEmpty && !manualPurchaseWasSeparated
                 && (row.kind != "expense" || bigFrom != nil) && row.currency == home
             let usual = row.categoryID == nil ? learning.result(for: row.merchant ?? row.counterparty ?? "", threshold: learnAfter).suggestedCategoryID : nil
             let salarySuggestion = incomingBankDraft && SalarySourceMatcher.matches(row.counterparty, learnedKeys: learnedSalarySources)
@@ -178,14 +260,19 @@ extension AppMoneyService {
             let kindText: String = salarySuggestion ? "راتب مقترح" : (Self.kindLabels[row.kind] ?? "حركة")
             let usualName: String? = usual.flatMap { id in categories.first { $0.id == id }?.name }
             drafts.append(.init(id: row.id, sender: message?.sender ?? "", title: titleText,
+                merchantName: row.merchant ?? row.counterparty,
                 kindLabel: kindText, payment: cardName(row.cardID) ?? accountName(row.fromAccountID ?? row.toAccountID),
-                amountMinor: row.amountMinor, currency: row.currency, direction: dir, possibleDuplicate: row.reviewState == "possibleDuplicate",
+                amountMinor: row.amountMinor, currency: row.currency, homeCurrency: row.homeCurrency, direction: dir,
+                possibleDuplicate: row.reviewState == "possibleDuplicate" || !manualPurchaseMatches.isEmpty,
                 note: note, clear: clear, at: row.eventAt, categoryID: row.categoryID, categoryName: categories.first { $0.id == row.categoryID }?.name,
                 canCategorize: ["expense", "fee", "withdrawal"].contains(row.kind) && !categories.isEmpty, isSalary: row.kind == "salary",
                 isIncomingBankDraft: incomingBankDraft, isSalarySuggestion: salarySuggestion,
                 isBigExpense: big && row.kind == "expense" && !row.ignoredFromBudget && row.obligationID == nil, needsRate: needsRate,
+                printedHomeEquivalentMinor: printedHomeEquivalentMinor, printedFinalHomeTotalMinor: printedFinalHomeTotalMinor,
                 suggestedCategoryID: usual, suggestedCategoryName: usualName, disagreement: disagreement, amountUnchecked: unchecked, refund: refundLink,
-                needsInstalmentLink: row.kind == "repayment" && row.installmentID == nil))
+                needsInstalmentLink: row.kind == "repayment" && row.installmentID == nil,
+                manualPurchaseMatches: manualPurchaseMatches, manualPurchaseArrivalUnknown: manualPurchaseArrivalUnknown,
+                manualPurchaseWasSeparated: manualPurchaseWasSeparated))
         }
         drafts.sort { $0.clear == $1.clear ? $0.at > $1.at : !$0.clear }
         var statementCards: [MoneyMessageStatement] = []

@@ -25,6 +25,12 @@ struct QuranHomeView: View {
     @State private var timedSession: TimedSession?
     @State private var busy = false
     @State private var wholeStep: QuranUIStep?
+    @State private var wholeCompletionNextStep: QuranUIStep?
+    @State private var wholeCompletionReachedKhatm = false
+    @State private var wholeCompletionKhatmaPending = false
+    @State private var sessionKhatmaPending = false
+    @State private var showWholeCompletionChoice = false
+    @State private var showWholeKhatmaMoment = false
     /// A refresh asked for while another operation runs is replayed once it ends, so the home never stays stale.
     @State private var refreshPending = false
     @State private var refreshAfterMaintenance = false
@@ -219,6 +225,45 @@ struct QuranHomeView: View {
             }
             Button("إلغاء", role: .cancel) { wholeStep = nil }
         } message: { Text("يُسجَّل التقدير نفسه لكل وجه من الورد.") }
+        .confirmationDialog("انتهى الورد", isPresented: $showWholeCompletionChoice, titleVisibility: .visible) {
+            if let step = wholeCompletionNextStep {
+                Button("تابع " + step.title) {
+                    let reachedKhatm = wholeCompletionReachedKhatm
+                    wholeCompletionNextStep = nil
+                    wholeCompletionReachedKhatm = false
+                    run {
+                        do {
+                            let started = try await beginSession(step)
+                            sessionKhatmaPending = reachedKhatm
+                            active = started
+                        } catch {
+                            if reachedKhatm {
+                                wholeCompletionKhatmaPending = true
+                                showDayClose = true
+                            }
+                            throw error
+                        }
+                    }
+                }
+                .accessibilityIdentifier("quran-continue-next-step")
+            }
+            Button("اكتفِ الآن") {
+                wholeCompletionNextStep = nil
+                wholeCompletionKhatmaPending = wholeCompletionReachedKhatm
+                wholeCompletionReachedKhatm = false
+                showDayClose = true
+            }
+                .accessibilityIdentifier("quran-stop-after-step")
+        } message: {
+            if let step = wholeCompletionNextStep { Text("الخطوة التالية: " + step.title) }
+        }
+        .onChange(of: showWholeCompletionChoice) { wasPresented, isPresented in
+            guard wasPresented, !isPresented, wholeCompletionNextStep != nil else { return }
+            wholeCompletionNextStep = nil
+            wholeCompletionKhatmaPending = wholeCompletionReachedKhatm
+            wholeCompletionReachedKhatm = false
+            showDayClose = true
+        }
         .refreshesAtMadarDay(service.app) { if active == nil { run(refresh: true) { try await refresh() } } }
         .onChange(of: readyIncomingRoute, initial: true) { _, route in
             guard let route else { return }
@@ -265,13 +310,31 @@ struct QuranHomeView: View {
                 .environment(\.layoutDirection, .rightToLeft)
             }
         }
-        .fullScreenCover(item: $active, onDismiss: { run(refresh: true) { try await refresh() } }) { initial in
+        .fullScreenCover(item: $active, onDismiss: {
+            sessionKhatmaPending = false
+            run(refresh: true) { try await refresh() }
+        }) { initial in
             let timedGoal = timedSession?.draftID == initial.id ? timedSession?.goal : nil
-            QuranHomeSessionFlow(service: service, state: initial, timedGoal: timedGoal, close: { active = nil })
+#if DEBUG
+            let khatmaPending = sessionKhatmaPending || ProcessInfo.processInfo.environment["MADAR_UI_QURAN_KHATMA_PENDING_ON_START"] == "1"
+#else
+            let khatmaPending = sessionKhatmaPending
+#endif
+            QuranHomeSessionFlow(service: service, state: initial, timedGoal: timedGoal, khatmaPending: khatmaPending, close: { active = nil })
                 .environment(\.roomTheme, theme).environment(\.layoutDirection, .rightToLeft)
         }
-        .fullScreenCover(isPresented: $showDayClose, onDismiss: { run(refresh: true) { try await refresh() } }) {
+        .fullScreenCover(isPresented: $showDayClose, onDismiss: {
+            if wholeCompletionKhatmaPending {
+                wholeCompletionKhatmaPending = false
+                showWholeKhatmaMoment = true
+            }
+            run(refresh: true) { try await refresh() }
+        }) {
             QuranDayCloseView(service: service, close: { showDayClose = false })
+                .environment(\.roomTheme, theme).environment(\.layoutDirection, .rightToLeft)
+        }
+        .sheet(isPresented: $showWholeKhatmaMoment) {
+            QuranKhatmaMomentSheet(service: service, close: { showWholeKhatmaMoment = false })
                 .environment(\.roomTheme, theme).environment(\.layoutDirection, .rightToLeft)
         }
         .fullScreenCover(item: $mushaf) { request in
@@ -827,8 +890,18 @@ struct QuranHomeView: View {
         wholeStep = nil
         guard let range = step.range else { return }
         run {
-            _ = try await service.finishWhole(stepID: step.id, range: range, grade: grade)
+            let result = try await service.finishWhole(stepID: step.id, range: range, grade: grade)
             try await refresh()
+            if case .completed(_, let reachedKhatm) = result {
+                wholeCompletionReachedKhatm = reachedKhatm
+                if let next {
+                    wholeCompletionNextStep = next
+                    showWholeCompletionChoice = true
+                } else {
+                    wholeCompletionKhatmaPending = reachedKhatm
+                    showDayClose = true
+                }
+            }
         }
     }
     private func run(refresh isRefresh: Bool = false, _ operation: @escaping @MainActor () async throws -> Void) {

@@ -57,7 +57,7 @@ struct MoneyExpenseView: View {
             // A category the user picked for this purchase stays; only a suggestion follows the merchant.
             guard categorySource != "manual" else { return }
             categoryID = nil; categorySource = nil
-            if let learning = reading?.merchantLearning(for: value), let suggested = learning.suggestedCategoryID {
+            if let suggested = reading?.suggestedCategory(for: value) {
                 categoryID = suggested; categorySource = "learned"
             }
         })
@@ -471,7 +471,7 @@ struct MoneyExpenseView: View {
             // A seeded amount was typed before the reading knew the trip's currency.
             if amountCurrency != nil { amountCurrency = inputCurrency }
             if let id = r.tripEnvelopeID { envelopeID = id; share = .envelope }
-            if let suggestion = currentMerchantLearning?.suggestedCategoryID, categorySource != "manual" {
+            if let suggestion = r.suggestedCategory(for: merchant), categorySource != "manual" {
                 categoryID = suggestion; categorySource = "learned"
             }
         }

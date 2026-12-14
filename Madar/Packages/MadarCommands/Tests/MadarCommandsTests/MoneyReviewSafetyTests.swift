@@ -105,6 +105,144 @@ import MadarMoney
         #expect(try await s.run("money.confirmTransaction", ["id": .string(id.uuidString)]).reason == "amountUnchecked")
     }
 
+    @Test func aPrintedEquivalentAndSeparateFeeStayOutsideTheConfirmedHomeTotal() async throws {
+        let s = try Store(); try await s.setup()
+        try await s.ingest("شراء مدى Apple Pay\nبطاقة *3333\n20 USD بما يعادل 74 SAR\nرسوم 2 SAR\n2026-10-16 12:00")
+        let row = try s.draft()
+        let message = try #require(try ModelContext(s.container).fetch(FetchDescriptor<BankMessage>()).first)
+        let printed = try #require(message.parsedJSON.flatMap { try? JSONDecoder().decode(MoneyParsedFields.self, from: $0) })
+        #expect(printed.statedHomeMinor == 7_400 && printed.statedHomeIsFinal == false)
+        #expect(printed.feeMinor == 200)
+        #expect(row.amountMinor == 2_000 && row.currency == "USD")
+        #expect(row.homeAmountMinor == 0 && row.rateAtTime == nil, "An equivalent is not treated as the settled debit.")
+        #expect(try MoneyDraftRecheck.review(in: ModelContext(s.container)).isEmpty)
+        let confirmation = try await s.run("money.confirmTransaction", ["id": .string(row.id.uuidString)])
+        #expect(confirmation.reason == "missingRate", "status=\(confirmation.status.rawValue), reason=\(confirmation.reason ?? "nil")")
+    }
+
+    @Test func aLegacyEquivalentStoredAsTheFinalChargeMustBeReviewedAndReset() async throws {
+        let s = try Store(); try await s.setup()
+        try await s.ingest("شراء مدى Apple Pay\nبطاقة *3333\n20 USD بما يعادل 74 SAR\nرسوم 2 SAR\n2026-10-16 12:00")
+        let id = try s.draft().id
+        try s.store { row, _ in row.homeAmountMinor = 7_400; row.rateAtTime = "3.7"; row.rateSource = "message" }
+        let issue = try #require(try MoneyDraftRecheck.review(in: ModelContext(s.container))[id]?.disagreement)
+        #expect(issue.homeAmountNeedsReview && issue.printedHomeIsOnlyEquivalent && issue.adoptable)
+        #expect(try await s.run("money.confirmTransaction", ["id": .string(id.uuidString)]).reason == "amountDisputed")
+        #expect(try await s.run("money.confirmTransaction", ["id": .string(id.uuidString),
+            "rateAtTime": .string("3.7")]).reason == "amountDisputed",
+            "A caller-supplied rate cannot bypass the stale-equivalent review.")
+
+        #expect(try await s.run("money.adoptReading", ["id": .string(id.uuidString)]).status == .applied)
+        let adopted = try s.draft()
+        #expect(adopted.amountMinor == 2_000 && adopted.homeAmountMinor == 0 && adopted.rateAtTime == nil && adopted.rateSource == nil)
+        let confirmation = try await s.run("money.confirmTransaction", ["id": .string(id.uuidString)])
+        #expect(confirmation.reason == "missingRate", "status=\(confirmation.status.rawValue), reason=\(confirmation.reason ?? "nil")")
+    }
+
+    @Test func anExplicitTotalDebitedIsUsedAsTheFinalHomeCharge() async throws {
+        let s = try Store(); try await s.setup()
+        try await s.ingest("شراء مدى Apple Pay\nبطاقة *3333\n20 USD\nإجمالي المبلغ المخصوم 74 SAR\nرسوم 2 SAR\n2026-10-16 12:00")
+        let row = try s.draft()
+        let message = try #require(try ModelContext(s.container).fetch(FetchDescriptor<BankMessage>()).first)
+        let printed = try #require(message.parsedJSON.flatMap { try? JSONDecoder().decode(MoneyParsedFields.self, from: $0) })
+        #expect(printed.statedHomeMinor == 7_400 && printed.statedHomeIsFinal == true)
+        #expect(row.homeAmountMinor == 7_400 && row.rateSource == "message")
+        let confirmation = try await s.run("money.confirmTransaction", ["id": .string(row.id.uuidString)])
+        #expect(confirmation.status == .applied, "status=\(confirmation.status.rawValue), reason=\(confirmation.reason ?? "nil")")
+    }
+
+    @Test func localFinalChargeIncludesFeesOnceAndConflictingLocalTotalsStayUnconfirmed() async throws {
+        let s = try Store(); try await s.setup()
+        try await s.ingest("شراء مدى Apple Pay\nبطاقة *3333\n100.00 SAR\nTotal amount debited: 102.00 SAR\nFees: 2.00 SAR\n2026-10-16 12:00")
+        let local = try s.draft()
+        #expect(local.amountMinor == 10_000 && local.homeAmountMinor == 10_200)
+        #expect(local.rateSource == "message" && local.rateAtTime == nil)
+        #expect(try await s.run("money.confirmTransaction", ["id": .string(local.id.uuidString)]).status == .applied)
+        let allocations = try ModelContext(s.container).fetch(FetchDescriptor<Allocation>()).filter { $0.transactionID == local.id && $0.deletedAt == nil }
+        #expect(allocations.reduce(0) { $0 + $1.amountMinor } == -10_200)
+
+        let conflictStore = try Store(); try await conflictStore.setup()
+        try await conflictStore.ingest("شراء مدى Apple Pay\nبطاقة *3333\n100.00 SAR\nTotal charged: 102.00 SAR\nTotal amount debited: 103.00 SAR\n2026-10-16 12:00")
+        let conflicting = try conflictStore.draft()
+        let issue = try #require(try MoneyDraftRecheck.review(in: ModelContext(conflictStore.container))[conflicting.id]?.disagreement)
+        #expect(issue.finalHomeTotalConflict && !issue.adoptable)
+        #expect(try await conflictStore.run("money.confirmTransaction", ["id": .string(conflicting.id.uuidString)]).reason == "amountDisputed")
+        #expect(try conflictStore.draft().reviewState == "needsLook")
+    }
+
+    @Test func conflictingExplicitFinalTotalsStayUnresolvedAndCannotBeAdoptedOrConfirmed() async throws {
+        let s = try Store(); try await s.setup()
+        try await s.ingest("شراء 20 USD\nTotal charged: 74 SAR\nTotal amount debited: 77 SAR\n2026-10-16 12:00")
+        let row = try s.draft()
+        let context = ModelContext(s.container)
+        let message = try #require(context.fetch(FetchDescriptor<BankMessage>()).first)
+        let parsed = try #require(message.parsedJSON.flatMap { try? JSONDecoder().decode(MoneyParsedFields.self, from: $0) })
+        #expect(parsed.statedHomeTotalConflict == true)
+        #expect(parsed.conflictingStatedHomeTotals == [7_400, 7_700])
+        #expect(parsed.statedHomeMinor == nil && parsed.statedHomeIsFinal == false)
+
+        let issue = try #require(try MoneyDraftRecheck.review(in: context)[row.id]?.disagreement)
+        #expect(issue.finalHomeTotalConflict && !issue.adoptable)
+        #expect(issue.conflictingFinalHomeTotals == [7_400, 7_700])
+        #expect(try await s.run("money.adoptReading", ["id": .string(row.id.uuidString)]).status == .rejected)
+        #expect(try await s.run("money.confirmTransaction", ["id": .string(row.id.uuidString)]).reason == "amountDisputed")
+        #expect(try s.draft().reviewState == "needsLook" && s.draft().homeAmountMinor == 0)
+    }
+
+    @Test func aNewExplicitHomeTotalDisputesAStoredTripConversion() async throws {
+        let s = try Store(); try await s.setup()
+        try await s.ingest("شراء مدى Apple Pay\nبطاقة *3333\n20 USD\nإجمالي المبلغ المخصوم 77 SAR\n2026-10-16 12:00")
+        let id = try s.draft().id
+        try s.store { row, _ in row.homeAmountMinor = 7_500; row.rateAtTime = "3.75"; row.rateSource = "trip" }
+
+        let issue = try #require(try MoneyDraftRecheck.review(in: ModelContext(s.container))[id]?.disagreement)
+        #expect(issue.homeAmountNeedsReview && !issue.printedHomeIsOnlyEquivalent && issue.adoptable)
+        #expect(try await s.run("money.confirmTransaction", ["id": .string(id.uuidString)]).reason == "amountDisputed")
+        #expect(try await s.run("money.adoptReading", ["id": .string(id.uuidString)]).status == .applied)
+        #expect(try s.draft().homeAmountMinor == 7_700 && s.draft().rateSource == "message")
+    }
+
+    @Test func aMatchingExplicitHomeTotalStillReplacesAStaleTripRateSource() async throws {
+        let s = try Store(); try await s.setup()
+        try await s.ingest("شراء مدى Apple Pay\nبطاقة *3333\n20 USD\nإجمالي المبلغ المخصوم 75 SAR\n2026-10-16 12:00")
+        let id = try s.draft().id
+        try s.store { row, _ in row.homeAmountMinor = 7_500; row.rateAtTime = "3.75"; row.rateSource = "trip" }
+
+        let issue = try #require(try MoneyDraftRecheck.review(in: ModelContext(s.container))[id]?.disagreement)
+        #expect(issue.homeAmountNeedsReview && !issue.printedHomeIsOnlyEquivalent && issue.adoptable)
+        #expect(try await s.run("money.confirmTransaction", ["id": .string(id.uuidString)]).reason == "amountDisputed")
+        #expect(try await s.run("money.adoptReading", ["id": .string(id.uuidString)]).status == .applied)
+        #expect(try s.draft().homeAmountMinor == 7_500 && s.draft().rateSource == "message")
+    }
+
+    @Test func confirmationCannotReplaceAnExplicitFinalTotalWithAPayloadRate() async throws {
+        let s = try Store(); try await s.setup()
+        try await s.ingest("شراء مدى Apple Pay\nبطاقة *3333\n20 USD\nإجمالي المبلغ المخصوم 74 SAR\n2026-10-16 12:00")
+        let id = try s.draft().id
+
+        let refused = try await s.run("money.confirmTransaction", ["id": .string(id.uuidString), "rateAtTime": .string("3.9")])
+        #expect(refused.status == .rejected && refused.reason == "amountDisputed")
+        #expect(try s.draft().homeAmountMinor == 7_400 && s.draft().rateSource == "message")
+    }
+
+    @Test func confirmationCannotReplaceALocalExplicitFinalTotalWithAPayloadRate() async throws {
+        let s = try Store(); try await s.setup()
+        try await s.ingest("شراء مدى Apple Pay\nبطاقة *3333\n100.00 SAR\nإجمالي المبلغ المخصوم 102.00 SAR\n2026-10-16 12:00")
+        let id = try s.draft().id
+
+        let refused = try await s.run("money.confirmTransaction", ["id": .string(id.uuidString), "rateAtTime": .string("1.0")])
+        #expect(refused.status == .rejected && refused.reason == "amountDisputed")
+        #expect(try s.draft().homeAmountMinor == 10_200 && s.draft().rateSource == "message")
+    }
+
+    @Test func rereadReplacesAnOldEquivalentAndCopiesItsFinalMarkerTogether() throws {
+        let old = MoneyParsedFields(BankMessageParser.parse("شراء 20 USD\nبما يعادل 74 SAR", timeZone: TimeZone(identifier: "Asia/Riyadh")!, homeCurrency: "SAR"))
+        let fresh = MoneyParsedFields(BankMessageParser.parse("شراء 20 USD\nإجمالي المبلغ المخصوم 77 SAR", timeZone: TimeZone(identifier: "Asia/Riyadh")!, homeCurrency: "SAR"))
+        let merged = old.fillingPrintedExtras(from: fresh)
+        #expect(old.statedHomeMinor == 7_400 && old.statedHomeIsFinal == false)
+        #expect(merged.statedHomeMinor == 7_700 && merged.statedHomeIsFinal == true)
+    }
+
     @Test func aMatchingDraftAndAManualDraftStillConfirm() async throws {
         let s = try Store(); try await s.setup(); try await s.ingest(Self.purchase)
         let id = try s.draft().id

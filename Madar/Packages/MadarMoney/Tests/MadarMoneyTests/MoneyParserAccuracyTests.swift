@@ -104,11 +104,74 @@ struct MoneyParserAccuracyTests {
         #expect(parsed.amountMinor == 2500)
         #expect(parsed.currency == "QAR")
         #expect(parsed.statedHomeMinor == 2575)
+        #expect(parsed.statedHomeIsFinal == false)
     }
 
     @Test func equivalentOnItsOwnLineStillWorks() {
         let parsed = parse("شراء 25 QAR\nبما يعادل 25.75 SAR", home: "SAR")
         #expect(parsed.statedHomeMinor == 2575)
+        #expect(parsed.statedHomeIsFinal == false)
+    }
+
+    @Test func onlyAnExplicitTotalDebitedLabelIsASettledHomeAmount() {
+        let parsed = parse("شراء 20 USD\nإجمالي المبلغ المخصوم 74 SAR\nرسوم 2 SAR", home: "SAR")
+        #expect(parsed.amountMinor == 2_000)
+        #expect(parsed.currency == "USD")
+        #expect(parsed.statedHomeMinor == 7_400)
+        #expect(parsed.statedHomeIsFinal)
+
+        let equivalent = parse("شراء 20 USD (74 SAR)\nرسوم 2 SAR", home: "SAR")
+        #expect(equivalent.statedHomeMinor == 7_400)
+        #expect(equivalent.statedHomeIsFinal == false)
+    }
+
+    @Test func pendingTotalDoesNotBorrowTheBalanceOrFeeAsItsAmount() {
+        let balance = parse("شراء 20 USD\nTotal charged: pending, Balance: 900 SAR", home: "SAR")
+        #expect(balance.amountMinor == 2_000 && balance.currency == "USD")
+        #expect(balance.statedHomeMinor == nil && !balance.statedHomeIsFinal)
+
+        let fee = parse("شراء 20 USD\nTotal charged: pending, Fees: 2 SAR", home: "SAR")
+        #expect(fee.amountMinor == 2_000 && fee.currency == "USD")
+        #expect(fee.statedHomeMinor == nil && !fee.statedHomeIsFinal)
+
+        let limit = parse("شراء 20 USD\nTotal charged: pending, Available limit: 900 SAR", home: "SAR")
+        #expect(limit.amountMinor == 2_000 && limit.currency == "USD")
+        #expect(limit.statedHomeMinor == nil && !limit.statedHomeIsFinal)
+        #expect(limit.availableLimitMinor == 90_000)
+
+        let unknownField = parse("شراء 20 USD\nTotal charged: pending, Rewards: 900 SAR", home: "SAR")
+        #expect(unknownField.amountMinor == 2_000 && unknownField.currency == "USD")
+        #expect(unknownField.statedHomeMinor == nil && !unknownField.statedHomeIsFinal)
+
+        let repeated = parse("شراء 20 USD\nTotal charged: pending, Available limit: 900 SAR, Total charged: 77 SAR", home: "SAR")
+        #expect(repeated.amountMinor == 2_000 && repeated.currency == "USD")
+        #expect(repeated.statedHomeMinor == 7_700 && repeated.statedHomeIsFinal)
+    }
+
+    @Test func conflictingExplicitFinalTotalsAreNeverResolvedByTakingTheFirst() {
+        let conflict = parse("شراء 20 USD\nTotal charged: 74 SAR\nTotal amount debited: 77 SAR", home: "SAR")
+        #expect(conflict.amountMinor == 2_000 && conflict.currency == "USD")
+        #expect(conflict.statedHomeTotalConflict)
+        #expect(conflict.conflictingStatedHomeTotals == [7_400, 7_700])
+        #expect(conflict.statedHomeMinor == nil && !conflict.statedHomeIsFinal)
+
+        let repeated = parse("شراء 20 USD\nTotal charged: 77 SAR\nTotal amount debited: 77 SAR", home: "SAR")
+        #expect(!repeated.statedHomeTotalConflict)
+        #expect(repeated.statedHomeMinor == 7_700 && repeated.statedHomeIsFinal)
+
+        let totalBeforePurchaseAmount = parse("شراء مدى\nTotal charged: 74 SAR\n20 USD\nTotal amount debited: 77 SAR", home: "SAR")
+        #expect(totalBeforePurchaseAmount.statedHomeTotalConflict)
+        #expect(totalBeforePurchaseAmount.conflictingStatedHomeTotals == [7_400, 7_700])
+        #expect(totalBeforePurchaseAmount.statedHomeMinor == nil)
+
+        let localConflict = parse("شراء مدى\n100 SAR\nTotal charged: 102 SAR\nTotal amount debited: 103 SAR", home: "SAR")
+        #expect(localConflict.currency == "SAR" && localConflict.amountMinor == 10_000)
+        #expect(localConflict.statedHomeTotalConflict)
+        #expect(localConflict.statedHomeMinor == nil)
+
+        let localFinal = parse("شراء مدى\n100 SAR\nTotal amount debited: 102 SAR", home: "SAR")
+        #expect(!localFinal.statedHomeTotalConflict)
+        #expect(localFinal.statedHomeMinor == 10_200 && localFinal.statedHomeIsFinal)
     }
 
     // MARK: A statement's minimum is not its debt

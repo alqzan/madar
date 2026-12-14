@@ -1,5 +1,6 @@
 import XCTest
 import MadarCore
+import MadarData
 import MadarPrayer
 @testable import Madar
 
@@ -48,5 +49,27 @@ import MadarPrayer
         let insideResidency = try! ActivePlace(latitude: 25.10, longitude: 51.40, timeZoneID: "Asia/Qatar") // about 20 km away
         XCTAssertTrue(TravelRule.declined(near: insideResidency, thresholdKm: 80), "no second question inside the residency")
         XCTAssertFalse(TravelRule.declined(near: riyadh, thresholdKm: 80), "leaving the radius releases the answer")
+    }
+
+    func testTripMapUsesOnlyValidStopsFromTheSelectedJourney() {
+        let first = Trip(); first.city = "لندن"; first.country = "GB"; first.lat = 51.5074; first.lon = -0.1278
+        first.tzID = "Europe/London"; first.start = Date(timeIntervalSince1970: 1_800_000_000)
+        let second = Trip(); second.city = "تورنتو"; second.country = "CA"; second.lat = 43.6532; second.lon = -79.3832
+        second.tzID = "America/Toronto"; second.start = Date(timeIntervalSince1970: 1_800_086_400); second.journeyID = first.id
+        let missing = Trip(); missing.city = "الدوحة"; missing.country = "QA"; missing.lat = 0; missing.lon = 0; missing.tzID = "Asia/Qatar"
+        missing.start = Date(timeIntervalSince1970: 1_800_172_800); missing.journeyID = first.id
+        let invalid = Trip(); invalid.city = "إحداثيات غير صالحة"; invalid.lat = 100; invalid.lon = 20
+        invalid.tzID = "Asia/Qatar"; invalid.start = Date(); invalid.journeyID = first.id
+        let oneZeroAxis = Trip(); oneZeroAxis.city = "الدوحة"; oneZeroAxis.country = "QA"; oneZeroAxis.lat = 0; oneZeroAxis.lon = 51.5310
+        oneZeroAxis.tzID = "Asia/Qatar"; oneZeroAxis.start = Date(timeIntervalSince1970: 1_800_259_200); oneZeroAxis.journeyID = first.id
+        let otherJourney = Trip(); otherJourney.city = "الدوحة"; otherJourney.country = "QA"; otherJourney.lat = 25.2854; otherJourney.lon = 51.5310
+        otherJourney.tzID = "Asia/Qatar"; otherJourney.start = Date()
+
+        let stops = BahwTripMapStop.journeyStops(in: [first, second, missing, invalid, oneZeroAxis, otherJourney], containing: second.id)
+        XCTAssertEqual(stops.map(\.id), [first.id, second.id, oneZeroAxis.id])
+        XCTAssertEqual(stops.map(\.name), ["لندن", "تورنتو", "الدوحة"])
+        XCTAssertEqual(stops.last?.latitude, 25.2854, "The map uses the catalog city center, never the saved device fix.")
+        XCTAssertEqual(stops.last?.longitude, 51.5310)
+        XCTAssertTrue(BahwTripMapStop.journeyStops(in: [otherJourney], containing: UUID()).isEmpty)
     }
 }

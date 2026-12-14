@@ -25,6 +25,7 @@ struct DiaryHubView: View {
     @AppStorage("diary.archive.view") private var savedView = "calendar"
     @State private var railYear: Int?
     @State private var reader: GregorianDay?
+    @State private var readerPhotoID: String?
     @State private var returnToRoomAfterReaderDismiss = false
     @State private var travelDays: Set<GregorianDay> = []
     @State private var searchOpen = false
@@ -174,14 +175,14 @@ struct DiaryHubView: View {
                     bookOpen = false
                     exportOpen = false
                 }
-                .sheet(isPresented: Binding(get: { reader != nil }, set: { if !$0 { reader = nil } }), onDismiss: {
+                .sheet(isPresented: Binding(get: { reader != nil }, set: { if !$0 { reader = nil; readerPhotoID = nil } }), onDismiss: {
                     guard returnToRoomAfterReaderDismiss else { return }
                     returnToRoomAfterReaderDismiss = false
                     onReturnToToday?()
                     dismiss()
                 }) {
                     if let reader {
-                        DiaryDayView(app: app, day: reader, onReturnToToday: {
+                        DiaryDayView(app: app, day: reader, initialPhotoID: readerPhotoID, onReturnToToday: {
                             returnToRoomAfterReaderDismiss = true
                             self.reader = nil
                         }, showsNavigationTools: false).environment(\.roomTheme, theme).madarSheetErrorAlert(app)
@@ -586,7 +587,7 @@ struct DiaryHubView: View {
                     Section {
                         LazyVGrid(columns: columns, spacing: 3) {
                             ForEach(group.items, id: \.id) { item in
-                                Button { reader = item.day } label: {
+                                Button { readerPhotoID = item.id.uuidString; reader = item.day } label: {
                                     Color.clear.aspectRatio(1, contentMode: .fit).overlay {
                                         DiaryArchiveThumbnail(service: service, id: item.id, maxPixel: 240, placeholderHeight: 0, fallback: AnyView(theme.surface)) { photo in
                                             photo.resizable().scaledToFill()

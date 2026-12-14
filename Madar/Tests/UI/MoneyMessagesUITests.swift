@@ -14,6 +14,107 @@ import UIKit
     private func waitForLabel(_ element: XCUIElement, _ part: String, timeout: TimeInterval = 10) -> Bool {
         XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", part), object: element)], timeout: timeout) == .completed
     }
+    private func openMoneyInbox(_ app: XCUIApplication) {
+        let tab = app.buttons["tab-customize"]; XCTAssertTrue(tab.waitForExistence(timeout: 20)); tab.tap()
+        let search = app.textFields["settings-search"]; XCTAssertTrue(search.waitForExistence(timeout: 10)); search.tap(); search.typeText("المال")
+        let money = app.buttons["money-open"]; XCTAssertTrue(money.waitForExistence(timeout: 5)); money.tap()
+        let tray = app.descendants(matching: .any)["money-pending"]; XCTAssertTrue(tray.waitForExistence(timeout: 10)); tray.tap()
+        XCTAssertTrue(app.staticTexts["money-messages-title"].waitForExistence(timeout: 10))
+    }
+    private func openMoneyInboxFromLobby(_ app: XCUIApplication) {
+        let customize = app.buttons["tab-customize"]; XCTAssertTrue(customize.waitForExistence(timeout: 20)); customize.tap()
+        let search = app.textFields["settings-search"]; XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap(); search.typeText("bahw.smartPresence")
+        let present = app.buttons["option-bahw.smartPresence-present"]
+        XCTAssertTrue(present.waitForExistence(timeout: 10), app.debugDescription); present.tap()
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: present)
+        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 10), .completed, app.debugDescription)
+        let tab = app.buttons["tab-foundation"]; XCTAssertTrue(tab.waitForExistence(timeout: 20)); tab.tap()
+        let later = app.buttons["bahw-attention-primary"]
+        if later.waitForExistence(timeout: 4) { later.tap() }
+        let suggestion = app.buttons["bahw-suggestion-money"]
+        for _ in 0..<8 where !suggestion.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(suggestion.isHittable, app.debugDescription); suggestion.tap()
+        XCTAssertTrue(app.staticTexts["money-messages-title"].waitForExistence(timeout: 10))
+    }
+
+    func testForeignFinalBankTotalStaysHiddenUntilMoneyReveal() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_MONEY_FIXTURE": "finalTotalHidden",
+            "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-16T20:00:00+03:00"]
+        app.launch(); openMoneyInbox(app)
+
+        let finalTotal = app.staticTexts["money-draft-final-home-total"]
+        for _ in 0..<8 where !finalTotal.exists { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(finalTotal.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(app.staticTexts["money-draft-home-equivalent-estimate"].exists, "A final bank total must not be labelled as an estimate")
+        XCTAssertTrue(finalTotal.label.contains("•••"), finalTotal.label)
+        XCTAssertFalse(finalTotal.label.contains("٧٧") || finalTotal.label.contains("77"), finalTotal.label)
+        shot(app, "MoneyMessages-ForeignFinalTotal-Hidden-L")
+
+        let reveal = app.buttons["money-messages-reveal"]
+        for _ in 0..<8 where !reveal.isHittable { app.swipeDown(velocity: .fast) }
+        XCTAssertTrue(reveal.isHittable, app.debugDescription)
+        reveal.tap()
+        let shown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", "٧٧", "77"), object: finalTotal)
+        XCTAssertEqual(XCTWaiter.wait(for: [shown], timeout: 5), .completed, finalTotal.label)
+        XCTAssertTrue(finalTotal.label.contains("الإجمالي النهائي المطبوع من البنك"), finalTotal.label)
+        shot(app, "MoneyMessages-ForeignFinalTotal-Revealed-L")
+    }
+
+    func testManualBankPurchaseOffersLinkOrSeparateDecision() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_MONEY_FIXTURE": "manualMatch",
+            "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-16T20:00:00+03:00"]
+        app.launch(); openMoneyInboxFromLobby(app)
+        let draft = app.descendants(matching: .any)["money-draft-مخبز الحي"].firstMatch
+        XCTAssertTrue(draft.staticTexts["money-draft-manual-match-prompt"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(draft.staticTexts["money-draft-manual-match-detail"].exists, app.debugDescription)
+        shot(app, "MoneyManualMatch-Question-L")
+        let link = draft.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "money-draft-link-manual-")).firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 5), app.debugDescription); link.tap()
+        XCTAssertTrue(draft.waitForNonExistence(timeout: 10), "Linking should keep the confirmed manual row and remove the imported draft")
+        let undo = app.buttons["undo-button"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "The inbox must expose the reversible match decision")
+        XCTAssertTrue(undo.isHittable, "The inbox undo must sit above the room switcher")
+        shot(app, "MoneyManualMatch-Linked-Undo-L")
+        undo.tap()
+        let restoredDraft = app.descendants(matching: .any)["money-draft-مخبز الحي"].firstMatch
+        XCTAssertTrue(restoredDraft.staticTexts["money-draft-manual-match-prompt"].waitForExistence(timeout: 10), "Undo restores the pending bank question")
+
+        app.terminate()
+        app.launchEnvironment["MADAR_UI_STORE_ID"] = UUID().uuidString
+        app.launch()
+        openMoneyInbox(app)
+        let separateDraft = app.descendants(matching: .any)["money-draft-مخبز الحي"].firstMatch
+        XCTAssertTrue(separateDraft.staticTexts["money-draft-manual-match-prompt"].waitForExistence(timeout: 10), app.debugDescription)
+        let separate = separateDraft.buttons["money-draft-keep-both"]
+        XCTAssertTrue(separate.waitForExistence(timeout: 5), app.debugDescription); separate.tap()
+        XCTAssertTrue(separateDraft.staticTexts["money-draft-manual-match-separated"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(separateDraft.staticTexts["money-draft-manual-match-prompt"].exists)
+        shot(app, "MoneyManualMatch-Separate-L")
+    }
+
+    func testManualPurchaseLinkIsBlockedWhenTheFinalBankTotalConflicts() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_MONEY_FIXTURE": "manualMatchFinalConflict",
+            "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-16T20:00:00+03:00"]
+        app.launch(); openMoneyInboxFromLobby(app)
+        let draft = app.descendants(matching: .any)["money-draft-مخبز الحي"].firstMatch
+        let conflict = draft.staticTexts["money-draft-manual-match-final-conflict"]
+        XCTAssertTrue(conflict.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(conflict.label.contains("77") || conflict.label.contains("٧٧"), conflict.label)
+        XCTAssertTrue(conflict.label.contains("75") || conflict.label.contains("٧٥"), conflict.label)
+        let link = draft.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "money-draft-link-manual-")).firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(link.isEnabled, "A conflicting explicit final total cannot be hidden by linking the manual row.")
+        XCTAssertTrue(draft.buttons["money-draft-keep-both"].isEnabled, app.debugDescription)
+        shot(app, "MoneyManualMatch-FinalTotalConflict-L")
+    }
 
     private func localCorpusSamples() throws -> [LocalCorpusLine] {
         guard ProcessInfo.processInfo.environment["MADAR_TEST_OWNER_BANK_CORPUS"] == "1" else {
@@ -56,9 +157,13 @@ import UIKit
         XCTAssertTrue(chip.waitForExistence(timeout: 10), app.debugDescription)
         for _ in 0..<7 where !chip.isHittable { app.swipeUp(velocity: .slow) }
         chip.tap()
-        let perPurchase = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "لهذه العملية فقط")).firstMatch
+        let perPurchase = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "اختر فئة لهذه الحركة")).firstMatch
         XCTAssertTrue(perPurchase.waitForExistence(timeout: 5))
-        shot(app, "M5-category-choice-L")
+        let pin = app.switches["money-categorize-pin-merchant"]
+        XCTAssertTrue(pin.waitForExistence(timeout: 5), app.debugDescription)
+        shot(app, "M5-category-choice-before-pin-L")
+        pin.tap()
+        shot(app, "M5-category-choice-pinned-L")
         let grocery = app.buttons["money-categorize-بقالة"]
         XCTAssertTrue(grocery.waitForExistence(timeout: 5)); grocery.tap()
         let error = app.staticTexts["money-categorize-error"]

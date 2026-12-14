@@ -12,10 +12,24 @@ import MadarData
 
         let octoberEvents = bahwMonthTravelEvents([stamp], in: october)
         let novemberEvents = bahwMonthTravelEvents([stamp], in: november)
+        XCTAssertEqual(octoberEvents.map(\.tripID), [tripID])
+        XCTAssertEqual(novemberEvents.map(\.tripID), [tripID])
         XCTAssertEqual(octoberEvents.map(\.day), [arrival])
         XCTAssertEqual(octoberEvents.map(\.title), ["وصلت إلى الدوحة"])
         XCTAssertEqual(novemberEvents.map(\.day), [departure])
         XCTAssertEqual(novemberEvents.map(\.title), ["عدت من الدوحة"])
+    }
+
+    func testMonthKeepsMatchingPersonalDayAndHidesDuplicateTravelEvent() throws {
+        let arrival = try GregorianDay("2026-10-31"), departure = try GregorianDay("2026-11-01")
+        let stamp = DiaryTravelStamp(id: UUID(), city: "الدوحة", arrival: arrival, departure: departure)
+        let range = arrival...departure
+        let personalDay = BahwMonthEventMatch(day: arrival, title: "وصلت إلى الدوحة")
+
+        let events = bahwMonthTravelEvents([stamp], in: range, excluding: [personalDay])
+
+        XCTAssertEqual(events.map(\.day), [departure])
+        XCTAssertEqual(events.map(\.title), ["عدت من الدوحة"])
     }
 
     // §10: a write inside [trip.start, trip.end) is stamped in the trip zone; at or after end it is home again.

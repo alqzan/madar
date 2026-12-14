@@ -2,6 +2,18 @@ import SwiftUI
 import MadarCore
 import MadarDesign
 
+struct DiaryReadingPositionBookmark: Codable, Equatable {
+    let entryID: String?
+    let entryIndex: Int
+    let offsetY: Double
+
+    func targetEntryID(in entryIDs: [String]) -> String? {
+        if let entryID, entryIDs.contains(entryID) { return entryID }
+        guard !entryIDs.isEmpty else { return nil }
+        return entryIDs[min(max(entryIndex, 0), entryIDs.count - 1)]
+    }
+}
+
 /// Reading mode: a quiet full-screen page of the day as prose. No editing controls; swipe (RTL-correct, like a book) to the
 /// neighbouring days that have something written. The pager follows the layout direction, so right-to-left needs no special case.
 struct DiaryReadingView: View {
@@ -126,6 +138,8 @@ private struct DiaryReadingPage: View {
     @State private var labels: [String: DiaryPeriodLabel] = [:]
     @State private var failed = false
     @State private var readAttempt = 0
+    @State private var scrollPosition = ScrollPosition(idType: String.self)
+    @State private var restoredPosition = false
     private var service: AppDiaryService { .init(app: app) }
     private let body19 = Font.custom("thmanyahseriftext-Regular", size: 22, relativeTo: .body)
 
@@ -147,6 +161,7 @@ private struct DiaryReadingPage: View {
                     ForEach(flow, id: \.id) { line in
                         if let label = labels[line.id] { heading(label) }
                         entry(line, media: media[line.id] ?? [])
+                            .id(readingEntryID(line.id))
                     }
                     if flow.isEmpty && page.photo == nil {
                         Text("لم تُكتب سطور في هذا اليوم.").font(body19).foregroundStyle(theme.color("ink3Text"))
@@ -162,7 +177,13 @@ private struct DiaryReadingPage: View {
                 } else {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
                 }
-            }.padding(.horizontal, 26).padding(.bottom, 60).frame(maxWidth: 620).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollTargetLayout()
+            .padding(.horizontal, 26).padding(.bottom, 60).frame(maxWidth: 620).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollPosition($scrollPosition, anchor: .top)
+        .onScrollGeometryChange(for: CGFloat.self, of: \.contentOffset.y) { _, offsetY in
+            saveReadingPosition(offsetY: offsetY)
         }
         .accessibilityElement(children: .contain).accessibilityIdentifier("diary-reading-page-" + day.description)
         .task(id: "\(app.protectedDataAuthorized)-\(readAttempt)") {
@@ -173,11 +194,53 @@ private struct DiaryReadingPage: View {
                 try Task.checkCancellation()
                 guard app.protectedDataAuthorized else { return }
                 labels = service.periodLabels(for: loaded); page = loaded
+                restoredPosition = false
+                await Task.yield()
+                guard !Task.isCancelled, app.protectedDataAuthorized else { return }
+                restoreReadingPosition(in: loaded)
             } catch is CancellationError {
             } catch {
                 if !Task.isCancelled, app.protectedDataAuthorized { failed = true }
             }
         }
+    }
+
+    private func readingEntryID(_ id: String) -> String { "entry-" + id }
+
+    private var readingPositionKey: String {
+        #if DEBUG
+        let scope = ProcessInfo.processInfo.environment["MADAR_UI_STORE_ID"] ?? "local"
+        #else
+        let scope = "local"
+        #endif
+        return "notes.reading.position.\(scope).\(day.description)"
+    }
+
+    private func saveReadingPosition(offsetY: CGFloat) {
+        guard restoredPosition, let page else { return }
+        let ids = page.lines.map { readingEntryID($0.id) }
+        let visibleID = scrollPosition.viewID(type: String.self)
+        let index = visibleID.flatMap(ids.firstIndex(of:)) ?? 0
+        let bookmark = DiaryReadingPositionBookmark(entryID: visibleID, entryIndex: index, offsetY: Double(offsetY))
+        guard let data = try? JSONEncoder().encode(bookmark) else { return }
+        UserDefaults.standard.set(data, forKey: readingPositionKey)
+    }
+
+    private func restoreReadingPosition(in page: DiaryDisplayDay) {
+        let bookmark = UserDefaults.standard.data(forKey: readingPositionKey).flatMap {
+            try? JSONDecoder().decode(DiaryReadingPositionBookmark.self, from: $0)
+        }
+        let ids = page.lines.map { readingEntryID($0.id) }
+        if let bookmark, let targetID = bookmark.targetEntryID(in: ids) {
+            if bookmark.entryID == targetID {
+                scrollPosition.scrollTo(y: CGFloat(bookmark.offsetY))
+            } else {
+                scrollPosition.scrollTo(id: targetID, anchor: .top)
+            }
+        } else {
+            scrollPosition.scrollTo(edge: .top)
+        }
+        restoredPosition = true
     }
 
     private func heading(_ label: DiaryPeriodLabel) -> some View {

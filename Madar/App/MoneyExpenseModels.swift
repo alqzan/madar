@@ -71,9 +71,16 @@ struct MoneyExpenseReading {
     var tripEnvelopeID: UUID? = nil
     var merchantLearningIndex: MerchantCategoryLearning.Index = .empty
     var merchantLearningThreshold: Int = 3
+    /// Explicitly pinned categories keyed with the same normalization as bank merchant rules.
+    var pinnedMerchantCategories: [String: UUID] = [:]
 
     func merchantLearning(for name: String) -> MerchantCategoryLearning.Result {
         merchantLearningIndex.result(for: name, threshold: merchantLearningThreshold)
+    }
+    func suggestedCategory(for name: String) -> UUID? {
+        let key = MerchantKey.key(name)
+        guard !key.isEmpty else { return nil }
+        return pinnedMerchantCategories[key] ?? merchantLearning(for: name).suggestedCategoryID
     }
     /// The trip side of this reading, at the purchase time it was read for (review 02 ٩).
     var entryContext: ExpenseEntry.Context { .init(homeCurrency: currency, tripCurrency: tripCurrency, tripRate: tripRate, tripEnvelopeID: tripEnvelopeID) }
@@ -104,6 +111,15 @@ extension AppMoneyService {
             .filter { $0.deletedAt == nil && $0.mergedInto == nil }
             .sorted { $0.order == $1.order ? $0.name < $1.name : $0.order < $1.order }
         let liveCategoryIDs = Set(liveCategories.map(\.id))
+        var pinnedCategories: [String: UUID] = [:]
+        let merchantRules = try context.fetch(FetchDescriptor<MerchantRule>())
+            .filter { $0.deletedAt == nil && $0.mergedInto == nil }
+            .sorted { $0.updatedAt > $1.updatedAt }
+        for rule in merchantRules {
+            guard let categoryID = rule.categoryID, liveCategoryIDs.contains(categoryID) else { continue }
+            let key = MerchantKey.key(rule.pattern)
+            if !key.isEmpty, pinnedCategories[key] == nil { pinnedCategories[key] = categoryID }
+        }
         let learningSamples = confirmed.map { row in
             MerchantCategoryLearning.Sample(transactionID: row.id, merchant: row.merchant ?? row.counterparty,
                 categoryID: row.categoryID, categorySource: row.categorySource, kind: row.kind,
@@ -153,8 +169,9 @@ extension AppMoneyService {
             let rule = try repo.merchantRule(for: name)
             if rule?.ignore == true { return nil }
             let learning = learningIndex.result(for: name, threshold: learningThreshold)
-            return .init(name: name, categoryID: learning.suggestedCategoryID,
-                categorySource: learning.suggestedCategoryID == nil ? nil : "learned",
+            let pinned = pinnedCategories[MerchantKey.key(name)]
+            return .init(name: name, categoryID: pinned ?? learning.suggestedCategoryID,
+                categorySource: pinned == nil && learning.suggestedCategoryID == nil ? nil : "learned",
                 hasMultipleLearnedCategories: learning.hasMultipleQualifiedCategories,
                 methodID: entry.method.flatMap { id in methods.contains { $0.id == id } ? id : nil })
         }
@@ -174,6 +191,6 @@ extension AppMoneyService {
             merchants: merchants, categories: categories, recentCategoryIDs: recentCategories, envelopes: home.envelopes,
             cashCountedAtWithdrawal: try settingStore.value(for: "mal.cashWithdrawalAsSpend") == .bool(true),
             diaryOn: app.values["notes.autoLines"]?.object?["mal"] != .bool(false), nearby: nearby, tripCurrency: trip?.currency, tripRate: trip?.fxRateToHome, tripEnvelopeID: trip?.journeyKey,
-            merchantLearningIndex: learningIndex, merchantLearningThreshold: learningThreshold)
+            merchantLearningIndex: learningIndex, merchantLearningThreshold: learningThreshold, pinnedMerchantCategories: pinnedCategories)
     }
 }

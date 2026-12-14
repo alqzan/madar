@@ -29,6 +29,12 @@ public struct ParsedBankMessage: Equatable, Sendable {
     public var balanceMinor: Int?
     public var balanceCurrency: String?
     public var statedHomeMinor: Int?
+    /// True only when the message labels this as the final total debited in the home currency.
+    /// A bare equivalent or a parenthesized conversion is a display estimate, not a settled total.
+    public var statedHomeIsFinal = false
+    /// More than one distinct home-currency final total was explicitly printed. No total is chosen in this case.
+    public var statedHomeTotalConflict = false
+    public var conflictingStatedHomeTotals: [Int] = []
     /// The owner's own account tail when the message prints it apart from the card: the debited account of a purchase or
     /// outgoing transfer, the receiving account of an incoming transfer. Never inferred; nil when not printed.
     public var accountLast4: String?
@@ -328,7 +334,17 @@ public enum BankMessageParser {
         } else if let amount = firstAmount(t, exponents) {
             result.amountMinor = amount.minor; result.currency = amount.currency
         }
-        if let stated = labelledAmount(t, ["بما يعادل", "ما يعادل", "equivalent", "المبلغ بالريال"], exponents), stated.currency == homeCurrency, result.currency != homeCurrency {
+        let finalTotals = settledTotalAmounts(t, ["إجمالي المبلغ المخصوم", "إجمالي المخصوم", "Total amount debited", "Total charged"], exponents)
+            .filter { $0.currency == homeCurrency }
+        let distinctFinalHomeTotals = Array(Set(finalTotals.map(\.minor))).sorted()
+        if distinctFinalHomeTotals.count > 1 {
+            result.statedHomeTotalConflict = true
+            result.conflictingStatedHomeTotals = distinctFinalHomeTotals
+        } else if let total = distinctFinalHomeTotals.first {
+            result.statedHomeMinor = total
+            result.statedHomeIsFinal = true
+        } else if !result.statedHomeTotalConflict, result.currency != homeCurrency,
+                  let stated = labelledAmount(t, ["بما يعادل", "ما يعادل", "equivalent", "المبلغ بالريال"], exponents), stated.currency == homeCurrency {
             result.statedHomeMinor = stated.minor
         }
         // A starred number after the word «بطاقة» is the card even when an account tail is printed first («من حساب *1234 / الى بطاقة **5678»).
@@ -435,7 +451,7 @@ public enum BankMessageParser {
             result.counterparty = result.merchant
         }
         // «مبلغ: 23 USD(86.38 ريال)»: the bank's own riyal figure in brackets is the home amount, not the rate.
-        if result.currency != homeCurrency, result.statedHomeMinor == nil,
+        if !result.statedHomeTotalConflict, result.currency != homeCurrency, result.statedHomeMinor == nil,
            let match = t.range(of: #"\(\s*\d[\d.,]*\s*(?:ريال|SAR|SR|ر\.س)\s*\)"#, options: .regularExpression),
            let home = amounts(String(t[match]), exponents).first, home.currency == homeCurrency { result.statedHomeMinor = home.minor }
         if kind != .fee {
@@ -692,27 +708,74 @@ public enum BankMessageParser {
     /// own figure. An amount printed just before its label («500 SAR المبلغ المستحق») is still accepted.
     static func labelledAmount(_ text: String, _ labels: [String], _ exponents: CurrencyExponents) -> (minor: Int, currency: String)? {
         for line in text.split(separator: "\n").map(String.init) where has(line, labels) {
-            guard let label = labels.compactMap({ labelRange(in: line, $0) }).min(by: { $0.lowerBound < $1.lowerBound }) else { continue }
             let found = amounts(line, exponents)
-            if let after = found.first(where: { $0.range.lowerBound >= label.upperBound }) { return (after.minor, after.currency) }
-            // An amount printed before its label («SAR 5,000.00 هو المبلغ المستحق») still belongs to it, unless another field's label
-            // sits before it or between it and this label (then it is that field's figure).
-            if found.count == 1, let only = found.first, only.range.upperBound <= label.lowerBound {
-                let around = line[..<only.range.lowerBound] + " " + line[only.range.upperBound..<label.lowerBound]
-                if !fieldLabels.contains(where: { around.localizedCaseInsensitiveContains($0) }) { return (only.minor, only.currency) }
+            let targetLabels = labels.flatMap { labelRanges(in: line, $0) }.sorted { $0.lowerBound < $1.lowerBound }
+            let fieldRanges = fieldLabels.flatMap { labelRanges(in: line, $0) }
+            for label in targetLabels {
+                let nextField = fieldRanges.filter { $0.lowerBound >= label.upperBound }
+                    .min(by: { $0.lowerBound < $1.lowerBound })
+                if let after = found.first(where: { value in
+                    guard value.range.lowerBound >= label.upperBound else { return false }
+                    return nextField.map { value.range.upperBound <= $0.lowerBound } ?? true
+                }) { return (after.minor, after.currency) }
+                // An amount printed before its label («SAR 5,000.00 هو المبلغ المستحق») still belongs to it, unless another field's label
+                // sits before it or between it and this label (then it is that field's figure).
+                if found.count == 1, let only = found.first, only.range.upperBound <= label.lowerBound {
+                    let around = line[..<only.range.lowerBound] + " " + line[only.range.upperBound..<label.lowerBound]
+                    if !fieldLabels.contains(where: { around.localizedCaseInsensitiveContains($0) }) { return (only.minor, only.currency) }
+                }
             }
         }
         return nil
     }
 
-    private static let fieldLabels = ["المبلغ المستحق", "مبلغ الكشف", "الحد الأدنى", "Statement balance", "Minimum", "Amount due", "بما يعادل", "ما يعادل",
-                                      "equivalent", "المبلغ بالريال", "المبلغ المطلوب", "المتبقي", "Remaining", "الرصيد"]
+    /// A settled charge must name its amount directly. Unknown text between the label and a later figure might be
+    /// another field (for example «Rewards: 900 SAR»), so unlike ordinary labelled fields it cannot borrow that value.
+    private static func settledTotalAmounts(_ text: String, _ labels: [String], _ exponents: CurrencyExponents) -> [(minor: Int, currency: String)] {
+        var totals: [(minor: Int, currency: String)] = []
+        for line in text.split(separator: "\n").map(String.init) where has(line, labels) {
+            let found = amounts(line, exponents)
+            let targetLabels = labels.flatMap { labelRanges(in: line, $0) }.sorted { $0.lowerBound < $1.lowerBound }
+            let fieldRanges = fieldLabels.flatMap { labelRanges(in: line, $0) }
+            for label in targetLabels {
+                let nextField = fieldRanges.filter { $0.lowerBound >= label.upperBound }
+                    .min(by: { $0.lowerBound < $1.lowerBound })
+                for value in found where value.range.lowerBound >= label.upperBound {
+                    guard nextField.map({ value.range.upperBound <= $0.lowerBound }) ?? true else { break }
+                    let separator = line[label.upperBound..<value.range.lowerBound]
+                    guard separator.allSatisfy({ $0.isWhitespace || ":：=,;|–—-".contains($0) }) else { break }
+                    totals.append((value.minor, value.currency))
+                    break
+                }
+            }
+        }
+        return totals
+    }
+
+    private static let fieldLabels = ["إجمالي المبلغ المخصوم", "إجمالي المخصوم", "Total amount debited", "Total charged",
+                                      "المبلغ المستحق", "مبلغ الكشف", "الحد الأدنى", "Statement balance", "Minimum", "Amount due", "بما يعادل", "ما يعادل",
+                                      "equivalent", "المبلغ بالريال", "المبلغ المطلوب", "المتبقي", "Remaining", "الرصيد", "Balance",
+                                      "رسوم وضريبة", "رسوم العملية", "الرسوم", "رسوم", "Fees", "Fee", "عمولة", "ضريبة القيمة المضافة", "ضريبة", "VAT",
+                                      "سعر الصرف", "Exchange Rate", "الحد المتاح", "Available limit", "Avl. limit", "Avl limit",
+                                      "الحد المتبقي", "حد الائتمان", "Credit limit", "Remaining limit", "Available balance"]
 
     private static func labelRange(in line: String, _ label: String) -> Range<String.Index>? {
+        labelRanges(in: line, label).first
+    }
+
+    private static func labelRanges(in line: String, _ label: String) -> [Range<String.Index>] {
         if label.unicodeScalars.allSatisfy({ $0.isASCII }) {
-            return line.range(of: "(?<![A-Za-z])" + NSRegularExpression.escapedPattern(for: label) + "(?![A-Za-z])", options: [.regularExpression, .caseInsensitive])
+            guard let regex = try? NSRegularExpression(pattern: "(?<![A-Za-z])" + NSRegularExpression.escapedPattern(for: label) + "(?![A-Za-z])", options: [.caseInsensitive]) else { return [] }
+            let full = NSRange(line.startIndex..<line.endIndex, in: line)
+            return regex.matches(in: line, range: full).compactMap { Range($0.range, in: line) }
         }
-        return line.range(of: label, options: .caseInsensitive)
+        var result: [Range<String.Index>] = []
+        var start = line.startIndex
+        while start < line.endIndex, let range = line.range(of: label, options: .caseInsensitive, range: start..<line.endIndex) {
+            result.append(range)
+            start = range.upperBound
+        }
+        return result
     }
 
     /// A merchant line: «من Shml», «لـEHSAN», «At: NOON». A value that starts with a digit or «*» is an account, not a merchant.
@@ -1065,11 +1128,63 @@ public enum BankDedupe {
         }
     }
 
+    /// A bank purchase can arrive after a person has already logged the same purchase. This exact match is only a prompt:
+    /// it never links or confirms anything without the person's choice.
+    public struct ManualPurchase: Equatable, Sendable {
+        public var id: String
+        public var amountMinor: Int
+        public var currency: String
+        public var merchant: String
+        public var at: Date
+        public var recordedAt: Date
+        /// Card/account identity is a corroborating clue; merchant-only matches remain supported across payment methods.
+        public var paymentIdentity: String?
+        public init(id: String, amountMinor: Int, currency: String, merchant: String, at: Date, recordedAt: Date, paymentIdentity: String? = nil) {
+            self.id = id; self.amountMinor = amountMinor; self.currency = currency; self.merchant = merchant; self.at = at; self.recordedAt = recordedAt
+            self.paymentIdentity = paymentIdentity
+        }
+    }
+
+    /// Branch or terminal digits often differ between a manual entry and the bank's merchant descriptor.
+    /// Remove numeric tokens only for the suggestion; the stored merchant name is never changed.
+    private static func manualMerchantMatchKey(_ value: String) -> String {
+        normalize(value).split(whereSeparator: { $0.isWhitespace })
+            .filter { $0.rangeOfCharacter(from: .decimalDigits) == nil && !["فرع", "الفرع", "branch", "terminal", "pos"].contains(String($0)) }
+            .joined(separator: " ")
+    }
+
+    private static func merchantsReferToSamePlace(_ lhs: String, _ rhs: String) -> Bool {
+        let left = normalize(lhs), right = normalize(rhs)
+        guard !left.isEmpty, !right.isEmpty else { return false }
+        if left == right { return true }
+        let leftKey = manualMerchantMatchKey(lhs), rightKey = manualMerchantMatchKey(rhs)
+        return !leftKey.isEmpty && leftKey == rightKey
+    }
+
+    /// Same amount, currency and normalized merchant within ten minutes. The manual row must already exist
+    /// when the bank message is received, or when an imported message enters the app if its arrival is unknown.
+    /// Ambiguous candidates are returned together so the caller can avoid choosing one on the owner's behalf.
+    public static func manualPurchaseMatches(for bank: ManualPurchase, receivedAt: Date, observedAt: Date,
+                                             arrivalKnown: Bool, among manual: [ManualPurchase]) -> [String] {
+        let merchant = normalize(bank.merchant)
+        guard bank.amountMinor > 0, (!merchant.isEmpty || bank.paymentIdentity != nil), !bank.currency.isEmpty else { return [] }
+        let cutoff = arrivalKnown ? receivedAt : observedAt
+        return manual.filter { candidate in
+            let sameMerchant = merchantsReferToSamePlace(candidate.merchant, bank.merchant)
+            let samePayment = bank.paymentIdentity != nil && bank.paymentIdentity == candidate.paymentIdentity
+            return candidate.id != bank.id && candidate.amountMinor == bank.amountMinor
+                && candidate.currency.uppercased() == bank.currency.uppercased()
+                && (sameMerchant || samePayment)
+                && candidate.recordedAt <= cutoff
+                && abs(bank.at.timeIntervalSince(candidate.at)) <= nearDuplicateWindow
+        }.map(\.id)
+    }
+
     /// RM8 near-duplicate: same account, amount and merchant within ±10 minutes but a different text → ask the user.
     public static func nearDuplicate(_ new: Movement, among existing: [Movement], window: TimeInterval = BankDedupe.nearDuplicateWindow) -> Bool {
         existing.contains { old in
             old.fingerprint != new.fingerprint && old.accountKey == new.accountKey && old.amountMinor == new.amountMinor
-                && BankDedupe.normalize(old.merchant ?? "") == BankDedupe.normalize(new.merchant ?? "") && abs(old.at.timeIntervalSince(new.at)) <= window
+                && merchantsReferToSamePlace(old.merchant ?? "", new.merchant ?? "") && abs(old.at.timeIntervalSince(new.at)) <= window
         }
     }
 }

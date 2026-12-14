@@ -41,7 +41,10 @@ extension AppQuranService {
             if kind == .bridge, let wird = snapshot.hifz?.portion {
                 bridgeAyahs = Array(portion.first...portion.last)
                 portions = [wird]
-            } else { portions = [portion] }
+            } else {
+                bridgeAyahs = snapshot.hifz?.bridge.map { Array($0.first...$0.last) } ?? []
+                portions = [portion]
+            }
             storedKind = .hifz
         case .review:
             try await command("quran.freezeTest")
@@ -108,6 +111,9 @@ extension AppQuranService {
         case .discard:
             try await command("quran.discardDraft", ["draftID": .string(draftID.uuidString)]); return .discarded
         case .commit, .commitPartial:
+            guard value.coach?.bridgePending != true else {
+                throw DataError.invalidValue("أكمل ربط ورد أمس قبل تقييم ورد اليوم أو تسجيله")
+            }
             if value.method == "readGrade" {
                 guard case .commit = action, draft.page == (try readGradePages(draft, catalog: catalog)).last else {
                     throw DataError.invalidValue("أكمل قراءة الورد قبل تسجيله")
@@ -148,7 +154,7 @@ extension AppQuranService {
                     }
                 }
                 draft.coachStage = .rating; value.revealedAyahs = []
-                if var coach = value.coach { coach.bridgePending = false; coach.repetitions = 0; value.coach = coach }
+                if var coach = value.coach { coach.repetitions = 0; value.coach = coach }
             } else if wasReadGrade {
                 value.readGradeRating = nil
                 draft.coachStage = .repetition; value.revealedAyahs = []
@@ -156,7 +162,8 @@ extension AppQuranService {
                    let page = catalog.ayah(id: first)?.page {
                     draft.page = page; draft.ayahID = first
                 }
-                value.coach = QuranCoachProgress(bridgeAyahs: [], intensity: try snapshot().plan?.plan.intensity ?? .balanced)
+                let pendingBridge = value.coach?.bridgePending == true ? value.coach?.bridgeAyahs ?? [] : []
+                value.coach = QuranCoachProgress(bridgeAyahs: pendingBridge, intensity: try snapshot().plan?.plan.intensity ?? .balanced)
             }
             if value.coach != nil, [.repetition, .lineStarts, .promptedRecall].contains(draft.coachStage) {
                 value.coach?.repetitions = 0; draft.coachStage = .repetition; value.revealedAyahs = []
@@ -186,6 +193,9 @@ extension AppQuranService {
             draft.mistakes.removeAll { $0.kind != .mistake }
             draft.mistakes.append(QuranDraftMistake(key: value.drillKey ?? QuranMistakeKey(ayahID: draft.ayahID, wordIndex: nil), at: clock(), kind: answer == "pass" ? .drillPass : .drillFail))
         case .grade(let page, let grade):
+            guard value.coach?.bridgePending != true else {
+                throw DataError.invalidValue("أكمل ربط ورد أمس قبل تقييم ورد اليوم")
+            }
             guard let rating = QuranReviewRating(storedRaw: grade.rawValue),
                   try draft.portions.contains(where: { try QuranPortionEngine.pages(for: $0, catalog: catalog).contains { $0.page == page } }) else { throw QuranPlanError.invalidPages }
             if try draft.kind == .free && !snapshot().coverage.completedPages.contains(page) { throw DataError.invalidValue("هذا الوجه للقراءة فقط؛ لم يُحفظ بعد") }
@@ -209,6 +219,9 @@ extension AppQuranService {
                     draft.coachStage = .blindRecitation
                     if pages.indices.contains(index + 1) { draft.page = pages[index + 1]; draft.ayahID = catalog.ayahs(on: draft.page).first!.id }
                 }
+            } else if draft.kind == .hifz, var coach = value.coach, coach.bridgePending {
+                // The bridge is an unrecorded transition: finish its recitation before reading today's planned passage.
+                coach.bridgePending = false; value.coach = coach; value.revealedAyahs = []
             } else if draft.kind == .hifz && value.method == "readGrade" {
                 // Reading the passage page by page; the grade and «أنهِ وسجّل» wait on the last page.
                 let pages = try readGradePages(draft, catalog: catalog)
@@ -308,6 +321,11 @@ extension AppQuranService {
             for page in Set(pages).sorted() where !value.draft.grades.contains(where: { $0.page == page }) {
                 value.draft.grades.append(QuranDraftGrade(page: page, rating: rating))
             }
+            if var coach = value.coach {
+                // «أتممته كاملًا» applies to today's planned passage; the bridge remains reference-only.
+                coach.bridgePending = false
+                value.coach = coach
+            }
             value.draft.coachStage = .rating
             try await save(value)
             return try await session(draftID: started.id, action: .commit)
@@ -323,15 +341,23 @@ extension AppQuranService {
             QuranUIVerse(id: ayah.id, title: ayah.surahNameArabic + " " + numerals.string(ayah.ayahNumber), text: draft.coachStage == .lineStarts ? (ayah.wordTokens.first?.text ?? "") : ayah.uthmaniText,
                 hidden: (draft.coachStage == .blindRecitation || draft.coachStage == .promptedRecall) && !(value.revealedAyahs?.contains(ayah.id) ?? false), canReveal: draft.coachStage != .rating)
         }
-        let stage: QuranUISessionStage = switch draft.kind {
-        case .hifz: switch draft.coachStage { case .repetition: .repetition; case .lineStarts: .lineStarts; case .promptedRecall: .recall; case .blindRecitation: .covered; case .rating: .grading }
-        case .drill: .drill
-        case .qiyam: draft.coachStage == .rating ? .grading : .qiyam
-        default: draft.coachStage == .rating ? .grading : .review
+        let bridgePending = value.coach?.bridgePending == true
+        let stage: QuranUISessionStage
+        if draft.kind == .hifz, bridgePending {
+            stage = .repetition
+        } else {
+            stage = switch draft.kind {
+            case .hifz: switch draft.coachStage { case .repetition: .repetition; case .lineStarts: .lineStarts; case .promptedRecall: .recall; case .blindRecitation: .covered; case .rating: .grading }
+            case .drill: .drill
+            case .qiyam: draft.coachStage == .rating ? .grading : .qiyam
+            default: draft.coachStage == .rating ? .grading : .review
+            }
         }
         var displayGrades = draft.grades.filter { $0.page == draft.page }
         let canGrade = draft.kind != .free ? true : try snapshot().coverage.completedPages.contains(draft.page)
-        if let rating = value.readGradeRating, value.method == "readGrade" {
+        if bridgePending {
+            displayGrades = []
+        } else if let rating = value.readGradeRating, value.method == "readGrade" {
             displayGrades = [QuranDraftGrade(page: draft.page, rating: rating)]
         } else if displayGrades.isEmpty && draft.kind != .drill && canGrade {
             displayGrades = [QuranDraftGrade(page: draft.page, rating: draft.kind == .qiyam ? .good : .mastered)]
@@ -342,7 +368,7 @@ extension AppQuranService {
         let orderedPages = try draft.portions.flatMap { try QuranPortionEngine.pages(for: $0, catalog: catalog).map(\.page) }.filter { orderedSeen.insert($0).inserted }
         let finished: Bool
         if value.method == "readGrade" {
-            finished = draft.page == orderedPages.last
+            finished = !bridgePending && draft.page == orderedPages.last
         } else {
             finished = draft.coachStage == .rating && (draft.kind != .hifz || hifzComplete)
                 && (![.review, .free].contains(draft.kind) || draft.page == orderedPages.last)
@@ -361,12 +387,30 @@ extension AppQuranService {
         if let coach = value.coach, let record = catalog.ayah(id: draft.ayahID) {
             let target = QuranCoachProgress.repetitionTarget(coach.intensity)
             let ayahNumber = numerals.string(record.ayahNumber)
-            let pages = Set(try draft.portions.flatMap { try QuranPortionEngine.pages(for: $0, catalog: catalog).map(\.page) }).sorted()
+            var pages = Set(try draft.portions.flatMap { try QuranPortionEngine.pages(for: $0, catalog: catalog).map(\.page) }).sorted()
             let isBridge = coach.bridgePending
-            if isBridge, let id = coach.bridgeAyahs.last, let bridge = catalog.ayah(id: id) { state.page = try await page(bridge.page) }
+            let todayRange = try QuranAyahRange(first: ids.min() ?? draft.ayahID, last: ids.max() ?? draft.ayahID)
+            if isBridge, let first = coach.bridgeAyahs.min(), let last = coach.bridgeAyahs.max(),
+               let bridgeRange = try? QuranAyahRange(first: first, last: last) {
+                let bridgePages = try QuranPortionEngine.pages(for: bridgeRange, catalog: catalog).map(\.page)
+                pages = bridgePages
+                for pageNumber in bridgePages { state.bridgePages.append(try await page(pageNumber)) }
+                state.page = state.bridgePages.first
+                state.segmentTitle = MadarInlineText.joined([
+                    "ربط ورد أمس: " + portionTitle(bridgeRange, catalog: catalog),
+                    "ورد اليوم: " + portionTitle(todayRange, catalog: catalog),
+                    value.method == "readGrade" ? "اقرأ ثم قيّم" : QuranLearningMethod(rawValue: value.method)?.title ?? "المدرّب الموجّه"
+                ])
+            } else {
+                state.segmentTitle = MadarInlineText.joined([portionTitle(todayRange, catalog: catalog), value.method == "readGrade" ? "اقرأ ثم قيّم" : QuranLearningMethod(rawValue: value.method)?.title ?? "المدرّب الموجّه"])
+            }
             state.title = isBridge ? "ورد أمس" : "ورد اليوم"
-            state.segmentTitle = MadarInlineText.joined([portionTitle(try QuranAyahRange(first: ids.min()!, last: ids.max()!), catalog: catalog), value.method == "readGrade" ? "اقرأ ثم قيّم" : QuranLearningMethod(rawValue: value.method)?.title ?? "المدرّب الموجّه"])
-            let stageTitle: String = switch draft.coachStage { case .repetition: "التكرار"; case .lineStarts: "أوائل الأسطر"; case .promptedRecall: "استرجاع بالتلقين"; case .blindRecitation: "تسميع مستور"; case .rating: "تقييمك" }
+            let stageTitle: String
+            if isBridge {
+                stageTitle = "ربط ورد أمس"
+            } else {
+                stageTitle = switch draft.coachStage { case .repetition: "التكرار"; case .lineStarts: "أوائل الأسطر"; case .promptedRecall: "استرجاع بالتلقين"; case .blindRecitation: "تسميع مستور"; case .rating: "تقييمك" }
+            }
             var caption: String = switch draft.coachStage {
             case .repetition: "كرّر الآية " + ayahNumber + " وهي أمامك"
             case .lineStarts: "استعن بأوائل الأسطر، واللمس يكشف التلقين"
@@ -374,7 +418,7 @@ extension AppQuranService {
             case .blindRecitation: "سمّع الورد مستورًا؛ اللمس يسجّل تعثّرًا"
             case .rating: "تقييم مقترح من تعثّرك؛ يمكنك تغييره"
             }
-            if isBridge { caption = "اقرأ ورد أمس من حفظك، ثم ابدأ ورد اليوم" }
+            if isBridge { caption = "اربط خاتمة المقطع السابق ببداية الورد الجديد، ثم ابدأ الحفظ" }
             else if draft.coachStage == .repetition {
                 switch value.method {
                 case "completeAyah": caption = "أكمل الآية من كلمتيها الأوليين؛ اللمس تلقين"
@@ -385,13 +429,31 @@ extension AppQuranService {
                 }
             }
             let reference: String?
-            if value.method == "link", draft.page > 1 { reference = try await page(draft.page - 1).lines.last?.glyphs }
+            if isBridge {
+                let previousTail = Array(coach.bridgeAyahs.sorted().suffix(2))
+                let newHead = Array(ids.sorted().prefix(2))
+                if let oldFirst = previousTail.first, let oldLast = previousTail.last,
+                   let newFirst = newHead.first, let newLast = newHead.last,
+                   let oldRange = try? QuranAyahRange(first: oldFirst, last: oldLast),
+                   let newRange = try? QuranAyahRange(first: newFirst, last: newLast) {
+                    if QuranMushafMode.isPaper(app) {
+                        reference = "آخر ما حُفظ: " + portionTitle(oldRange, catalog: catalog)
+                            + " ← أول الورد الجديد: " + portionTitle(newRange, catalog: catalog)
+                    } else {
+                        let oldTexts = previousTail.compactMap { catalog.ayah(id: $0)?.uthmaniText }.joined(separator: " ")
+                        let newTexts = newHead.compactMap { catalog.ayah(id: $0)?.uthmaniText }.joined(separator: " ")
+                        let oldLabel = previousTail.count == 1 ? "آخر آية من المقطع السابق" : "آخر آيتين من المقطع السابق"
+                        let newLabel = newHead.count == 1 ? "أول آية من الورد الجديد" : "أول آيتين من الورد الجديد"
+                        reference = oldLabel + ":\n" + oldTexts + "\n" + newLabel + ":\n" + newTexts
+                    }
+                } else { reference = nil }
+            } else if value.method == "link", draft.page > 1 { reference = try await page(draft.page - 1).lines.last?.glyphs }
             else if value.method == "next", draft.ayahID > 1 { reference = catalog.ayah(id: draft.ayahID - 1)?.uthmaniText }
             else { reference = nil }
             state.coach = QuranUICoach(activeAyahID: draft.ayahID, activeAyahNumber: ayahNumber,
                 plannedAyahs: isBridge ? Set(coach.bridgeAyahs) : ids, revealedAyahs: value.revealedAyahs ?? [],
                 repetition: coach.repetitions, target: target, bridge: isBridge, method: value.method, stageTitle: stageTitle,
-                pageProgress: "الوجه " + numerals.string((pages.firstIndex(of: draft.page) ?? 0) + 1) + " من " + numerals.string(pages.count), caption: caption, pages: pages, referenceText: reference, pastDay: draft.storedDay.date != (try snapshot().day.date))
+                pageProgress: "الوجه " + numerals.string((pages.firstIndex(of: state.page?.page ?? draft.page) ?? 0) + 1) + " من " + numerals.string(pages.count), caption: caption, pages: pages, referenceText: reference, pastDay: draft.storedDay.date != (try snapshot().day.date))
             if draft.kind == .hifz, state.coach?.pastDay == false {
                 let snap = try snapshot()
                 if let days = try? forecast(planInput(from: snap), snapshot: snap, resourceCatalog: catalog).skipDelayDays, days > 0 {

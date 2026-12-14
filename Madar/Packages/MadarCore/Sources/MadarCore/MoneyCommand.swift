@@ -9,11 +9,12 @@ public enum MoneyCommandPayload {
         "money.confirmTransaction", "money.deleteTransaction", "money.saveAccount", "money.saveCard", "money.accruePlans", "money.setReserveGoal", "money.repayEnvelopeNow", "money.setEnvelopeSaving", "money.adoptRepayment",
         "money.applyStatement", "money.ignoreMessage", "money.removeAccount", "money.confirmClear", "money.markVisit", "money.seedCategories", "money.rereadStoredMessages",
         "money.categorize", "money.saveMerchantRule", "money.forgetMerchantRule", "money.confirmSalary", "money.saveObligation", "money.editObligation", "money.renameEnvelope", "money.setCategoryLimit", "money.setCategoryPreferredCard", "money.setBudgetExclusion", "money.reconcile", "money.setCardCashback", "money.distributeBigExpense", "money.configureTrip", "money.fundTrip", "money.repriceTrip", "money.saveZakat", "money.prepareGoal", "money.logTransfer", "money.moveEnvelope", "money.attachTail", "money.dismissDue", "money.linkRefund",
-        "money.setCurrencyRate", "money.editTransaction", "money.logIncome", "money.saveCategory", "money.removeCategory", "money.adoptReading"]
+        "money.setCurrencyRate", "money.editTransaction", "money.logIncome", "money.saveCategory", "money.removeCategory", "money.adoptReading", "money.resolveManualDuplicate"]
     /// §7.5 maxRepayCycles: the longest salary repayment (the envelope sheet offers 1–6).
     public static let maxRepaySalaries = 12
     /// money.confirmClear: the most rows one press approves (review 02 ٧: the inbox counts what stays for the next press).
     public static let maxConfirmClear = 100
+    public static let maxManualDuplicateCandidates = 250
     /// M5-X00: the budget-ignore stamp's optional reason.
     public static let maxReasonLength = 120
     public static let maxObligationInstallments = 120
@@ -63,6 +64,11 @@ public enum MoneyCommandPayload {
             return raw.count <= max && (empty || !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         func id(_ key: String) -> Bool { if case .string(let raw) = p[key] { UUID(uuidString: raw) != nil } else { false } }
+        func ids(_ key: String, max: Int) -> Bool {
+            guard case .array(let rows) = p[key], !rows.isEmpty, rows.count <= max else { return false }
+            let values = rows.compactMap { if case .string(let raw) = $0 { UUID(uuidString: raw) } else { nil } }
+            return values.count == rows.count && Set(values).count == values.count
+        }
         func optionalID(_ key: String) -> Bool { p[key] == nil || p[key] == .null || id(key) }
         func positive(_ key: String) -> Bool { integer(p[key]).map { $0 > 0 } ?? false }
         func choices(_ key: String, _ options: Set<String>) -> Bool { if case .string(let raw) = p[key] { options.contains(raw) } else { false } }
@@ -111,6 +117,13 @@ public enum MoneyCommandPayload {
         case "money.adoptRepayment": return Set(p.keys) == ["id", "debtMinor", "salaries"] && id("id") && positive("debtMinor") && (integer(p["salaries"]).map { (1...maxRepaySalaries).contains($0) } ?? false)
         case "money.repayEnvelopeNow": return Set(p.keys) == ["id", "source", "debtMinor"] && id("id") && choices("source", ["surplus", "reserve"]) && positive("debtMinor")
         case "money.applyStatement", "money.ignoreMessage", "money.removeAccount", "money.adoptReading": return Set(p.keys) == ["id"] && id("id")
+        case "money.resolveManualDuplicate":
+            guard id("id"), choices("choice", ["link", "separate"]) else { return false }
+            if p["choice"] == .string("link") {
+                return Set(p.keys) == ["id", "choice", "manualID", "candidateIDs"] && id("manualID")
+                    && ids("candidateIDs", max: maxManualDuplicateCandidates)
+            }
+            return Set(p.keys) == ["id", "choice", "candidateIDs"] && ids("candidateIDs", max: maxManualDuplicateCandidates)
         case "money.confirmClear":
             guard Set(p.keys) == ["ids"], case .array(let rows) = p["ids"], !rows.isEmpty, rows.count <= maxConfirmClear else { return false }
             let ids = rows.compactMap { if case .string(let raw) = $0 { UUID(uuidString: raw) } else { nil } }
@@ -119,11 +132,13 @@ public enum MoneyCommandPayload {
         case "money.categorize":
             let keys = Set(p.keys)
             let hasRequiredKeys: Set<String> = ["id", "categoryID"]
-            let allowedKeys: Set<String> = ["id", "categoryID", "remember", "categorySource"]
+            let allowedKeys: Set<String> = ["id", "categoryID", "remember", "pinForMerchant", "categorySource"]
             let validLegacyRemember = p["remember"] == nil || p["remember"] == .bool(true) || p["remember"] == .bool(false)
+            let validPin = p["pinForMerchant"] == nil || p["pinForMerchant"] == .bool(true) || p["pinForMerchant"] == .bool(false)
+            let pinHasCategory = p["pinForMerchant"] != .bool(true) || id("categoryID")
             let validSource = p["categorySource"] == nil || choices("categorySource", ["manual", "rule"])
-            // `remember` remains accepted while already-queued v1 commands drain; it no longer creates a merchant rule.
-            return hasRequiredKeys.isSubset(of: keys) && keys.isSubset(of: allowedKeys) && id("id") && optionalID("categoryID") && validLegacyRemember && validSource
+            // Legacy `remember` remains inert for already-queued commands; the explicit pin has its own key.
+            return hasRequiredKeys.isSubset(of: keys) && keys.isSubset(of: allowedKeys) && id("id") && optionalID("categoryID") && validLegacyRemember && validPin && pinHasCategory && validSource
         case "money.saveMerchantRule":
             return Set(p.keys) == ["merchant", "categoryID", "ignore"] && text("merchant") && optionalID("categoryID") && (p["ignore"] == .bool(true) || p["ignore"] == .bool(false))
         case "money.setCategoryLimit":

@@ -58,6 +58,14 @@ public struct PrayerTrip: Equatable, Sendable {
     public let place: ActivePlace
     public let start: Date
     public let end: Date?
+
+    public init(id: UUID, city: String, place: ActivePlace, start: Date, end: Date?) {
+        self.id = id
+        self.city = city
+        self.place = place
+        self.start = start
+        self.end = end
+    }
 }
 public struct PrayerOccurrence: Equatable, Sendable {
     public let reference: PrayerReference

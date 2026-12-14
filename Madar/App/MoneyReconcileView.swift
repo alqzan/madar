@@ -9,6 +9,7 @@ import MadarMoney
 struct MoneyReconcileView: View {
     let app: AppSession
     @Binding var revealed: Bool
+    var hostsUndoLocally: Bool = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicType
@@ -79,7 +80,14 @@ struct MoneyReconcileView: View {
                 .accessibilityElement(children: .contain).accessibilityIdentifier("money-reconcile")
         }
         .scrollPosition($position)
-        .safeAreaInset(edge: .bottom) { if reading?.rows.isEmpty == false { saveButton } }
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 8) {
+                if hostsUndoLocally && app.undoToastVisible {
+                    app.undoToast().hostsUndo(app).accessibilityIdentifier("money-reconcile-undo")
+                }
+                if reading?.rows.isEmpty == false { saveButton }
+            }
+        }
         .background(theme.background.ignoresSafeArea()).foregroundStyle(theme.ink).environment(\.roomTheme, theme)
         .toolbarVisibility(.hidden, for: .navigationBar)
         .hidesRoomAccessory(app, id: "money-reconcile")
@@ -87,7 +95,7 @@ struct MoneyReconcileView: View {
         .madarSheetLock(saving: saving)
         .sheet(item: $source) { MoneySourceView(app: app, detail: $0, visible: visible).environment(\.roomTheme, theme) }
         .sheet(item: $unknownAccount, onDismiss: load) { MoneyAccountSheet(app: app, original: $0, visible: visible, revealed: $revealed) }
-        .navigationDestination(isPresented: $messagesOpen) { MoneyMessagesView(app: app, revealed: $revealed) }
+        .navigationDestination(isPresented: $messagesOpen) { MoneyMessagesView(app: app, revealed: $revealed, hostsUndoLocally: hostsUndoLocally) }
         .onChange(of: messagesOpen) { if !messagesOpen { load() } }
     }
 

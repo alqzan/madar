@@ -40,13 +40,13 @@ extension MoneyRepository {
     public func enteredRates(at instant: Date = .distantFuture) throws -> [CurrencyRate] {
         let home = try SettingsStore(context: context).value(for: "core.currency").string ?? "SAR"
         return try context.fetch(FetchDescriptor<CurrencyRate>()).filter {
-            $0.deletedAt == nil && $0.mergedInto == nil && $0.homeCurrency == home && $0.setAt <= instant && (try? FX.parseRate($0.rateToHome)) != nil
+            $0.deletedAt == nil && $0.mergedInto == nil && FX.sameCurrency($0.homeCurrency, home) && $0.setAt <= instant && (try? FX.parseRate($0.rateToHome)) != nil
         }.sorted { ($0.setAt, $0.id.uuidString) < ($1.setAt, $1.id.uuidString) }
     }
     /// The latest entered rate for one currency at an instant, for the given home currency.
     public func enteredRate(for currency: String, at instant: Date, home: String) throws -> String? {
         try context.fetch(FetchDescriptor<CurrencyRate>()).filter {
-            $0.deletedAt == nil && $0.mergedInto == nil && $0.currency == currency && $0.homeCurrency == home && $0.setAt <= instant && (try? FX.parseRate($0.rateToHome)) != nil
+            $0.deletedAt == nil && $0.mergedInto == nil && FX.sameCurrency($0.currency, currency) && FX.sameCurrency($0.homeCurrency, home) && $0.setAt <= instant && (try? FX.parseRate($0.rateToHome)) != nil
         }.max { ($0.setAt, $0.id.uuidString) < ($1.setAt, $1.id.uuidString) }?.rateToHome
     }
     public func tripEnvelope(_ trip: Trip) throws -> Envelope? {

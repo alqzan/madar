@@ -131,7 +131,19 @@ extension AppDiaryService {
             let written = rows.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             let linkedMediaIDs = Set(rows.compactMap(\.mediaID) + rows.flatMap(\.attachmentMediaIDs) + pageRows.compactMap(\.photoMediaID))
                 .filter { mediaKinds[$0] != nil }
-            let photoIDs = linkedMediaIDs.filter { mediaKinds[$0] == "photo" }
+            // The day's chosen cover leads the wall and calendar. The remaining photos follow the entries' event order,
+            // retaining each entry's attachment order; UUID order is unrelated to the user's selection.
+            let pageCoverIDs = pageRows.sorted { $0.updatedAt > $1.updatedAt }.compactMap(\.photoMediaID)
+            let entryPhotoOrder = rows.flatMap { row -> [UUID] in
+                var ids = row.mediaID.map { [$0] } ?? []
+                ids += row.attachmentMediaIDs
+                return ids
+            }
+            let photoOrder = Array(pageCoverIDs.prefix(1)) + entryPhotoOrder + Array(pageCoverIDs.dropFirst())
+            var seenPhotos = Set<UUID>()
+            let photoIDs = photoOrder.filter { id in
+                mediaKinds[id] == "photo" && seenPhotos.insert(id).inserted
+            }
             let notes = marginsByDay[key] ?? []
             let answerExists = pageRows.contains {
                 !($0.questionAnswer ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -148,7 +160,7 @@ extension AppDiaryService {
             let newest=(written.filter{["normal","late","ghad"].contains($0.ink)}.max{$0.createdAt<$1.createdAt}) ?? written.max{$0.createdAt<$1.createdAt}
             let excerpt:String=newest.map{ $0.textFormat == "markdown" ? DayOneMarkdown.plain($0.text) : $0.text } ?? notes.last?.text ?? fallback
             return DiaryDaySummary(day: day, excerpt: excerpt, writings: writings, hasSavedContent: hasSavedContent,
-                photoIDs: photoIDs.sorted { $0.uuidString < $1.uuidString }, places: Set(rows.compactMap(\.place)),
+                photoIDs: photoIDs, places: Set(rows.compactMap(\.place)),
                 projectIDs: Set(rows.compactMap(\.projectID)))
         }.sorted { $0.day > $1.day }
         return days

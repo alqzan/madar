@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 import MadarDesign
 import MadarCore
@@ -7,7 +8,7 @@ struct QuranHomeSessionFlow: View {
     let service: AppQuranService
     // The presenting cover owns the launch value. The live session stays here so a late save cannot present it again.
     @State private var state: QuranUISessionState
-    let timedGoal: QuranTimedSessionGoal?
+    @State private var timedGoal: QuranTimedSessionGoal?
     let close: () -> Void
     @Environment(\.roomTheme) private var theme
     @State private var showExit = false
@@ -24,13 +25,20 @@ struct QuranHomeSessionFlow: View {
     @State private var error: String?
     @State private var showDayClose = false
     @State private var showKhatmaMoment = false
+    @State private var nextStep: QuranUIStep?
+    @State private var showContinuation = false
+    @State private var celebrateOnStop = false
+#if DEBUG
+    @State private var injectedNextStepStartFailure = false
+#endif
     /// «معي مصحفي» (owner, 4 Dec 2026): the session keeps its steps, timer and grades but shows no mushaf text.
     private var paper: Bool { QuranMushafMode.isPaper(service.app) }
 
-    init(service: AppQuranService, state: QuranUISessionState, timedGoal: QuranTimedSessionGoal? = nil, close: @escaping () -> Void) {
+    init(service: AppQuranService, state: QuranUISessionState, timedGoal: QuranTimedSessionGoal? = nil, khatmaPending: Bool = false, close: @escaping () -> Void) {
         self.service = service
         _state = State(initialValue: state)
-        self.timedGoal = timedGoal
+        _timedGoal = State(initialValue: timedGoal)
+        _celebrateOnStop = State(initialValue: khatmaPending)
         self.close = close
     }
 
@@ -46,7 +54,21 @@ struct QuranHomeSessionFlow: View {
                 QuranHifzCoachView(state: state, coach: coach, busy: busy, action: perform, close: keepDraft, timedGoal: timedGoal, paper: paper)
             } else { legacyBody }
         }
-        .alert("لم تكتمل العملية", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("تمّ") { error = nil } } message: { Text(error ?? "") }
+        .alert("لم تكتمل العملية", isPresented: Binding(get: { error != nil }, set: { if !$0 { acknowledgeError() } })) { Button("تمّ", action: acknowledgeError) } message: { Text(error ?? "") }
+        .confirmationDialog("انتهت هذه الخطوة", isPresented: $showContinuation, titleVisibility: .visible) {
+            if let nextStep {
+                Button("تابع " + nextStep.title, action: continueWithNextStep)
+                    .accessibilityIdentifier("quran-continue-next-step")
+            }
+            Button("اكتفِ الآن", action: stopAfterStep)
+                .accessibilityIdentifier("quran-stop-after-step")
+        } message: {
+            if let nextStep { Text("الخطوة التالية: " + nextStep.title) }
+        }
+        .onChange(of: showContinuation) { wasPresented, isPresented in
+            guard wasPresented, !isPresented, nextStep != nil else { return }
+            stopAfterStep()
+        }
         .sheet(isPresented: $showKhatmaMoment) {
             QuranKhatmaMomentSheet(service: service, close: { showKhatmaMoment = false })
                 .environment(\.roomTheme, theme)
@@ -141,7 +163,73 @@ struct QuranHomeSessionFlow: View {
     private func closeSession() {
         autoAdvance = nil
         keepingDraft = false
+        if celebrateOnStop {
+            showDayClose = true
+            showKhatmaMoment = true
+            celebrateOnStop = false
+            return
+        }
         close()
+    }
+    private func acknowledgeError() {
+        error = nil
+        if showDayClose, celebrateOnStop {
+            showKhatmaMoment = true
+            celebrateOnStop = false
+        }
+    }
+    private func stopAfterStep() {
+        nextStep = nil
+        showContinuation = false
+        showDayClose = true
+        if celebrateOnStop { showKhatmaMoment = true; celebrateOnStop = false }
+    }
+    private func continueWithNextStep() {
+        guard let nextStep else { stopAfterStep(); return }
+        self.nextStep = nil
+        showContinuation = false
+        timedGoal = nil
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+#if DEBUG
+                let environment = ProcessInfo.processInfo.environment
+                if !injectedNextStepStartFailure,
+                   environment["MADAR_UI_STORE_ID"].flatMap(UUID.init(uuidString:)) != nil,
+                   environment["MADAR_UI_QURAN_NEXT_STEP_START_FAILURE_ONCE"] == "1" {
+                    injectedNextStepStartFailure = true
+                    throw NSError(domain: "QuranNextStepTest", code: 1)
+                }
+#endif
+                let started = try await service.start(kind: nextStep.kind, stepID: nextStep.id, range: nextStep.range, rakaat: nil, spotID: nil)
+                if nextStep.kind == .hifz,
+                   case .active(let readGrade) = try await service.session(draftID: started.id, action: .changeMethod("readGrade")) {
+                    state = readGrade
+                } else {
+                    state = started
+                }
+            } catch {
+                self.error = quranUserMessage(error)
+                showDayClose = true
+            }
+        }
+    }
+    private func presentContinuation(reachedKhatm: Bool) async {
+        celebrateOnStop = celebrateOnStop || reachedKhatm
+        do {
+            let room = try await service.load()
+            if let step = room.steps.first(where: { $0.available && !$0.completed }) {
+                nextStep = step
+                showContinuation = true
+            } else {
+                showDayClose = true
+                if celebrateOnStop { showKhatmaMoment = true; celebrateOnStop = false }
+            }
+        } catch {
+            self.error = quranUserMessage(error)
+            showDayClose = true
+        }
     }
     private func schedule(_ token: UUID, after seconds: Double) {
         Task { try? await Task.sleep(for: .seconds(seconds)); guard autoAdvance == token else { return }
@@ -170,8 +258,7 @@ struct QuranHomeSessionFlow: View {
         case .completed(_, let reachedKhatm):
             queuedReveals = []; queuedMistakes = []; autoAdvance = nil
             if case .commit = action, state.coach?.pastDay != true {
-                showDayClose = true
-                showKhatmaMoment = reachedKhatm
+                await presentContinuation(reachedKhatm: reachedKhatm)
             } else { closeSession() }
         case .discarded: queuedReveals = []; queuedMistakes = []; closeSession()
         } } catch {
@@ -189,7 +276,7 @@ private struct QuranKhatmaCardFacts {
     let sessions: String?
 }
 
-private struct QuranKhatmaMomentSheet: View {
+struct QuranKhatmaMomentSheet: View {
     let service: AppQuranService
     let close: () -> Void
     @Environment(\.roomTheme) private var theme
@@ -199,6 +286,11 @@ private struct QuranKhatmaMomentSheet: View {
     @State private var facts: QuranKhatmaCardFacts?
     @State private var shareImage: Image?
     @State private var revealed = false
+
+    init(service: AppQuranService, close: @escaping () -> Void) {
+        self.service = service
+        self.close = close
+    }
 
     var body: some View {
         ScrollView {

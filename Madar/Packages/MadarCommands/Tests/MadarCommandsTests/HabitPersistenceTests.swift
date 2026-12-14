@@ -37,7 +37,9 @@ import MadarData
         let creation=UUID()
         #expect(try await run("habit.save",payload(habit,rule),creation).status == .applied)
         let a = UUID(), b = UUID(), p: [String:MadarCore.JSONValue] = ["habitID":.string(habit.uuidString),"delta":.number(1)]
-        #expect(try await run("habit.complete",p,a).status == .applied)
+        let firstCompletion = try await run("habit.complete",p,a)
+        #expect(firstCompletion.status == .applied)
+        #expect(firstCompletion.undoToken == a, "A manual habit completion returns the undo token used by the lobby.")
         #expect(try await run("habit.complete",p,b).status == .applied)
         _ = try await run("habit.complete",p,a)
         #expect(try HabitRepository(context:ModelContext(container)).readings(at:now).first?.summary.current?.value == 2)

@@ -207,6 +207,9 @@ import Testing
         #expect(try FX.homeAmount(amountMinor: 1_500, currency: "JPY", rate: "0.025") == 3_750)
         #expect(try FX.homeAmount(amountMinor: 1_250, currency: "KWD", rate: "12.2") == 1_525)
         #expect(try FX.homeAmount(amountMinor: 9_999, currency: "SAR", rate: "1") == 9_999)
+        #expect(FX.sameCurrency("sar", "SAR"))
+        #expect(try FX.homeAmount(amountMinor: 1_850, currency: "sar", rate: "2", home: "SAR") == 1_850)
+        #expect(try FX.homeAmount(amountMinor: 1_850, currency: "SAR", rate: "2", home: "sar") == 1_850)
     }
 
     @Test func f04RefundUsesTheOriginalRateAndAFullRefundMatchesExactly() throws {

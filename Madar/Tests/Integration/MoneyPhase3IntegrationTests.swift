@@ -121,7 +121,7 @@ import MadarCommands
         let other = movement(context, merchant: "متجر الأدوات", amount: 23_000, at: ago(3)); try context.save()
         let two = try XCTUnwrap(MoneyPhase3Reader.refundLink(for: refund, repo: repo, zone: zone))
         XCTAssertNil(two.linked, "two equal purchases: nothing is linked without a choice"); XCTAssertEqual(Set(two.originals.map(\.id)), [single.id, other.id])
-        let draft = MoneyMessageDraft(id: refund.id, sender: "", title: "t", kindLabel: "", amountMinor: 23_000, currency: "SAR", direction: .incoming, possibleDuplicate: false, note: nil, clear: false, at: now, refund: two)
+        let draft = MoneyMessageDraft(id: refund.id, sender: "", title: "t", kindLabel: "", amountMinor: 23_000, currency: "SAR", homeCurrency: "SAR", direction: .incoming, possibleDuplicate: false, note: nil, clear: false, at: now, refund: two)
         XCTAssertNil(MoneyPhase3Reader.confirmPayload(draft, choice: nil)["relatedTransactionID"])
         XCTAssertEqual(MoneyPhase3Reader.confirmPayload(draft, choice: other.id)["relatedTransactionID"], .string(other.id.uuidString))
     }
@@ -132,7 +132,7 @@ import MadarCommands
         let first = movement(context, merchant: "متجر الأدوات", amount: 23_000, at: ago(5)); first.fromAccountID = account.id
         let refund = movement(context, kind: "refund", merchant: "متجر الأدوات", amount: 23_000, at: ago(0.1)); refund.reviewState = "needsLook"; refund.toAccountID = account.id
         try context.save()
-        let draft = MoneyMessageDraft(id: refund.id, sender: "", title: "t", kindLabel: "", amountMinor: 23_000, currency: "SAR", direction: .incoming, possibleDuplicate: false, note: nil, clear: false, at: now)
+        let draft = MoneyMessageDraft(id: refund.id, sender: "", title: "t", kindLabel: "", amountMinor: 23_000, currency: "SAR", homeCurrency: "SAR", direction: .incoming, possibleDuplicate: false, note: nil, clear: false, at: now)
         try await app.executeMoneyCommand("money.confirmTransaction", payload: MoneyPhase3Reader.confirmPayload(draft, choice: first.id))
         let fresh = ModelContext(app.container)
         let stored = try XCTUnwrap(try fresh.fetch(FetchDescriptor<MoneyTransaction>()).first { $0.id == refund.id })

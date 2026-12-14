@@ -15,7 +15,7 @@ import MadarDesign
 extension AppSession {
     func prepareDiaryHomeFixture(group: URL) throws {
         let env = ProcessInfo.processInfo.environment
-        guard let variant = env["MADAR_UI_DIARY_FIXTURE"], ["home", "empty", "echoes", "margin", "welcome", "restored", "today", "editor", "entryRoute", "return", "travel", "travelClock", "letters", "lettersRoutes",  "periods", "audioOnlyYear", "photos", "lookback", "readingMedia"].contains(variant), let id = env["MADAR_UI_STORE_ID"],
+        guard let variant = env["MADAR_UI_DIARY_FIXTURE"], ["home", "empty", "echoes", "margin", "welcome", "restored", "today", "editor", "editBackground", "timelineGroups", "entryRoute", "return", "travel", "travelClock", "letters", "lettersRoutes",  "periods", "audioOnlyYear", "photos", "lookback", "readingMedia"].contains(variant), let id = env["MADAR_UI_STORE_ID"],
               group.lastPathComponent == id, group.deletingLastPathComponent().lastPathComponent == "UITestStores" else { return }
         selectedTab = "notes"
         let context = ModelContext(container)
@@ -34,6 +34,17 @@ extension AppSession {
             let text = Entry(); text.dayKey = day.description; text.source = "dayOne"; text.dayPolicy = "legacy@0"
             text.text = "ذكرى مستوردة بقيت بتاريخها"; text.eventAt = photo.eventAt.addingTimeInterval(60); context.insert(text)
             let page = DayPage(); page.dayKey = day.description; page.origin = "dayOne"; context.insert(page)
+            try context.save(); return
+        }
+        if variant == "editBackground" {
+            let now = prayerUITestClock(.now), today = GregorianDay.containing(now, in: .riyadh)
+            let line = Entry(); line.dayKey = today.description; line.text = "**نص منسق**"; line.textFormat = "markdown"
+            line.eventAt = today.date(in: .riyadh).addingTimeInterval(8 * 3600); line.tzID = "Asia/Riyadh"; line.dayPolicy = "midnight@1"
+            context.insert(line)
+            let draft = SessionDraft(); draft.kind = "diary.text"; draft.dayKey = today.description; draft.startedAt = now; draft.updatedAt = now
+            draft.provisionalJSON = try JSONEncoder().encode("مسودة مستقلة")
+            draft.portionJSON = try JSONEncoder().encode(["day": "today", "writingDayKey": today.description])
+            context.insert(draft)
             try context.save(); return
         }
         if variant == "echoes" || variant == "margin" { _ = try settings.stage(["notes.homeShape": .string(variant)]) }
@@ -122,6 +133,25 @@ extension AppSession {
             for (age, text) in [(1, "يوم أمس فيه صورة."), (3, "يوم قبل ثلاثة أيام.")] {
                 let day = today.adding(days: -age), row = Entry(); row.dayKey = day.description; row.text = text
                 row.eventAt = day.date(in: .riyadh).addingTimeInterval(10 * 3600); row.tzID = "Asia/Riyadh"; row.dayPolicy = "midnight@1"; row.source = "native"; context.insert(row)
+            }
+            try context.save(); return
+        }
+        if variant == "timelineGroups" {
+            let today = GregorianDay.containing(prayerUITestClock(.now), in: .riyadh), base = today.date(in: .riyadh)
+            let galleryEntry = Entry(); galleryEntry.dayKey = today.description; galleryEntry.text = ""
+            galleryEntry.eventAt = base.addingTimeInterval(480 * 60); galleryEntry.tzID = "Asia/Riyadh"
+            galleryEntry.dayPolicy = "midnight@1"; galleryEntry.source = "native"
+            for photoVariant in 1...2 {
+                let media = Media(); media.kind = "photo"; media.contentType = "image/jpeg"
+                media.data = Self.diaryFixturePhoto(variant: photoVariant); media.sizeBytes = media.data?.count ?? 0
+                context.insert(media); galleryEntry.attachmentMediaIDs.append(media.id)
+            }
+            context.insert(galleryEntry)
+            for (minutes, text) in [(480, "فكرة بدأت بها."), (485, "أضفت تفصيلًا بعدها."), (494, "ثم تذكرت هذه النقطة."),
+                                    (495, "بدأت فقرة بعد خمس عشرة دقيقة."), (500, "وأتبعتها بسطر آخر.")] {
+                let row = Entry(); row.dayKey = today.description; row.text = text
+                row.eventAt = base.addingTimeInterval(Double(minutes) * 60); row.tzID = "Asia/Riyadh"
+                row.dayPolicy = "midnight@1"; row.source = "native"; context.insert(row)
             }
             try context.save(); return
         }

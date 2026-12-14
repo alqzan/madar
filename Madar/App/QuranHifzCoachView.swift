@@ -27,17 +27,27 @@ struct QuranHifzCoachView: View {
     @Namespace private var gradePill
     @State private var sheet: CoachSheet?
     @State private var fullPage = false
+    @State private var selectedBridgePage = 0
     private enum CoachSheet: String, Identifiable { case methods, exit, slips; var id: String { rawValue } }
     private var digits: MadarNumberFormatter { MadarNumberFormatter(style: state.numeralLocale.contains("latn") ? .western : .hindi) }
     private func font(_ size: CGFloat, bold: Bool = false) -> Font {
         .custom(bold ? "thmanyahsans-Bold" : "thmanyahsans-Regular", size: size, relativeTo: .body)
     }
+    private var displayedBridgePage: QuranUIPage? {
+        guard coach.bridge, !state.bridgePages.isEmpty else { return nil }
+        return state.bridgePages[min(selectedBridgePage, state.bridgePages.count - 1)]
+    }
+    private var pageProgressTitle: String {
+        guard coach.bridge, state.bridgePages.count > 1 else { return coach.pageProgress }
+        return "الوجه " + digits.string(selectedBridgePage + 1) + " من " + digits.string(state.bridgePages.count)
+    }
     var body: some View {
         VStack(spacing: 0) {
             if !fullPage { header }
+            if !fullPage && !paper && coach.bridge && state.bridgePages.count > 1 { bridgePageControls }
             if paper {
                 paperPanel
-            } else if let page = state.page {
+            } else if let page = displayedBridgePage ?? state.page {
                 QuranCoachPage(page: page, coach: coach, stage: state.stage, reveal: { action(.reveal(ayahID: $0, wordIndex: nil)) },
                     markWord: { action(.mistake(ayahID: $0, wordIndex: $1)) }, medinaStyle: true)
                     .allowsHitTesting(!fullPage).accessibilityHidden(fullPage)
@@ -104,6 +114,7 @@ struct QuranHifzCoachView: View {
         .ignoresSafeArea(.container, edges: .bottom)
         .statusBarHidden().persistentSystemOverlays(.hidden)
         .onAppear { if coach.pastDay { sheet = .exit } }
+        .onChange(of: state.bridgePages.map(\.page)) { _, _ in selectedBridgePage = 0 }
         .sheet(item: $sheet) { route in
             if route == .slips { slipsSheet } else {
             ScrollView {
@@ -135,7 +146,7 @@ struct QuranHifzCoachView: View {
                         Text(state.method == "readGrade" ? "موضعك محفوظ تلقائيًا. يمكنك متابعة القراءة من هذا الوجه." : coach.pastDay ? "هذه جلسة من يوم سابق. احتفظ بها كمسودة، أو سجّل ما تمّ بيومه، أو احذفها." : "خطواتك محفوظة تلقائيًا كمسودة. احتفظ بها للمتابعة لاحقًا، سجّل ما أنجزته، أو احذفها.")
                             .font(font(14)).foregroundStyle(theme.secondaryInk)
                         sheetButton("احتفظ بها كمسودة", id: "quran-session-keep") { close() }
-                        if state.method != "readGrade" {
+                        if state.method != "readGrade" && !coach.bridge {
                             sheetButton("سجّل ما أنجزته", id: "quran-session-save-partial") { action(.commitPartial) }
                         }
                         if let line = coach.delayLine {
@@ -173,12 +184,12 @@ struct QuranHifzCoachView: View {
             }.buttonStyle(.madarPlain).disabled(busy).accessibilityLabel("إغلاق الجلسة").accessibilityIdentifier("quran-session-close")
             VStack(spacing: 4) {
                 Text(state.title).font(font(14, bold: true)).lineLimit(1).minimumScaleFactor(0.8)
-                Text(coach.pageProgress + "، " + state.segmentTitle).font(font(11)).foregroundStyle(theme.secondaryInk)
+                Text(pageProgressTitle + "، " + state.segmentTitle).font(font(11)).foregroundStyle(theme.secondaryInk)
                     .multilineTextAlignment(.center).lineLimit(2)
                 if let timedGoal { timedGoalStatus(timedGoal) }
                 HStack(spacing: 3) {
                     ForEach(coach.pages, id: \.self) { page in
-                        Capsule().fill((coach.pages.firstIndex(of: page) ?? 0) <= (coach.pages.firstIndex(of: state.page?.page ?? 0) ?? 0) ? theme.color(coach.review ? "review" : "hifz") : theme.color("track")).frame(height: 3)
+                        Capsule().fill((coach.pages.firstIndex(of: page) ?? 0) <= (coach.pages.firstIndex(of: displayedBridgePage?.page ?? state.page?.page ?? 0) ?? 0) ? theme.color(coach.review ? "review" : "hifz") : theme.color("track")).frame(height: 3)
                     }
                 }.frame(maxWidth: 156)
             }.frame(maxWidth: .infinity)
@@ -198,6 +209,30 @@ struct QuranHifzCoachView: View {
         // Once the reader uncovers an ayah by hand, the page stays ayah by ayah.
         guard coach.review, coach.quickCheck, state.stage == .review, case .reveal = state.primaryAction else { return false }
         return !coach.pageAyahs.contains(where: coach.revealedAyahs.contains)
+    }
+    private var bridgePageControls: some View {
+        HStack(spacing: 18) {
+            Button {
+                selectedBridgePage = max(0, selectedBridgePage - 1)
+            } label: {
+                Label("الوجه السابق", systemImage: "chevron.right")
+                    .labelStyle(.titleAndIcon).frame(minHeight: 44).contentShape(Capsule())
+            }
+            .buttonStyle(.madarPlain).disabled(selectedBridgePage == 0 || busy)
+            .accessibilityIdentifier("quran-bridge-page-previous")
+            Text("الوجه " + digits.string(selectedBridgePage + 1) + " من " + digits.string(state.bridgePages.count))
+                .font(font(12, bold: true)).accessibilityIdentifier("quran-bridge-page-progress")
+            Button {
+                selectedBridgePage = min(state.bridgePages.count - 1, selectedBridgePage + 1)
+            } label: {
+                Label("الوجه التالي", systemImage: "chevron.left")
+                    .labelStyle(.titleAndIcon).frame(minHeight: 44).contentShape(Capsule())
+            }
+            .buttonStyle(.madarPlain).disabled(selectedBridgePage + 1 >= state.bridgePages.count || busy)
+            .accessibilityIdentifier("quran-bridge-page-next")
+        }
+        .font(font(12, bold: true)).accessibilityElement(children: .contain)
+        .accessibilityIdentifier("quran-bridge-page-controls")
     }
     private func timedGoalStatus(_ goal: QuranTimedSessionGoal) -> some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -247,6 +282,7 @@ struct QuranHifzCoachView: View {
     // MARK: «معي مصحفي»
     /// The session's ayahs on the page in hand (yesterday's ayahs while the bridge runs).
     private var paperAyahs: [Int] {
+        if coach.bridge { return coach.plannedAyahs.sorted() }
         if let page = state.page?.page, let catalog = try? QuranResources.catalog() {
             let ids = catalog.ayahs(on: page).map(\.id).filter(coach.plannedAyahs.contains)
             if !ids.isEmpty { return ids }
@@ -262,7 +298,7 @@ struct QuranHifzCoachView: View {
     private var canLogSlip: Bool { !coach.bridge && !readOnlyPage && (state.stage == .covered || state.stage == .review) }
     private var paperCaption: String {
         let ayah = coach.activeAyahNumber
-        if coach.bridge { return "سمّع ورد أمس من حفظك، ثم ابدأ ورد اليوم" }
+        if coach.bridge { return "اربط خاتمة المقطع السابق ببداية الورد الجديد، ثم ابدأ الحفظ" }
         switch state.stage {
         case .repetition: return "افتح مصحفك على الآية " + ayah + " وكرّرها وهي أمامك"
         case .lineStarts: return "انظر في أوائل الأسطر من مصحفك، ثم سمّع الآية " + ayah
@@ -288,6 +324,15 @@ struct QuranHifzCoachView: View {
                     }
                 }
                 .accessibilityElement(children: .contain).accessibilityIdentifier("quran-paper-session-card")
+                if coach.bridge, let reference = coach.referenceText {
+                    QuranPaperCard {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("اربط بين المقطعين").font(font(12, bold: true)).foregroundStyle(theme.secondaryInk)
+                            Text(reference).font(font(14, bold: true)).fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("quran-paper-bridge-link")
+                        }
+                    }
+                }
                 VStack(alignment: .leading, spacing: 6) {
                     Text(coach.stageTitle).font(font(12, bold: true)).foregroundStyle(theme.color(coach.review ? "reviewText" : "hifzText"))
                     Text(paperCaption).font(quranSerif(22)).fixedSize(horizontal: false, vertical: true)

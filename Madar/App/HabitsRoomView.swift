@@ -181,12 +181,13 @@ struct HabitsRoomView: View {
             Button("احذف",role:.destructive) {if let row=deletingArchived{perform("habit.deleteArchived",["id":.string(row.id.uuidString)])};deletingArchived=nil}
             Button("إلغاء",role:.cancel){deletingArchived=nil}
         } message:{Text("تختفي العادة وسياساتها وتسجيلاتها، ويمكنك التراجع فورًا من زر «تراجع» أسفل الشاشة.")}
-        .sheet(item:$editor, onDismiss: { applyPendingBahwRootIfReady() }) { value in HabitEditorView(session:session,reading:value.reading,id:value.id,initialSource:value.source).madarSheetErrorAlert(session) }
-        .sheet(item:$pastDay, onDismiss: { applyPendingBahwRootIfReady() }) { row in HabitPastDaySheet(session:session,reading:row) { reload() }.madarSheetErrorAlert(session) }
+        .sheet(item:$editor, onDismiss: { applyPendingBahwRootIfReady(); returnToBahwYearAfterHabitRouteIfReady() }) { value in HabitEditorView(session:session,reading:value.reading,id:value.id,initialSource:value.source).madarSheetErrorAlert(session) }
+        .sheet(item:$pastDay, onDismiss: { applyPendingBahwRootIfReady(); returnToBahwYearAfterHabitRouteIfReady() }) { row in HabitPastDaySheet(session:session,reading:row) { reload() }.madarSheetErrorAlert(session) }
         .sheet(item:$detail,onDismiss:{
             detailPastDayDraftPresented = false
             if let pendingEditor { editor=pendingEditor;self.pendingEditor=nil }
             applyPendingBahwRootIfReady()
+            returnToBahwYearAfterHabitRouteIfReady()
         }) { row in HabitDetailView(session:session,reading:row,pastDayDraftPresented:$detailPastDayDraftPresented,refresh:reload) { pendingEditor = .init(id:row.id,reading:row); detail=nil }.madarSheetErrorAlert(session) }
     }
     private func applyPendingBahwRootIfReady() {
@@ -194,6 +195,14 @@ struct HabitsRoomView: View {
         pendingBahwRootRequestID = nil
         session.bahwRootRequestID = nil
         session.habitsOpen = false
+    }
+    private func returnToBahwYearAfterHabitRouteIfReady() {
+        guard session.bahwYearReturnAfterHabitRoute, detail == nil, editor == nil, pastDay == nil,
+              !detailPastDayDraftPresented else { return }
+        session.bahwYearReturnAfterHabitRoute = false
+        guard session.selectedTab == "habits" else { return }
+        session.selectedTab = "foundation"
+        session.yearOpen = true
     }
     /// FB-35 (owner, 5 Nov 2026): «سكشن العادات ابي فيه عادات التطبيق موجوده فيه مثل المذكرات والقرآن والورد».
     /// The habits Madar already measures in its rooms wait here, each one tap from being tracked; one already kept is not offered.

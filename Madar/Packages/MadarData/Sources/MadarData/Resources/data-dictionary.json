@@ -3145,7 +3145,8 @@
             "ok",
             "needsLook",
             "ignored",
-            "possibleDuplicate"
+            "possibleDuplicate",
+            "separate"
           ]
         }
       ]

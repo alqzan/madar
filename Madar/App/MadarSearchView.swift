@@ -17,9 +17,9 @@ struct MadarSearchHit: Identifiable, Equatable, Sendable {
         let title: String
     }
 
-    enum Room: String, CaseIterable, Sendable { case habits, notes, mihbara, quran, mal
-        var title: String { switch self { case .habits: "العادات"; case .notes: "المذكرات"; case .mihbara: "المحبرة"; case .quran: "القرآن"; case .mal: "المال" } }
-        var theme: String { switch self { case .habits: "bahw"; case .notes: "notes"; case .mihbara: "mihbara"; case .quran: "quran"; case .mal: "mal" } }
+    enum Room: String, CaseIterable, Sendable { case habits, notes, mihbara, quran, mal, travel
+        var title: String { switch self { case .habits: "العادات"; case .notes: "المذكرات"; case .mihbara: "المحبرة"; case .quran: "القرآن"; case .mal: "المال"; case .travel: "السفر" } }
+        var theme: String { switch self { case .habits, .travel: "bahw"; case .notes: "notes"; case .mihbara: "mihbara"; case .quran: "quran"; case .mal: "mal" } }
     }
     let id: String
     let room: Room
@@ -56,7 +56,7 @@ extension HabitReading {
     /// Arabic-insensitive matching: diacritics, tatweel, alef forms, taa marbuta and yaa folded the same way the diary search folds them.
     nonisolated static func key(_ text: String) -> String { DiarySearchParser.normalize(text) }
 
-    func search(for needle: String, attempt: Int) async -> Results {
+    func search(for needle: String, attempt: Int, enabledRooms: Set<MadarSearchHit.Room>) async -> Results {
         let container = session.container
         guard needle.count >= 2, canRead(container) else { return Results() }
         let now = session.prayerNow()
@@ -64,20 +64,21 @@ extension HabitReading {
         let records = Task.detached(priority: .userInitiated) {
             let context = ModelContext(container)
             var results = Results()
-            results.append(try? Self.habits(needle, at: now, digits: digits, in: context), from: .habits)
-            results.append(try? Self.books(needle, in: context), from: .mihbara)
-            results.append(try? Self.money(needle, in: context), from: .mal)
+            if enabledRooms.contains(.habits) { results.append(try? Self.habits(needle, at: now, digits: digits, in: context), from: .habits) }
+            if enabledRooms.contains(.mihbara) { results.append(try? Self.books(needle, in: context), from: .mihbara) }
+            if enabledRooms.contains(.mal) { results.append(try? Self.money(needle, in: context), from: .mal) }
+            if enabledRooms.contains(.travel) { results.append(try? Self.tripHits(needle, in: context), from: .travel) }
             return results
         }
         return await withTaskCancellationHandler {
-            let quranHits = try? await quran(needle, attempt: attempt)
+            let quranHits = enabledRooms.contains(.quran) ? try? await quran(needle, attempt: attempt) : nil
             guard canRead(container) else { records.cancel(); return Results() }
-            let diaryHits = try? await diary(needle)
+            let diaryHits = enabledRooms.contains(.notes) ? try? await diary(needle) : nil
             guard canRead(container) else { records.cancel(); return Results() }
             var results = await records.value
             guard canRead(container) else { return Results() }
-            results.append(quranHits, from: .quran)
-            results.append(diaryHits, from: .notes)
+            if enabledRooms.contains(.quran) { results.append(quranHits, from: .quran) }
+            if enabledRooms.contains(.notes) { results.append(diaryHits, from: .notes) }
             return results
         } onCancel: {
             records.cancel()
@@ -168,6 +169,44 @@ extension HabitReading {
                            url: URL(string: "madar://mal/tx/" + row.id.uuidString)!)
         }
     }
+
+    nonisolated private static func tripHits(_ needle: String, in context: ModelContext) throws -> [MadarSearchHit] {
+        let descriptor = FetchDescriptor<Trip>(predicate: #Predicate {
+            $0.deletedAt == nil && $0.mergedInto == nil && !$0.dismissed && $0.start != nil
+        }, sortBy: [SortDescriptor(\.start, order: .reverse)])
+        return tripHits(needle, from: try context.fetch(descriptor))
+    }
+
+    /// Search only stored city/country names. The result opens that stored trip; no location is inferred.
+    nonisolated static func tripHits(_ needle: String, from trips: [Trip]) -> [MadarSearchHit] {
+        let query = Self.key(needle)
+        let live = trips.filter { $0.deletedAt == nil && $0.mergedInto == nil && !$0.dismissed && $0.start != nil }
+        let legs = live.compactMap { row -> TravelLeg? in
+            guard let start = row.start else { return nil }
+            return (row.city, row.country, start, row.end)
+        }
+        let locale = Locale(identifier: "ar")
+        return live.filter { row in
+            let country = locale.localizedString(forRegionCode: row.country) ?? row.country
+            return Self.key(row.city + " " + country + " " + row.country).contains(query)
+        }.sorted {
+            ($0.start ?? .distantPast) == ($1.start ?? .distantPast)
+                ? $0.id.uuidString < $1.id.uuidString
+                : ($0.start ?? .distantPast) > ($1.start ?? .distantPast)
+        }.prefix(Self.limitPerRoom).compactMap { row in
+            guard let start = row.start, let zone = TimeZone(identifier: row.tzID) else { return nil }
+            let label = TravelRule.locationLabel(row.city, country: row.country, among: legs)
+            let journeyID = row.journeyID ?? row.id
+            let itinerary = live.filter { ($0.journeyID ?? $0.id) == journeyID }.compactMap { leg -> TravelLeg? in
+                guard let legStart = leg.start else { return nil }
+                return (leg.city, leg.country, legStart, leg.end)
+            }.sorted { $0.start < $1.start }
+            let day = GregorianDay.containing(start, in: zone)
+            return MadarSearchHit(id: "trip-" + row.id.uuidString, room: .travel, title: label,
+                                  detail: "رحلة · " + TravelRule.itineraryLabel(itinerary), day: day,
+                                  url: URL(string: "madar://bahw/trip/" + row.id.uuidString)!)
+        }
+    }
 }
 
 struct MadarSearchView: View {
@@ -190,11 +229,12 @@ struct MadarSearchView: View {
         let container: ObjectIdentifier
         let canRead: Bool
         let maintenance: Bool
+        let enabledRooms: Set<MadarSearchHit.Room>
     }
 
     private var request: Request {
         Request(needle: MadarSearch.key(query), container: ObjectIdentifier(session.container),
-                canRead: session.protectedDataAuthorized, maintenance: session.maintenanceInProgress)
+                canRead: session.protectedDataAuthorized, maintenance: session.maintenanceInProgress, enabledRooms: rooms)
     }
     private var currentResults: MadarSearch.Results? { result?.request == request ? result?.results : nil }
     private var hits: [MadarSearchHit] { currentResults?.hits ?? [] }
@@ -204,7 +244,7 @@ struct MadarSearchView: View {
     private var rooms: Set<MadarSearchHit.Room> {
         Set(MadarSearchHit.Room.allCases.filter { room in
             switch room { case .habits: session.roomEnabled(.habits); case .notes: session.roomEnabled(.notes); case .mihbara: session.roomEnabled(.mihbara)
-            case .quran: session.roomEnabled(.quran); case .mal: session.roomEnabled(.mal) }
+            case .quran: session.roomEnabled(.quran); case .mal: session.roomEnabled(.mal); case .travel: session.roomEnabled(.upcoming) }
         })
     }
     private var commands: [MadarSearchCommand] {
@@ -263,7 +303,7 @@ struct MadarSearchView: View {
                 guard request.needle.count >= 2, request.canRead, !request.maintenance else { return }
                 do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
                 guard !Task.isCancelled, request == self.request, attempt == self.attempt else { return }
-                let found = await MadarSearch(session: session).search(for: request.needle, attempt: attempt)
+                let found = await MadarSearch(session: session).search(for: request.needle, attempt: attempt, enabledRooms: request.enabledRooms)
                 guard !Task.isCancelled, request == self.request, attempt == self.attempt else { return }
                 result = (request, attempt, found)
             }

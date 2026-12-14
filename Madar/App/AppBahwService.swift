@@ -370,6 +370,21 @@ struct BahwSuggestion: Identifiable {
     let detail: String
     let symbol: String
     let destination: Destination
+
+    /// The copy can stay identical while the action target changes (for example, the next habit has the same name).
+    var renderKey: String {
+        let target: String
+        switch destination {
+        case .habit(let id): target = "habit:\(id.uuidString)"
+        case .habits: target = "habits"
+        case .quran(let route): target = "quran:\(route ?? "home")"
+        case .diary: target = "diary"
+        case .obligation(let due): target = "obligation:\(due.id)"
+        case .moneyMessages: target = "moneyMessages"
+        case .mihbara(let book): target = "mihbara:\(book?.uuidString ?? "none")"
+        }
+        return [id, title, detail, target].joined(separator: "\u{1F}")
+    }
 }
 
 extension AppBahwService {

@@ -98,6 +98,13 @@ import Testing
         #expect(nonHome.balanceMinor == 12_345)
     }
 
+    @Test func minorUnitLookupAcceptsLowercaseISOCode() throws {
+        let exponents = CurrencyExponents.specified
+        #expect(exponents.exponent("kwd") == 3)
+        #expect(exponents.exponent("jpy") == 0)
+        #expect(try FX.homeAmount(amountMinor: 1_850, currency: "kwd", rate: "1", home: "SAR", exponents: exponents) == 185)
+    }
+
     @Test func aPurchaseWhoseDigitsSitInsideTheBalanceKeepsItsAmount() {
         // «50.00 SAR» is a substring of «150.00 SAR»; the balance is excluded by position, not by text.
         let lines = BankMessageParser.parse("شراء عبر مدى\nبطاقة: 1111*\nمبلغ: 50.00 SAR\nلدى: مطعم الريف\nالرصيد: 150.00 SAR", timeZone: riyadh)
@@ -257,6 +264,54 @@ import Testing
         #expect(BankDedupe.nearDuplicate(.init(accountKey: "1111", amountMinor: 4_200, merchant: "مطعم الريف", at: t.addingTimeInterval(60), fingerprint: "b"), among: [old]))
         #expect(!BankDedupe.nearDuplicate(.init(accountKey: "1111", amountMinor: 4_200, merchant: "مطعم الريف", at: t.addingTimeInterval(11 * 60), fingerprint: "b"), among: [old]))
         #expect(!BankDedupe.nearDuplicate(.init(accountKey: "1111", amountMinor: 4_300, merchant: "مطعم الريف", at: t, fingerprint: "b"), among: [old]))
+    }
+
+    @Test func manualPurchaseMatchUsesEventProximityAndRequiresPriorRecording() {
+        let bankAt = at(2026, 10, 15, 13, 0), receivedAt = at(2026, 10, 15, 13, 2)
+        let bank = BankDedupe.ManualPurchase(id: "bank", amountMinor: 4_200, currency: "SAR", merchant: "مطعم الريف", at: bankAt, recordedAt: receivedAt)
+        let same = BankDedupe.ManualPurchase(id: "same", amountMinor: 4_200, currency: "sar", merchant: "  مطعم   الريف ", at: bankAt.addingTimeInterval(60), recordedAt: bankAt.addingTimeInterval(60))
+        let sameAgain = BankDedupe.ManualPurchase(id: "same-again", amountMinor: 4_200, currency: "SAR", merchant: "مطعم الريف", at: bankAt.addingTimeInterval(-120), recordedAt: bankAt.addingTimeInterval(30))
+        let wrongAmount = BankDedupe.ManualPurchase(id: "amount", amountMinor: 4_300, currency: "SAR", merchant: "مطعم الريف", at: bankAt.addingTimeInterval(-60), recordedAt: bankAt.addingTimeInterval(60))
+        let wrongCurrency = BankDedupe.ManualPurchase(id: "currency", amountMinor: 4_200, currency: "USD", merchant: "مطعم الريف", at: bankAt.addingTimeInterval(-60), recordedAt: bankAt.addingTimeInterval(60))
+        let wrongMerchant = BankDedupe.ManualPurchase(id: "merchant", amountMinor: 4_200, currency: "SAR", merchant: "مطعم آخر", at: bankAt.addingTimeInterval(-60), recordedAt: bankAt.addingTimeInterval(60))
+        let tooOld = BankDedupe.ManualPurchase(id: "old", amountMinor: 4_200, currency: "SAR", merchant: "مطعم الريف", at: bankAt.addingTimeInterval(-601), recordedAt: bankAt.addingTimeInterval(-601))
+        let enteredAfterArrival = BankDedupe.ManualPurchase(id: "after", amountMinor: 4_200, currency: "SAR", merchant: "مطعم الريف", at: bankAt.addingTimeInterval(60), recordedAt: receivedAt.addingTimeInterval(1))
+        #expect(BankDedupe.manualPurchaseMatches(for: bank, receivedAt: receivedAt, observedAt: receivedAt, arrivalKnown: true,
+            among: [same, wrongAmount, wrongCurrency, wrongMerchant, tooOld, enteredAfterArrival]) == ["same"])
+        #expect(BankDedupe.manualPurchaseMatches(for: bank, receivedAt: receivedAt, observedAt: receivedAt, arrivalKnown: true,
+            among: [same, sameAgain]).count == 2,
+            "Two matching logs remain ambiguous; callers must not choose one automatically.")
+        #expect(BankDedupe.manualPurchaseMatches(for: bank, receivedAt: bankAt, observedAt: receivedAt, arrivalKnown: false,
+            among: [same, enteredAfterArrival]) == ["same"], "Pasted messages use when they entered the app and keep arrival uncertainty visible.")
+    }
+
+    @Test func manualPurchaseMatchToleratesBranchDigitsAndUsesSharedPaymentIdentity() {
+        let bankAt = at(2026, 10, 15, 13, 0)
+        let bank = BankDedupe.ManualPurchase(id: "bank", amountMinor: 4_200, currency: "SAR", merchant: "مقهى الزاوية",
+            at: bankAt, recordedAt: bankAt.addingTimeInterval(30))
+        let branch = BankDedupe.ManualPurchase(id: "branch", amountMinor: 4_200, currency: "SAR", merchant: "مقهى الزاوية 42",
+            at: bankAt.addingTimeInterval(60), recordedAt: bankAt)
+        #expect(BankDedupe.manualPurchaseMatches(for: bank, receivedAt: bankAt.addingTimeInterval(30), observedAt: bankAt.addingTimeInterval(30),
+            arrivalKnown: true, among: [branch]) == ["branch"])
+
+        let cardBank = BankDedupe.ManualPurchase(id: "bank-card", amountMinor: 4_200, currency: "SAR", merchant: "مخبز الحي",
+            at: bankAt, recordedAt: bankAt, paymentIdentity: "card-1")
+        let cardManual = BankDedupe.ManualPurchase(id: "manual-card", amountMinor: 4_200, currency: "SAR", merchant: "مخبز قريب",
+            at: bankAt, recordedAt: bankAt, paymentIdentity: "card-1")
+        #expect(BankDedupe.manualPurchaseMatches(for: cardBank, receivedAt: bankAt, observedAt: bankAt, arrivalKnown: true,
+            among: [cardManual]) == ["manual-card"], "A shared card is a review clue only; the owner still chooses link or separate.")
+    }
+
+    @Test func manualPurchaseCanMatchByPaymentIdentityWhenBankDescriptorHasNoMerchant() {
+        let receivedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        let bank = BankDedupe.ManualPurchase(id: "bank", amountMinor: 4_200, currency: "SAR", merchant: "",
+            at: receivedAt, recordedAt: receivedAt, paymentIdentity: "card-1")
+        let sameCard = BankDedupe.ManualPurchase(id: "manual-same-card", amountMinor: 4_200, currency: "SAR", merchant: "مخبز الحي",
+            at: receivedAt.addingTimeInterval(60), recordedAt: receivedAt.addingTimeInterval(-60), paymentIdentity: "card-1")
+        let otherCard = BankDedupe.ManualPurchase(id: "manual-other-card", amountMinor: 4_200, currency: "SAR", merchant: "مخبز الحي",
+            at: receivedAt.addingTimeInterval(60), recordedAt: receivedAt.addingTimeInterval(-60), paymentIdentity: "card-2")
+        #expect(BankDedupe.manualPurchaseMatches(for: bank, receivedAt: receivedAt, observedAt: receivedAt,
+            arrivalKnown: true, among: [sameCard, otherCard]) == ["manual-same-card"])
     }
 
     // MARK: F07

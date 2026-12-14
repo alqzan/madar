@@ -31,6 +31,9 @@ public struct MoneyParsedFields: Codable, Sendable, Equatable {
     public var balanceMinor: Int?
     public var balanceCurrency: String?
     public var statedHomeMinor: Int?
+    public var statedHomeIsFinal: Bool? = nil
+    public var statedHomeTotalConflict: Bool? = nil
+    public var conflictingStatedHomeTotals: [Int]? = nil
     // Owner, 11 Nov 2026: what the bank also printed. All optional, so rows stored before still decode.
     public var accountLast4: String?
     public var counterparty: String?
@@ -50,7 +53,9 @@ public struct MoneyParsedFields: Codable, Sendable, Equatable {
     init(_ p: ParsedBankMessage) {
         kind = p.kind.rawValue; amountMinor = p.amountMinor; currency = p.currency; last4 = p.last4
         cardKind = p.cardKind?.rawValue; merchant = p.merchant; biller = p.biller; provider = p.provider
-        eventAt = p.eventAt; statedHomeMinor = p.statedHomeMinor; statementDueMinor = p.statementDueMinor; minimumDueMinor = p.minimumDueMinor
+        eventAt = p.eventAt; statedHomeMinor = p.statedHomeMinor; statedHomeIsFinal = p.statedHomeIsFinal
+        statedHomeTotalConflict = p.statedHomeTotalConflict; conflictingStatedHomeTotals = p.conflictingStatedHomeTotals
+        statementDueMinor = p.statementDueMinor; minimumDueMinor = p.minimumDueMinor
         dueDate = p.dueDate; balanceMinor = p.balanceMinor; balanceCurrency = p.balanceCurrency
         accountLast4 = p.accountLast4; counterparty = p.counterparty; counterpartyAccountLast4 = p.counterpartyAccountLast4
         declineReason = p.declineReason?.rawValue; feeMinor = p.feeMinor; vatMinor = p.vatMinor; foreignFeeMinor = p.foreignFeeMinor
@@ -59,15 +64,26 @@ public struct MoneyParsedFields: Codable, Sendable, Equatable {
         instalmentNumber = p.instalmentNumber; instalmentCount = p.instalmentCount; remainingMinor = p.remainingMinor
     }
     var messageKind: BankMessageKind { BankMessageKind(rawValue: kind) ?? .unknown }
-    /// D8 re-read: fills only the printed extras the stored reading lacks, and only when both readings agree on the kind,
-    /// the amount and the currency. Every field that made a transaction or a due (kind, amount, currency, card, merchant,
-    /// dates, statement amounts) and existing readings are preserved.
+    /// D8 re-read: fills only printed extras when the kind, amount and currency agree. A settled home total replaces
+    /// an older equivalent as one value+flag pair; contradictory settled totals clear the value and remain a review state.
+    /// Transaction fields (kind, amount, currency, card, merchant, dates and statement amounts) stay untouched.
     func fillingPrintedExtras(from fresh: MoneyParsedFields) -> MoneyParsedFields {
         guard fresh.kind == kind, fresh.amountMinor == amountMinor, fresh.currency == currency else { return self }
         var out = self
         func fill<T>(_ key: WritableKeyPath<MoneyParsedFields, T?>) { if out[keyPath: key] == nil { out[keyPath: key] = fresh[keyPath: key] } }
         fill(\.balanceMinor)
         if out.balanceMinor == fresh.balanceMinor { fill(\.balanceCurrency) }
+        out.statedHomeTotalConflict = fresh.statedHomeTotalConflict
+        out.conflictingStatedHomeTotals = fresh.conflictingStatedHomeTotals
+        if fresh.statedHomeTotalConflict == true {
+            out.statedHomeMinor = nil; out.statedHomeIsFinal = false
+        } else if fresh.statedHomeIsFinal == true, let finalMinor = fresh.statedHomeMinor {
+            out.statedHomeMinor = finalMinor; out.statedHomeIsFinal = true
+        } else if out.statedHomeMinor == nil {
+            out.statedHomeMinor = fresh.statedHomeMinor; out.statedHomeIsFinal = fresh.statedHomeIsFinal
+        } else if out.statedHomeMinor == fresh.statedHomeMinor, out.statedHomeIsFinal == nil {
+            out.statedHomeIsFinal = fresh.statedHomeIsFinal
+        }
         fill(\.accountLast4); fill(\.counterparty); fill(\.counterpartyAccountLast4); fill(\.declineReason)
         fill(\.feeMinor); fill(\.vatMinor); fill(\.foreignFeeMinor); fill(\.exchangeRate)
         fill(\.remainingLimitMinor); fill(\.availableLimitMinor)
@@ -340,8 +356,8 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
             try ingest(inputs, batch: batch.id, command: id, issuedAt: issuedAt, context: context, now: now, writer: writer)
         case "money.logExpense":
             let row = MoneyTransaction(); row.id = id; row.kind = "expense"; row.source = "manual"
-            row.amountMinor = MoneyCommandPayload.integer(p["amountMinor"]) ?? 0; row.currency = text(p, "currency")
-            row.homeCurrency = try SettingsStore(context: context).value(for: "core.currency").string ?? "SAR"
+            row.amountMinor = MoneyCommandPayload.integer(p["amountMinor"]) ?? 0; row.currency = FX.normalizedCode(text(p, "currency"))
+            row.homeCurrency = FX.normalizedCode(try SettingsStore(context: context).value(for: "core.currency").string ?? "SAR")
             row.merchant = optionalText(p, "merchant"); row.method = optionalText(p, "method") ?? "cash"
             row.fromAccountID = uuid(p, "fromAccountID"); row.cardID = uuid(p, "cardID"); row.categoryID = uuid(p, "categoryID")
             let categorySource = optionalText(p, "categorySource")
@@ -371,12 +387,12 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
             guard let fromID = uuid(p, "fromAccountID"), let toID = uuid(p, "toAccountID"), fromID != toID,
                   let from = accounts.first(where: { $0.id == fromID }), let to = accounts.first(where: { $0.id == toID }),
                   [from, to].allSatisfy({ $0.ownership == "mine" && $0.tracked }) else { throw MoneyCommandError.invalidReference }
-            guard from.currency == to.currency else { throw MoneyCommandError.invalidCurrency }
+            guard FX.sameCurrency(from.currency, to.currency) else { throw MoneyCommandError.invalidCurrency }
             let intoWallet = to.kind == "cash" && from.kind != "cash"
             guard kind == (intoWallet ? "withdrawal" : "transfer") else { throw MoneyCommandError.invalidReference }
             let row = MoneyTransaction(); row.id = id; row.kind = kind; row.source = "manual"; row.method = "transfer"
-            row.amountMinor = MoneyCommandPayload.integer(p["amountMinor"]) ?? 0; row.currency = from.currency
-            row.homeCurrency = try SettingsStore(context: context).value(for: "core.currency").string ?? "SAR"
+            row.amountMinor = MoneyCommandPayload.integer(p["amountMinor"]) ?? 0; row.currency = FX.normalizedCode(from.currency)
+            row.homeCurrency = FX.normalizedCode(try SettingsStore(context: context).value(for: "core.currency").string ?? "SAR")
             row.fromAccountID = fromID; row.toAccountID = toID; row.merchant = optionalText(p, "note").flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
             row.rateAtTime = optionalText(p, "rateAtTime"); row.rateSource = row.rateAtTime == nil ? nil : "manual"
             row.showInDiary = false
@@ -485,30 +501,44 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
                 guard case .string(let raw) = value else { throw MoneyCommandError.invalidReference }
                 let row = try transaction(UUID(uuidString: raw), context)
                 guard row.reviewState == "needsLook" else { throw MoneyCommandError.alreadyConfirmed }
+                if row.source == "bank", let messageID = row.messageID,
+                   try context.fetch(FetchDescriptor<BankMessage>(predicate: #Predicate { $0.id == messageID })).first(where: { live($0) })?.status == "separate" {
+                    throw MoneyCommandError.invalidReference
+                }
                 try confirm(row, payload: [:], commandID: id, context: context, now: now, writer: writer)
             }
         case "money.setBudgetExclusion":
             try setBudgetExclusion(p, context: context, now: now, writer: writer)
         case "money.categorize":
             let row = try transaction(uuid(p, "id"), context), category = uuid(p, "categoryID")
+            try rejectUnresolvedManualPurchaseMatch(row, context: context)
             if let category, !(try context.fetch(FetchDescriptor<MadarData.Category>())).contains(where: { $0.id == category && live($0) }) { throw MoneyCommandError.invalidReference }
             let categorySource = optionalText(p, "categorySource") ?? "manual"
             guard ["manual", "rule"].contains(categorySource) else { throw MoneyCommandError.invalidReference }
             row.categoryID = category; row.categorySource = category == nil ? nil : categorySource; try touch(row, now, writer)
+            if p["pinForMerchant"] == .bool(true) {
+                guard let merchant = (row.merchant ?? row.counterparty)?.trimmingCharacters(in: .whitespacesAndNewlines), !merchant.isEmpty,
+                      let category else { throw MoneyCommandError.invalidReference }
+                let ignore = try rule(for: merchant, in: context)?.ignore ?? false
+                try saveRule(merchant: merchant, category: category, ignore: ignore, context: context, now: now, writer: writer)
+            }
         case "money.saveMerchantRule":
             let category = uuid(p, "categoryID")
             if let category, !(try context.fetch(FetchDescriptor<MadarData.Category>())).contains(where: { $0.id == category && live($0) }) { throw MoneyCommandError.invalidReference }
-            try saveRule(merchant: text(p, "merchant"), category: category, ignore: p["ignore"] == .bool(true), context: context, now: now, writer: writer)
+            let ignore = p["ignore"] == .bool(true)
+            try saveRule(merchant: text(p, "merchant"), category: ignore ? nil : category, ignore: ignore, context: context, now: now, writer: writer)
         case "money.forgetMerchantRule":
             guard let id = uuid(p, "id"), let rule = try context.fetch(FetchDescriptor<MerchantRule>()).first(where: { $0.id == id && live($0) }) else { throw MoneyCommandError.missingRow }
             try touch(rule, now, writer, deleting: true)
         case "money.applyStatement":
             try applyStatement(uuid(p, "id"), context: context, now: now, writer: writer)
+        case "money.resolveManualDuplicate":
+            try resolveManualDuplicate(p, context: context, now: now, writer: writer)
         case "money.reconcile":
             try reconcile(p, command: id, context: context, now: now, writer: writer)
         case "money.ignoreMessage":
             guard let id = uuid(p, "id"), let message = try context.fetch(FetchDescriptor<BankMessage>()).first(where: { $0.id == id && live($0) }),
-                  ["needsLook", "possibleDuplicate"].contains(message.status) else { throw MoneyCommandError.missingRow }
+                  ["needsLook", "possibleDuplicate", "separate"].contains(message.status) else { throw MoneyCommandError.missingRow }
             // A message with a live draft is dismissed by deleting the draft, which also ignores the message.
             guard !(try transactions(context)).contains(where: { $0.messageID == id }) else { throw MoneyCommandError.invalidReference }
             message.status = "ignored"; try touch(message, now, writer)
@@ -541,7 +571,7 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
             // recorded keep their own frozen rate; only readings at or after this instant use it.
             let code = text(p, "currency").uppercased(), raw = text(p, "rate").trimmingCharacters(in: .whitespaces)
             try currency(code)
-            let home = try SettingsStore(context: context).value(for: "core.currency").string ?? "SAR"
+            let home = FX.normalizedCode(try SettingsStore(context: context).value(for: "core.currency").string ?? "SAR")
             guard code != home else { throw MoneyCommandError.invalidCurrency }
             guard (try? FX.parseRate(raw)) != nil, (try? FX.homeAmount(amountMinor: 100_000_000_000, currency: code, rate: raw, home: home)) != nil else { throw MoneyCommandError.invalidAmount }
             let row = CurrencyRate(); row.id = id; row.currency = code; row.rateToHome = raw; row.homeCurrency = home; row.setAt = now; row.createdAt = now
@@ -552,8 +582,8 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
             guard let toID = uuid(p, "toAccountID"), let account = try context.fetch(FetchDescriptor<Account>()).first(where: { $0.id == toID && live($0) }),
                   account.ownership == "mine", account.tracked else { throw MoneyCommandError.invalidReference }
             let row = MoneyTransaction(); row.id = id; row.kind = "income"; row.source = "manual"; row.method = account.kind == "cash" ? "cash" : "transfer"
-            row.amountMinor = MoneyCommandPayload.integer(p["amountMinor"]) ?? 0; row.currency = account.currency; row.toAccountID = toID
-            row.homeCurrency = try SettingsStore(context: context).value(for: "core.currency").string ?? "SAR"
+            row.amountMinor = MoneyCommandPayload.integer(p["amountMinor"]) ?? 0; row.currency = FX.normalizedCode(account.currency); row.toAccountID = toID
+            row.homeCurrency = FX.normalizedCode(try SettingsStore(context: context).value(for: "core.currency").string ?? "SAR")
             row.merchant = optionalText(p, "merchant").flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             row.rateAtTime = optionalText(p, "rateAtTime"); row.rateSource = row.rateAtTime == nil ? nil : "manual"
             row.showInDiary = false
@@ -615,7 +645,7 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
         let originalAt = row.balanceAt
         let establishing = originalAt == nil && p["establishBalance"] == .bool(true)
         if fixedCheckpoint {
-            guard row.currency == text(p, "currency"), (establishing || row.balanceMinor == amount),
+            guard FX.sameCurrency(row.currency, text(p, "currency")), (establishing || row.balanceMinor == amount),
                   row.kind == text(p, "kind"), row.ownership == text(p, "ownership"), row.tracked == (p["tracked"] != .bool(false)) else { throw MoneyCommandError.invalidReference }
             if let stored = row.balanceAt {
                 guard abs(stored.timeIntervalSince(at)) < 1 else { throw MoneyCommandError.invalidReference }
@@ -623,7 +653,7 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
             }
         }
         row.id = id; row.name = text(p, "name"); row.bank = text(p, "bank"); row.kind = text(p, "kind"); row.ownership = text(p, "ownership")
-        row.currency = text(p, "currency"); row.balanceMinor = amount; row.balanceAt = fixedCheckpoint && !establishing ? originalAt : at; row.last4 = optionalText(p, "last4")
+        row.currency = FX.normalizedCode(text(p, "currency")); row.balanceMinor = amount; row.balanceAt = fixedCheckpoint && !establishing ? originalAt : at; row.last4 = optionalText(p, "last4")
         row.senderIDs = strings(p["senderIDs"]); row.tracked = p["tracked"] != .bool(false); row.zakatInclude = p["zakatInclude"] != .bool(false)
         if existing == nil { row.createdAt = now; context.insert(row) }; try touch(row, now, writer)
     }
@@ -664,7 +694,7 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
             let line: ReconcileLine, accountID = uuid(r, "accountID"), cardID = uuid(r, "cardID"), obligationID = uuid(r, "obligationID")
             if let accountID {
                 let owned = try account(accountID, context)
-                guard owned.ownership == "mine", owned.tracked, owned.currency == home else { throw MoneyCommandError.invalidReference }
+                guard owned.ownership == "mine", owned.tracked, FX.sameCurrency(owned.currency, home) else { throw MoneyCommandError.invalidReference }
                 line = .init(side: .account, expectedMinor: try repo.accountBalance(owned, at: at), observedMinor: observed)
             } else if let cardID, let debt = try repo.cardDebts(at: at).first(where: { $0.cardID == cardID }) {
                 line = .init(side: .creditCard, expectedMinor: debt.totalMinor, observedMinor: observed)
@@ -672,7 +702,7 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
                 let obligations = try context.fetch(FetchDescriptor<Obligation>())
                 let prayer = try PrayerRepository(context: context)
                 let timeZone = prayer.place(at: now).timeZone
-                guard let obligation = obligations.first(where: { live($0) && $0.id == obligationID && $0.kind == "installment" && $0.currency == home }),
+                guard let obligation = obligations.first(where: { live($0) && $0.id == obligationID && $0.kind == "installment" && FX.sameCurrency($0.currency, home) }),
                       GregorianDay.containing(at, in: timeZone) == GregorianDay.containing(now, in: timeZone) else {
                     throw MoneyCommandError.invalidReference
                 }
@@ -777,19 +807,22 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
             guard parsed.kind != .declined && parsed.kind != .unknown && parsed.kind != .statement,
                   let amount = parsed.amountMinor, amount > 0, amount <= 9_007_199_254_740_991, let code = parsed.currency else { continue }
             let row = MoneyTransaction(); row.id = StableIdentity.uuid(for: "BankMovement:\(message.id)")
-            row.messageID = message.id; row.amountMinor = amount; row.currency = code; row.source = "bank"
-            row.homeCurrency = try SettingsStore(context: context).value(for: "core.currency").string ?? "SAR"
-            row.homeAmountMinor = code == row.homeCurrency ? amount : 0
+            row.messageID = message.id; row.amountMinor = amount; row.currency = FX.normalizedCode(code); row.source = "bank"
+            row.homeCurrency = FX.normalizedCode(try SettingsStore(context: context).value(for: "core.currency").string ?? "SAR")
+            row.homeAmountMinor = FX.sameCurrency(code, row.homeCurrency) ? amount : 0
             row.kind = transactionKind(parsed.kind); row.merchant = parsed.merchant; row.counterparty = parsed.counterparty
             row.reviewState = possibleDuplicate ? "possibleDuplicate" : "needsLook"; row.createdAt = now
             try stampDay(row, at: parsed.eventAt ?? received, context: context, now: now)
             try identify(row, parsed: MoneyParsedFields(parsed), sender: message.sender, context: context, lookups: lookups)
-            if row.currency != row.homeCurrency, let stated = parsed.statedHomeMinor, stated > 0 {
-                row.homeAmountMinor = stated; row.rateAtTime = try FX.impliedRate(amountMinor: row.amountMinor, currency: row.currency, homeMinor: stated, home: row.homeCurrency); row.rateSource = "message"
-            } else if row.currency != row.homeCurrency, let trip = try MoneyRepository(context: context).trip(at: row.eventAt), trip.currency == row.currency, let rate = trip.fxRateToHome {
+            if parsed.statedHomeIsFinal, let stated = parsed.statedHomeMinor, stated > 0 {
+                row.homeAmountMinor = stated; row.rateSource = "message"
+                if !FX.sameCurrency(row.currency, row.homeCurrency) {
+                    row.rateAtTime = try FX.impliedRate(amountMinor: row.amountMinor, currency: row.currency, homeMinor: stated, home: row.homeCurrency)
+                }
+            } else if !FX.sameCurrency(row.currency, row.homeCurrency), let trip = try MoneyRepository(context: context).trip(at: row.eventAt), trip.currency.map({ FX.sameCurrency($0, row.currency) }) == true, let rate = trip.fxRateToHome {
                 row.rateAtTime = rate; row.rateSource = "trip"
                 row.homeAmountMinor = try FX.homeAmount(amountMinor: row.amountMinor, currency: row.currency, rate: rate, home: row.homeCurrency)
-            } else if row.currency != row.homeCurrency, let rate = try MoneyRepository(context: context).enteredRate(for: row.currency, at: row.eventAt, home: row.homeCurrency)
+            } else if !FX.sameCurrency(row.currency, row.homeCurrency), let rate = try MoneyRepository(context: context).enteredRate(for: row.currency, at: row.eventAt, home: row.homeCurrency)
                         ?? MoneyRepository(context: context).enteredRate(for: row.currency, at: now, home: row.homeCurrency) {
                 row.rateAtTime = rate; row.rateSource = "manual"
                 row.homeAmountMinor = try FX.homeAmount(amountMinor: row.amountMinor, currency: row.currency, rate: rate, home: row.homeCurrency)
@@ -827,7 +860,7 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
     private static func recordAutomatically(_ row: MoneyTransaction, message: BankMessage, streaks: MerchantCategoryLearning.StreakIndex,
                                             command: UUID, context: ModelContext, now: Date, writer: String) throws {
         guard row.kind == "expense", row.source == "bank", row.reviewState == "needsLook", message.status == "needsLook",
-              row.currency == row.homeCurrency, row.tripID == nil, !row.ignoredFromBudget, row.relatedTransactionID == nil,
+              FX.sameCurrency(row.currency, row.homeCurrency), row.tripID == nil, !row.ignoredFromBudget, row.relatedTransactionID == nil,
               row.amountMinor > 0, row.homeAmountMinor == row.amountMinor,
               let merchant = row.merchant ?? row.counterparty,
               let category = streaks.autoCategory(for: merchant, before: row.eventAt) else { return }
@@ -835,7 +868,7 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
         let amount = row.amountMinor, lower = row.eventAt.addingTimeInterval(-BankDedupe.nearDuplicateWindow)
         let upper = row.eventAt.addingTimeInterval(BankDedupe.nearDuplicateWindow)
         if try context.fetch(FetchDescriptor<MoneyTransaction>(predicate: #Predicate { $0.amountMinor == amount && $0.eventAt >= lower && $0.eventAt <= upper }))
-            .contains(where: { $0.id != row.id && live($0) && $0.messageID == nil && $0.source == "manual" && $0.currency == row.currency }) { return }
+            .contains(where: { $0.id != row.id && live($0) && $0.messageID == nil && $0.source == "manual" && FX.sameCurrency($0.currency, row.currency) }) { return }
         let settings = try SettingsStore(context: context)
         let rule: ExpenseThreshold.Rule
         switch try settings.value(for: "mal.bigExpenseRule").string {
@@ -977,7 +1010,7 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
         // One rule per merchant key: «Starbucks» and «ستاربكس 12» are the same merchant; older rules written with the plain pattern still match.
         let rules = try context.fetch(FetchDescriptor<MerchantRule>()).filter { live($0) && ($0.pattern == pattern || MerchantKey.key($0.pattern) == key) }
         let rule = rules.first ?? { let r = MerchantRule(); r.pattern = pattern; r.createdAt = now; context.insert(r); return r }()
-        rule.categoryID = ignore ? nil : category; rule.ignore = ignore; try touch(rule, now, writer)
+        rule.categoryID = category; rule.ignore = ignore; try touch(rule, now, writer)
         for extra in rules.dropFirst() { try touch(extra, now, writer, deleting: true) }
     }
     static func rule(for merchant: String?, in context: ModelContext) throws -> MerchantRule? {
@@ -1061,7 +1094,7 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
         var messages: [UUID: BankMessage] = [:]
         let byID = FetchDescriptor<BankMessage>(predicate: #Predicate { pendingMessageIDs.contains($0.id) })
         for message in try context.fetch(byID) where live(message) { messages[message.id] = message }
-        let inQueue = FetchDescriptor<BankMessage>(predicate: #Predicate { $0.status == "needsLook" || $0.status == "possibleDuplicate" })
+        let inQueue = FetchDescriptor<BankMessage>(predicate: #Predicate { $0.status == "needsLook" || $0.status == "possibleDuplicate" || $0.status == "separate" })
         for message in try context.fetch(inQueue) where live(message) { messages[message.id] = message }
         for row in pendingRows where row.reviewState != "ok" && (row.fromAccountID == nil || row.toAccountID == nil) {
             guard let message = row.messageID.flatMap({ messages[$0] }), let bytes = message.parsedJSON,
@@ -1069,7 +1102,7 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
                   [fields.last4, fields.accountLast4, fields.counterpartyAccountLast4].contains(tail) else { continue }
             try identify(row, parsed: fields, sender: message.sender, context: context, lookups: lookups); try touch(row, now, writer)
         }
-        for message in messages.values where ["needsLook", "possibleDuplicate"].contains(message.status) {
+        for message in messages.values where ["needsLook", "possibleDuplicate", "separate"].contains(message.status) {
             guard let bytes = message.parsedJSON, let fields = try? JSONDecoder().decode(MoneyParsedFields.self, from: bytes),
                   [fields.last4, fields.accountLast4].contains(tail), fields.messageKind != .marketing else { continue }
             try recordReadings(fields, sender: message.sender, messageID: message.id, at: fields.eventAt ?? message.receivedAt, lookups: lookups, context: context, now: now, writer: writer)
@@ -1297,14 +1330,17 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
               let amount = found.readMinor, amount > 0, amount <= 9_007_199_254_740_991, let code = found.readCurrency else { throw MoneyCommandError.invalidReference }
         try currency(code)
         let fresh = try MoneyDraftRecheck.freshReading(of: message, context: context, home: home, lookups: lookups)
-        row.amountMinor = amount; row.currency = code; row.rateAtTime = nil; row.rateSource = nil
+        row.amountMinor = amount; row.currency = FX.normalizedCode(code); row.rateAtTime = nil; row.rateSource = nil
         // The home amount as the intake derives it: the bank's own riyal figure, the trip's rate, an entered rate; else unknown (0 is never shown).
-        row.homeAmountMinor = code == row.homeCurrency ? amount : 0
-        if code != row.homeCurrency, let stated = fresh.statedHomeMinor, stated > 0 {
-            row.homeAmountMinor = stated; row.rateAtTime = try FX.impliedRate(amountMinor: amount, currency: code, homeMinor: stated, home: row.homeCurrency); row.rateSource = "message"
-        } else if code != row.homeCurrency, let trip = try MoneyRepository(context: context).trip(at: row.eventAt), trip.currency == code, let rate = trip.fxRateToHome {
+        row.homeAmountMinor = FX.sameCurrency(code, row.homeCurrency) ? amount : 0
+        if fresh.statedHomeIsFinal, let stated = fresh.statedHomeMinor, stated > 0 {
+            row.homeAmountMinor = stated; row.rateSource = "message"
+            if !FX.sameCurrency(code, row.homeCurrency) {
+                row.rateAtTime = try FX.impliedRate(amountMinor: amount, currency: code, homeMinor: stated, home: row.homeCurrency)
+            }
+        } else if !FX.sameCurrency(code, row.homeCurrency), let trip = try MoneyRepository(context: context).trip(at: row.eventAt), trip.currency.map({ FX.sameCurrency($0, code) }) == true, let rate = trip.fxRateToHome {
             row.rateAtTime = rate; row.rateSource = "trip"; row.homeAmountMinor = try FX.homeAmount(amountMinor: amount, currency: code, rate: rate, home: row.homeCurrency)
-        } else if code != row.homeCurrency, let rate = try MoneyRepository(context: context).enteredRate(for: code, at: row.eventAt, home: row.homeCurrency)
+        } else if !FX.sameCurrency(code, row.homeCurrency), let rate = try MoneyRepository(context: context).enteredRate(for: code, at: row.eventAt, home: row.homeCurrency)
                     ?? MoneyRepository(context: context).enteredRate(for: code, at: now, home: row.homeCurrency) {
             row.rateAtTime = rate; row.rateSource = "manual"; row.homeAmountMinor = try FX.homeAmount(amountMinor: amount, currency: code, rate: rate, home: row.homeCurrency)
         }
@@ -1314,7 +1350,10 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
     private static func confirm(_ row: MoneyTransaction, payload p: [String: MadarCore.JSONValue], commandID: UUID, context: ModelContext, now: Date, writer: String,
                                 checkpoint: (@MainActor (MoneyWriteCheckpoint) throws -> Void)? = nil) throws {
         guard row.kind != "salary" else { throw MoneyCommandError.salaryNeedsCycleConfirmation }
+        // Check the stored draft before applying caller-supplied corrections, then check again below after resolving
+        // payment identity. Otherwise an amount/rate/card edit in the same command could erase the evidence to review.
         try requireAgreement(row, context: context)
+        try rejectUnresolvedManualPurchaseMatch(row, context: context)
         for (key, setter) in [
             ("fromAccountID", { row.fromAccountID = $0 }), ("toAccountID", { row.toAccountID = $0 }),
             ("cardID", { row.cardID = $0 }), ("relatedTransactionID", { row.relatedTransactionID = $0 }),
@@ -1325,6 +1364,11 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
         try currency(row.currency); try currency(row.homeCurrency)
         guard row.amountMinor > 0 else { throw MoneyCommandError.invalidAmount }
         try resolvePayment(row, context: context)
+        // Apply requested payment identity before checking manual duplicates. Otherwise a supplied card/account could
+        // bypass the match that blocks one-tap confirmation. Agreement is also checked after a supplied rate so a bank's
+        // explicit settled home total cannot be replaced by an estimate in the confirmation payload.
+        try requireAgreement(row, context: context)
+        try rejectUnresolvedManualPurchaseMatch(row, context: context)
         if let category = row.categoryID, !(try context.fetch(FetchDescriptor<MadarData.Category>())).contains(where: { $0.id == category && live($0) }) { throw MoneyCommandError.invalidReference }
         if let obligation = row.obligationID, !(try context.fetch(FetchDescriptor<Obligation>())).contains(where: { $0.id == obligation && live($0) }) { throw MoneyCommandError.invalidReference }
         let original: MoneyTransaction?
@@ -1342,8 +1386,8 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
             row.categoryID = source.categoryID
         } else {
             original = nil
-            if row.currency != row.homeCurrency && row.rateAtTime == nil {
-                if let trip = try MoneyRepository(context: context).trip(at: row.eventAt), trip.currency == row.currency, let rate = trip.fxRateToHome {
+            if !FX.sameCurrency(row.currency, row.homeCurrency) && row.rateAtTime == nil {
+                if let trip = try MoneyRepository(context: context).trip(at: row.eventAt), trip.currency.map({ FX.sameCurrency($0, row.currency) }) == true, let rate = trip.fxRateToHome {
                     row.rateAtTime = rate; row.rateSource = "trip"
                 } else if let rate = try MoneyRepository(context: context).enteredRate(for: row.currency, at: row.eventAt, home: row.homeCurrency)
                             ?? MoneyRepository(context: context).enteredRate(for: row.currency, at: now, home: row.homeCurrency) {
@@ -1488,7 +1532,7 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
             }
             if let newAmount, amountChanges {
                 row.amountMinor = newAmount
-                if row.currency == row.homeCurrency { row.homeAmountMinor = newAmount }
+                if FX.sameCurrency(row.currency, row.homeCurrency) { row.homeAmountMinor = newAmount }
                 else {
                     guard let rate = row.rateAtTime else { throw MoneyCommandError.missingRate }
                     row.homeAmountMinor = try FX.homeAmount(amountMinor: newAmount, currency: row.currency, rate: rate, home: row.homeCurrency)
@@ -1600,14 +1644,14 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
         let isIncoming = ["income", "salary", "refund", "cashback"].contains(row.kind)
         if row.cardID == nil && row.fromAccountID == nil && row.toAccountID == nil {
             guard row.source != "bank" else { throw MoneyCommandError.ambiguousAccount }
-            let candidates = accounts.filter { $0.ownership == "mine" && $0.tracked && $0.currency == row.currency
+            let candidates = accounts.filter { $0.ownership == "mine" && $0.tracked && FX.sameCurrency($0.currency, row.currency)
                 && (row.method == "cash" ? $0.kind == "cash" : ["current", "savings", "wallet"].contains($0.kind)) }
             guard candidates.count == 1, let candidate = candidates.first else { throw MoneyCommandError.ambiguousAccount }
             if isIncoming { row.toAccountID = candidate.id } else { row.fromAccountID = candidate.id }
         }
         for id in [row.fromAccountID, row.toAccountID].compactMap({ $0 }) {
             let owner = try account(id, context)
-            guard owner.currency == row.currency || owner.currency == row.homeCurrency else { throw MoneyCommandError.invalidCurrency }
+            guard FX.sameCurrency(owner.currency, row.currency) || FX.sameCurrency(owner.currency, row.homeCurrency) else { throw MoneyCommandError.invalidCurrency }
         }
         if ["expense", "fee", "withdrawal", "cardPayment", "billPayment", "repayment"].contains(row.kind), row.fromAccountID == nil && row.cardID == nil { throw MoneyCommandError.ambiguousAccount }
         if let id = isIncoming ? row.toAccountID : row.fromAccountID {
@@ -1615,7 +1659,7 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
             guard owner.ownership == "mine", owner.tracked else { throw MoneyCommandError.invalidReference }
         }
         if row.kind == "withdrawal", row.toAccountID == nil {
-            let cash = accounts.filter { $0.kind == "cash" && $0.ownership == "mine" && $0.tracked && $0.currency == row.currency }
+            let cash = accounts.filter { $0.kind == "cash" && $0.ownership == "mine" && $0.tracked && FX.sameCurrency($0.currency, row.currency) }
             guard cash.count == 1 else { throw MoneyCommandError.ambiguousAccount }; row.toAccountID = cash.first?.id
         }
         if row.fromAccountID != nil && row.fromAccountID == row.toAccountID { throw MoneyCommandError.invalidReference }
@@ -1635,7 +1679,7 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
         var obligations = try context.fetch(FetchDescriptor<Obligation>()).filter { live($0) && $0.kind == "installment" && ($0.provider ?? "").lowercased() == name }
         if let chosen = row.obligationID { obligations = obligations.filter { $0.id == chosen } }
         guard obligations.count == 1, let obligation = obligations.first else { return }
-        let amount = obligation.currency == row.currency ? row.amountMinor : obligation.currency == row.homeCurrency ? row.homeAmountMinor : 0
+        let amount = FX.sameCurrency(obligation.currency, row.currency) ? row.amountMinor : FX.sameCurrency(obligation.currency, row.homeCurrency) ? row.homeAmountMinor : 0
         guard amount > 0 else { return }
         var exact = try context.fetch(FetchDescriptor<InstallmentItem>()).filter { live($0) && $0.obligationID == obligation.id && $0.amountMinor - $0.paidMinor == amount }
         if exact.count > 1, let number = parsed?.instalmentNumber { exact = exact.filter { $0.seq == number } }
@@ -1645,8 +1689,8 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
 
     private static func installmentAmount(_ row: MoneyTransaction, item: InstallmentItem, context: ModelContext) throws -> Int {
         guard let obligation = try context.fetch(FetchDescriptor<Obligation>()).first(where: { $0.id == item.obligationID && live($0) }) else { throw MoneyCommandError.invalidReference }
-        if obligation.currency == row.currency { return row.amountMinor }
-        if obligation.currency == row.homeCurrency { return row.homeAmountMinor }
+        if FX.sameCurrency(obligation.currency, row.currency) { return row.amountMinor }
+        if FX.sameCurrency(obligation.currency, row.homeCurrency) { return row.homeAmountMinor }
         throw MoneyCommandError.missingRate
     }
     private static func splitSources(_ value: MadarCore.JSONValue?, _ context: ModelContext) throws -> [(AllocationTarget, Int)] {
@@ -1950,7 +1994,7 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
     private static func refundTarget(_ id: UUID?, for row: MoneyTransaction, _ context: ModelContext) throws -> (original: MoneyTransaction, used: Int, usedHome: Int) {
         let original = try transaction(id, context)
         guard original.id != row.id, original.mergedInto == nil, original.reviewState == "ok", ["expense", "fee", "transfer"].contains(original.kind),
-              original.currency == row.currency, original.cardID == row.cardID else { throw MoneyCommandError.invalidReference }
+              FX.sameCurrency(original.currency, row.currency), original.cardID == row.cardID else { throw MoneyCommandError.invalidReference }
         let originalID = original.id
         let previous = try context.fetch(FetchDescriptor<MoneyTransaction>(predicate: #Predicate { $0.relatedTransactionID == originalID && $0.deletedAt == nil && $0.mergedInto == nil })).filter { MoneyRepository.countsAsRefunded($0, excluding: row.id) }
         let used = try sum(previous.map(\.amountMinor)), usedHome = try sum(previous.map(\.homeAmountMinor))
@@ -1965,6 +2009,108 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
         if target != nil { _ = try refundTarget(target, for: row, context) }
         guard row.relatedTransactionID != target else { return }
         row.relatedTransactionID = target; try touch(row, now, writer)
+    }
+    /// Resolve one bank purchase that exactly matches a confirmed manual purchase. A link keeps the manual fact and
+    /// tombstones the imported copy; choosing separate leaves the bank draft open for its own confirmation.
+    private static func resolveManualDuplicate(_ p: [String: MadarCore.JSONValue], context: ModelContext, now: Date, writer: String) throws {
+        let bankRow = try transaction(uuid(p, "id"), context)
+        guard bankRow.source == "bank", bankRow.kind == "expense", ["needsLook", "possibleDuplicate"].contains(bankRow.reviewState),
+              let messageID = bankRow.messageID,
+              let message = try context.fetch(FetchDescriptor<BankMessage>(predicate: #Predicate { $0.id == messageID })).first(where: { live($0) }),
+              ["needsLook", "possibleDuplicate"].contains(message.status) else { throw MoneyCommandError.invalidReference }
+        let merchant = bankRow.merchant ?? bankRow.counterparty ?? ""
+        let home = try SettingsStore(context: context).value(for: "core.currency").string ?? "SAR"
+        try requireAgreement(bankRow, context: context)
+
+        let bankPurchase = BankDedupe.ManualPurchase(id: bankRow.id.uuidString, amountMinor: bankRow.amountMinor,
+            currency: bankRow.currency, merchant: merchant, at: bankRow.eventAt, recordedAt: message.createdAt,
+            paymentIdentity: bankRow.cardID?.uuidString ?? bankRow.fromAccountID?.uuidString ?? bankRow.toAccountID?.uuidString)
+        let candidateRows = try manualDuplicateCandidates(for: bankRow, message: message, merchant: merchant, context: context)
+        let manualPurchases = candidateRows.map { row in
+            BankDedupe.ManualPurchase(id: row.id.uuidString, amountMinor: row.amountMinor, currency: row.currency,
+                merchant: row.merchant ?? row.counterparty ?? "", at: row.eventAt, recordedAt: row.createdAt,
+                paymentIdentity: row.cardID?.uuidString ?? row.fromAccountID?.uuidString ?? row.toAccountID?.uuidString)
+        }
+        let arrivalKnown = message.channel == "shortcut" && message.importBatchID == nil
+        let matches = BankDedupe.manualPurchaseMatches(for: bankPurchase, receivedAt: message.receivedAt,
+            observedAt: message.createdAt, arrivalKnown: arrivalKnown, among: manualPurchases)
+        guard case .array(let candidateValues)? = p["candidateIDs"] else { throw MoneyCommandError.invalidReference }
+        let presentedIDs = candidateValues.compactMap { if case .string(let raw) = $0 { UUID(uuidString: raw)?.uuidString } else { nil } }
+        guard !matches.isEmpty, presentedIDs.count == candidateValues.count, Set(presentedIDs) == Set(matches) else {
+            throw MoneyCommandError.invalidReference
+        }
+
+        switch text(p, "choice") {
+        case "link":
+            guard let manualID = uuid(p, "manualID"), matches.contains(manualID.uuidString),
+                  let manual = candidateRows.first(where: { $0.id == manualID }) else {
+                throw MoneyCommandError.invalidReference
+            }
+            let fresh = try MoneyDraftRecheck.freshReading(of: message, context: context, home: home, lookups: try BankLookups(context))
+            if fresh.statedHomeIsFinal {
+                guard let finalHomeMinor = fresh.statedHomeMinor,
+                      FX.sameCurrency(bankRow.homeCurrency, home), FX.sameCurrency(manual.homeCurrency, home),
+                      bankRow.rateSource == "message", bankRow.homeAmountMinor == finalHomeMinor,
+                      manual.homeAmountMinor == finalHomeMinor else { throw MoneyCommandError.amountDisputed }
+            }
+            manual.messageID = message.id
+            try touch(manual, now, writer)
+            message.status = "ignored"
+            try touch(message, now, writer)
+            try touch(bankRow, now, writer, deleting: true)
+        case "separate":
+            bankRow.reviewState = "needsLook"
+            message.status = "separate"
+            try touch(bankRow, now, writer)
+            try touch(message, now, writer)
+        default:
+            throw MoneyCommandError.invalidReference
+        }
+    }
+    private static func manualDuplicateCandidates(for bankRow: MoneyTransaction, message: BankMessage, merchant: String,
+                                                   context: ModelContext) throws -> [MoneyTransaction] {
+        let amount = bankRow.amountMinor, currency = bankRow.currency.uppercased()
+        let earliest = bankRow.eventAt.addingTimeInterval(-BankDedupe.nearDuplicateWindow)
+        let latest = bankRow.eventAt.addingTimeInterval(BankDedupe.nearDuplicateWindow)
+        let arrivalKnown = message.channel == "shortcut" && message.importBatchID == nil
+        let recordedBefore = arrivalKnown ? message.receivedAt : message.createdAt
+        let descriptor = FetchDescriptor<MoneyTransaction>(predicate: #Predicate {
+            $0.source == "manual" && $0.kind == "expense" && $0.amountMinor == amount
+                && $0.eventAt >= earliest && $0.eventAt <= latest
+        })
+        let bankPurchase = BankDedupe.ManualPurchase(id: bankRow.id.uuidString, amountMinor: bankRow.amountMinor,
+            currency: bankRow.currency, merchant: merchant, at: bankRow.eventAt, recordedAt: message.createdAt,
+            paymentIdentity: bankRow.cardID?.uuidString ?? bankRow.fromAccountID?.uuidString ?? bankRow.toAccountID?.uuidString)
+        let candidates = try context.fetch(descriptor).filter {
+            live($0) && $0.reviewState == "ok" && $0.messageID == nil && $0.createdAt <= recordedBefore
+                && $0.currency.uppercased() == currency
+        }
+        let manualPurchases = candidates.map { row in
+            BankDedupe.ManualPurchase(id: row.id.uuidString, amountMinor: row.amountMinor, currency: row.currency,
+                merchant: row.merchant ?? row.counterparty ?? "", at: row.eventAt, recordedAt: row.createdAt,
+                paymentIdentity: row.cardID?.uuidString ?? row.fromAccountID?.uuidString ?? row.toAccountID?.uuidString)
+        }
+        let matchedIDs = Set(BankDedupe.manualPurchaseMatches(for: bankPurchase, receivedAt: message.receivedAt,
+            observedAt: message.createdAt, arrivalKnown: arrivalKnown, among: manualPurchases))
+        return candidates.filter { matchedIDs.contains($0.id.uuidString) }
+    }
+    private static func rejectUnresolvedManualPurchaseMatch(_ bankRow: MoneyTransaction, context: ModelContext) throws {
+        guard bankRow.source == "bank", bankRow.kind == "expense", bankRow.reviewState != "ok", let messageID = bankRow.messageID,
+              let message = try context.fetch(FetchDescriptor<BankMessage>(predicate: #Predicate { $0.id == messageID })).first(where: { live($0) }),
+              message.status != "separate" else { return }
+        let merchant = bankRow.merchant ?? bankRow.counterparty ?? ""
+        let bank = BankDedupe.ManualPurchase(id: bankRow.id.uuidString, amountMinor: bankRow.amountMinor,
+            currency: bankRow.currency, merchant: merchant, at: bankRow.eventAt, recordedAt: message.createdAt,
+            paymentIdentity: bankRow.cardID?.uuidString ?? bankRow.fromAccountID?.uuidString ?? bankRow.toAccountID?.uuidString)
+        let candidates = try manualDuplicateCandidates(for: bankRow, message: message, merchant: merchant, context: context)
+        let manual = candidates.map { row in BankDedupe.ManualPurchase(id: row.id.uuidString, amountMinor: row.amountMinor,
+            currency: row.currency, merchant: row.merchant ?? row.counterparty ?? "", at: row.eventAt, recordedAt: row.createdAt,
+            paymentIdentity: row.cardID?.uuidString ?? row.fromAccountID?.uuidString ?? row.toAccountID?.uuidString) }
+        let arrivalKnown = message.channel == "shortcut" && message.importBatchID == nil
+        guard BankDedupe.manualPurchaseMatches(for: bank, receivedAt: message.receivedAt,
+            observedAt: message.createdAt, arrivalKnown: arrivalKnown, among: manual).isEmpty else {
+            throw MoneyCommandError.invalidReference
+        }
     }
     private static func transaction(_ id: UUID?, _ context: ModelContext) throws -> MoneyTransaction {
         guard let id else { throw MoneyCommandError.missingRow }
@@ -2028,7 +2174,11 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
         guard row.kind == "expense", row.reviewState != "ok", !row.ignoredFromBudget, row.obligationID == nil,
               row.eventAt >= (try context.fetch(FetchDescriptor<Cycle>()).first { $0.id == cycle.id }?.start ?? .distantFuture) else { throw MoneyCommandError.invalidReference }
         try resolvePayment(row, context: context)
-        row.homeAmountMinor = try FX.homeAmount(amountMinor: row.amountMinor, currency: row.currency, rate: row.rateAtTime ?? (row.currency == row.homeCurrency ? "1" : ""), home: row.homeCurrency)
+        try requireAgreement(row, context: context)
+        if row.rateSource != "message" {
+            row.homeAmountMinor = try FX.homeAmount(amountMinor: row.amountMinor, currency: row.currency,
+                rate: row.rateAtTime ?? (FX.sameCurrency(row.currency, row.homeCurrency) ? "1" : ""), home: row.homeCurrency)
+        }
         guard try repo.effect(of: row).budgetChargeMinor == row.homeAmountMinor,
               let plan = BigExpense.plan(amountMinor: row.homeAmountMinor, mode: mode, availableMinor: cycle.headline.availableNowMinor,
                   surplusMinor: surplus, reserveMinor: reserve, dailyMinor: cycle.headline.todayAllowanceMinor,

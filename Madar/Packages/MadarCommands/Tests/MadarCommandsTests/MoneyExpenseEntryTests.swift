@@ -159,6 +159,23 @@ import MadarMoney
         #expect(try s.envelopeBalance() == 100000)
     }
 
+    @Test func bigExpenseKeepsTheBankFinalTotalIncludingLocalFees() async throws {
+        let s = try Store()
+        let intake: [String: MadarCore.JSONValue] = ["text": .string("Purchase mada\nCard *3333\n100.00 SAR\nTotal amount debited: 102.00 SAR\n2026-10-03 12:00"), "sender": .string("Bank")]
+        #expect(try await s.run("money.ingestBankMessage", intake, source: .shortcut).status == .applied)
+        let context = ModelContext(s.container)
+        let row = try #require(try context.fetch(FetchDescriptor<MoneyTransaction>()).first { $0.messageID != nil })
+        #expect(row.homeAmountMinor == 10_200 && row.rateSource == "message")
+        let payload: [String: MadarCore.JSONValue] = ["transactionID": .string(row.id.uuidString), "mode": .string("installments"), "cycles": .number(2),
+            "availableMinor": .string("108000"), "surplusMinor": .string("0"), "reserveMinor": .string("0"), "envelopeID": .string(s.envelope.uuidString)]
+
+        #expect(try await s.run("money.distributeBigExpense", payload).status == .applied)
+        let saved = try #require(try ModelContext(s.container).fetch(FetchDescriptor<MoneyTransaction>()).first { $0.id == row.id })
+        #expect(saved.homeAmountMinor == 10_200 && saved.reviewState == "ok")
+        let allocations = try ModelContext(s.container).fetch(FetchDescriptor<Allocation>()).filter { $0.transactionID == row.id && $0.deletedAt == nil }
+        #expect(allocations.reduce(0) { $0 + $1.amountMinor } == -10_200)
+    }
+
     @Test func allowanceSettingAddsTomorrowPolicyAndUndoRestoresItTogether() async throws {
         let s = try Store(), before = try s.cycle(), id = UUID()
         let value: MadarCore.JSONValue = .object(["mode": .string("fixed"), "amountMinor": .number(45000), "percentBp": .null])

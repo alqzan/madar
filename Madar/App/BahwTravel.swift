@@ -4,6 +4,7 @@ import MapKit
 import UIKit
 #endif
 import MadarCore
+import MadarData
 import MadarDesign
 import MadarPrayer
 import SwiftData
@@ -19,6 +20,36 @@ struct TravelFix: Equatable {
 }
 
 typealias TravelLeg = (city: String, country: String, start: Date, end: Date?)
+
+struct BahwTripMapStop: Identifiable, Equatable {
+    let id: UUID
+    let name: String
+    let latitude: Double
+    let longitude: Double
+
+    var coordinate: CLLocationCoordinate2D { .init(latitude: latitude, longitude: longitude) }
+
+    /// Map only city locations explicitly stored on live legs of this journey. It never infers a route between them.
+    static func journeyStops(in trips: [Trip], containing tripID: UUID) -> [Self] {
+        let live = trips.filter { $0.deletedAt == nil && $0.mergedInto == nil && !$0.dismissed && $0.start != nil }
+        guard let selected = live.first(where: { $0.id == tripID }) else { return [] }
+        let key = selected.journeyID ?? selected.id
+        let legs = live.filter { ($0.journeyID ?? $0.id) == key }.sorted { $0.start! < $1.start! }
+        let labels: [TravelLeg] = legs.compactMap { row in
+            guard let start = row.start else { return nil }
+            return (row.city, row.country, start, row.end)
+        }
+        return legs.compactMap { row in
+            let city = row.city.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !city.isEmpty,
+                  row.lat.isFinite, row.lon.isFinite,
+                  !(row.lat == 0 && row.lon == 0),
+                  let _ = try? ActivePlace(latitude: row.lat, longitude: row.lon, timeZoneID: row.tzID),
+                  let center = CityCatalog.all.first(where: { $0.country == row.country && CityCatalog.fold($0.name) == CityCatalog.fold(city) }) else { return nil }
+            return .init(id: row.id, name: TravelRule.locationLabel(city, country: row.country, among: labels), latitude: center.lat, longitude: center.lon)
+        }
+    }
+}
 
 enum TravelRule {
     /// Owner decision, 13 Oct 2026: the distance is counted from the city's edge, approximated as this radius.
@@ -241,6 +272,29 @@ final class BahwTravelModel {
         legs = trip.flatMap { repository?.journeyLegs(of: $0.id) } ?? []
         if !isManual(session) { locator.refresh() }
     }
+    func routeSheet(for tripID: UUID, in session: AppSession) throws -> BahwTripSheetRoute? {
+        guard session.protectedDataAuthorized, !session.maintenanceInProgress, session.roomEnabled(.upcoming) else { return nil }
+        let context = ModelContext(session.container)
+        let descriptor = FetchDescriptor<Trip>(predicate: #Predicate { $0.id == tripID })
+        guard let selected = try context.fetch(descriptor).first,
+              selected.deletedAt == nil, selected.mergedInto == nil, !selected.dismissed,
+              let start = selected.start,
+              let place = try? ActivePlace(latitude: selected.lat, longitude: selected.lon, timeZoneID: selected.tzID) else { return nil }
+        let journeyID = selected.journeyID ?? selected.id
+        let journeyDescriptor = FetchDescriptor<Trip>(predicate: #Predicate { $0.id == journeyID || $0.journeyID == journeyID })
+        let rows = try context.fetch(journeyDescriptor)
+            .filter { $0.deletedAt == nil && $0.mergedInto == nil && !$0.dismissed && $0.start != nil }
+            .sorted { $0.start! < $1.start! }
+        let routeLegs: [TravelLeg] = rows.compactMap { row in
+            guard let legStart = row.start else { return nil }
+            return (row.city, row.country, legStart, row.end)
+        }
+        guard !routeLegs.isEmpty else { return nil }
+        let routedTrip = PrayerTrip(id: selected.id, city: selected.city, place: place, start: start, end: selected.end)
+        let now = session.prayerNow()
+        let isActive = start <= now && (selected.end == nil || now < selected.end!)
+        return BahwTripSheetRoute(trip: routedTrip, legs: routeLegs, isActive: isActive)
+    }
     func isManual(_ session: AppSession) -> Bool { session.string("core.travelMode") == "manual" }
     /// «تحقق الآن»: a new reading always replaces a running one.
     func checkNow(_ session: AppSession) {
@@ -293,6 +347,12 @@ final class BahwTravelModel {
            !TravelRule.isAway(home: session.activePlace, current: fix.place, thresholdKm: thresholdKm(session)) { return nil }
         return "الموقع والسفر"
     }
+}
+
+struct BahwTripSheetRoute {
+    let trip: PrayerTrip
+    let legs: [TravelLeg]
+    let isActive: Bool
 }
 
 struct BahwTravelPill: View {
@@ -491,9 +551,11 @@ struct BahwTripSheet: View {
     var fix: TravelFix?
     var thresholdKm: Double = 80
     let manual: Bool
+    var isActive: Bool = true
     let finished: () -> Void
     @Environment(\.roomTheme) private var theme
     @State private var choosingStop = false
+    @State private var mapStops: [BahwTripMapStop] = []
 
     private var nextStop: TravelFix? {
         TravelRule.nextStop(fix, from: trip, country: legs.last?.country ?? "", home: session.activePlace, thresholdKm: thresholdKm)
@@ -520,15 +582,43 @@ struct BahwTripSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Text(legs.count > 1 ? "رحلتك" : "رحلتك إلى \(trip.city)").font(MadarTypography.title()).accessibilityAddTraits(.isHeader)
+                if !isActive {
+                    Text("رحلة سابقة").font(MadarTypography.caption().bold()).foregroundStyle(theme.secondaryInk)
+                        .accessibilityIdentifier("bahw-trip-history-label")
+                }
                 if legs.count > 1 {
                     Text(TravelRule.itineraryLabel(legs)).font(MadarTypography.section()).foregroundStyle(theme.accent)
                         .accessibilityIdentifier("bahw-trip-legs")
+                }
+                if session.protectedDataAuthorized, !session.maintenanceInProgress, !mapStops.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("محطات مدن الرحلة المسجّلة")
+                            .font(MadarTypography.section())
+                            .accessibilityIdentifier("bahw-trip-map-title")
+                        Map {
+                            ForEach(mapStops) { stop in
+                                Marker(stop.name, coordinate: stop.coordinate)
+                            }
+                        }
+                        .frame(height: 190)
+                        .clipShape(.rect(cornerRadius: 18))
+                        .accessibilityIdentifier("bahw-trip-map")
+                        .accessibilityLabel("محطات الرحلة: " + mapStops.map(\.name).joined(separator: "، "))
+                        Text("تظهر مراكز المدن المعروفة فقط، بلا خط طريق مفترض.")
+                            .font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk)
+                    }
                 }
                 HStack(spacing: 6) {
                     Text("منذ").font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk)
                     MadarDateLabel(session.dateLabels(since)).foregroundStyle(theme.secondaryInk)
                 }
-                if let stop = nextStop {
+                if !isActive, let end = trip.end {
+                    HStack(spacing: 6) {
+                        Text("انتهت").font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk)
+                        MadarDateLabel(session.dateLabels(GregorianDay.containing(end, in: trip.place.timeZone))).foregroundStyle(theme.secondaryInk)
+                    }
+                }
+                if isActive, let stop = nextStop {
                     let stopName = TravelRule.locationLabel(stop.city, country: stop.country, among: legs)
                     VStack(alignment: .leading, spacing: 10) {
                         Text("أنت الآن في \(stopName)").font(MadarTypography.section())
@@ -542,13 +632,14 @@ struct BahwTripSheet: View {
                     .padding(16).frame(maxWidth: .infinity, alignment: .leading)
                     .background(theme.surface, in: .rect(cornerRadius: 20))
                 }
-                if manual {
+                if isActive, manual {
                     TravelButton(title: "أضف محطة", id: "bahw-trip-add-city", primary: false, busy: session.tripWriteInProgress) {
                         choosingStop = true
                     }
                 }
-                Text("المواقيت محسوبة بطريقة \(TravelRule.methodName(PrayerCalculationMethod(rawValue: session.string("salah.tripMethod")) ?? .ummAlQura))، ويعود الحساب لمدينتك حين تنهي الرحلة.")
-                    .font(MadarTypography.body()).foregroundStyle(theme.secondaryInk).fixedSize(horizontal: false, vertical: true)
+                if isActive {
+                    Text("المواقيت محسوبة بطريقة \(TravelRule.methodName(PrayerCalculationMethod(rawValue: session.string("salah.tripMethod")) ?? .ummAlQura))، ويعود الحساب لمدينتك حين تنهي الرحلة.")
+                        .font(MadarTypography.body()).foregroundStyle(theme.secondaryInk).fixedSize(horizontal: false, vertical: true)
                 TravelButton(title: backHome ? "عدتُ، أنهِ الرحلة" : "أنهِ الرحلة", id: "bahw-trip-end", busy: session.tripWriteInProgress) {
                     // Ending the trip while still far away means «I live here now»: the question does not come straight back.
                     session.endTrip(trip.id) { ended in
@@ -559,11 +650,29 @@ struct BahwTripSheet: View {
                         finished()
                     }
                 }
-                TravelButton(title: "أبقِ الرحلة", id: "bahw-trip-keep", primary: false, action: finished)
+                    TravelButton(title: "أبقِ الرحلة", id: "bahw-trip-keep", primary: false, action: finished)
+                }
             }
             .padding(24)
         }
         .background(theme.background).foregroundStyle(theme.ink)
+        .task(id: "\(trip.id.uuidString)-\(session.prayerRevision)-\(session.protectedDataAuthorized)-\(session.maintenanceInProgress)") { loadMapStops() }
+    }
+
+    private func loadMapStops() {
+        mapStops = []
+        guard session.protectedDataAuthorized, !session.maintenanceInProgress else { return }
+        let context = ModelContext(session.container)
+        let tripID = trip.id
+        do {
+            let selectedDescriptor = FetchDescriptor<Trip>(predicate: #Predicate { $0.id == tripID })
+            guard let selected = try context.fetch(selectedDescriptor).first else { mapStops = []; return }
+            let journeyID = selected.journeyID ?? selected.id
+            let journeyDescriptor = FetchDescriptor<Trip>(predicate: #Predicate { $0.id == journeyID || $0.journeyID == journeyID })
+            mapStops = BahwTripMapStop.journeyStops(in: try context.fetch(journeyDescriptor), containing: tripID)
+        } catch {
+            mapStops = []
+        }
     }
 }
 

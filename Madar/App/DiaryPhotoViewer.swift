@@ -64,7 +64,10 @@ struct DiaryPhotoViewer: View {
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 TabView(selection: $selection) {
-                    ForEach(items) { item in DiaryZoomablePhoto(item: item).tag(item.id) }
+                    ForEach(items) { item in
+                        DiaryZoomablePhoto(item: item).tag(item.id)
+                            .accessibilityIdentifier("diary-photo-viewer-item-" + item.id)
+                    }
                 }.tabViewStyle(.page(indexDisplayMode: .never)).disabled(saving)
             }
             commentPanel
