@@ -314,6 +314,7 @@ struct MihbaraReadingNow: View {
         }
         .padding(14)
         .background(theme.surface, in: .rect(cornerRadius: 14))
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mihbara-read-recommendation")
     }
 

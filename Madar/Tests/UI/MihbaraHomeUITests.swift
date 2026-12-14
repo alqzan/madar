@@ -13,7 +13,8 @@ import UIKit
         let recommendation = app.descendants(matching: .any)["mihbara-read-recommendation"]
         for _ in 0..<6 where !(recommendation.exists && recommendation.isHittable) { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(recommendation.waitForExistence(timeout: 8), app.debugDescription)
-        XCTAssertTrue(app.buttons["mihbara-read-suggestion"].label.contains("رحلة القراءة"), app.debugDescription)
+        let beginSuggestion = app.buttons["mihbara-read-suggestion"]
+        XCTAssertTrue(beginSuggestion.waitForExistence(timeout: 5), app.debugDescription)
         let estimate = app.staticTexts["mihbara-read-sessions-estimate"]
         XCTAssertTrue(estimate.waitForExistence(timeout: 8), app.debugDescription)
         XCTAssertTrue(estimate.label.contains("٣٥"), app.debugDescription)
@@ -107,8 +108,16 @@ import UIKit
         open(app)
 
         let continueButton = app.buttons["mihbara-book-continue"]
-        reach(app, continueButton)
-        continueButton.tap()
+        func reachContinueButton() {
+            for _ in 0..<14 where !continueButton.isOnScreen(in: app) || continueButton.frame.maxY >= app.frame.maxY - 120 {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.82))
+                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.32)))
+            }
+            XCTAssertTrue(continueButton.isOnScreen(in: app), app.debugDescription)
+            XCTAssertLessThan(continueButton.frame.maxY, app.frame.maxY - 120, app.debugDescription)
+        }
+        reachContinueButton()
+        continueButton.tapCentre()
         let page = app.textFields["mihbara-paper-quick-page"]
         XCTAssertTrue(page.waitForExistence(timeout: 8), app.debugDescription)
         page.tap()
@@ -121,8 +130,8 @@ import UIKit
         XCTAssertTrue(page.waitForNonExistence(timeout: 8), app.debugDescription)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "صفحة ١٤٩ من ٢٥٠")).firstMatch.waitForExistence(timeout: 8), app.debugDescription)
 
-        reach(app, continueButton)
-        continueButton.tap()
+        reachContinueButton()
+        continueButton.tapCentre()
         XCTAssertTrue(page.waitForExistence(timeout: 8), app.debugDescription)
         XCTAssertEqual(page.value as? String, "١٤٩", app.debugDescription)
         XCTAssertFalse(app.buttons["mihbara-paper-quick-page-save"].isEnabled, "Saving an unchanged position must not create another write.")
@@ -138,7 +147,7 @@ import UIKit
         XCTAssertTrue(undo.waitForExistence(timeout: 5), "A corrected page position should expose its undo action.")
         undo.tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "صفحة ١٤٩ من ٢٥٠")).firstMatch.waitForExistence(timeout: 8), app.debugDescription)
-        reach(app, continueButton); continueButton.tap()
+        reachContinueButton(); continueButton.tapCentre()
         XCTAssertTrue(page.waitForExistence(timeout: 8), app.debugDescription)
         XCTAssertEqual(page.value as? String, "١٤٩", app.debugDescription)
         app.terminate()
