@@ -537,11 +537,16 @@ private struct BahwSuggestionsView: View {
     /// «الآن» for the one step that leads; the following rows are «بعدها».
     private var visibleSuggestions: [BahwSuggestion] {
         let now = AppBahwService(session: session).now
-        return suggestions.filter { (session.bahwSuggestionSnoozes[deferralKey(for: $0)] ?? .distantPast) <= now }
+        return suggestions.filter { suggestion in
+            let inApp = session.bahwSuggestionSnoozes[suggestion.snoozeKey] ?? .distantPast
+            let scheduled = session.bahwScheduledSuggestionReminders[suggestion.snoozeKey] ?? .distantPast
+            return max(inApp, scheduled) <= now
+        }
     }
     private var heading: String { visibleSuggestions.count > 1 ? "الآن، ثم بعدها" : "الآن" }
     private var nextSnooze: (id: String, until: Date)? {
-        session.bahwSuggestionSnoozes.min { $0.value < $1.value }.map { (id: $0.key, until: $0.value) }
+        let combined = session.bahwSuggestionSnoozes.merging(session.bahwScheduledSuggestionReminders) { max($0, $1) }
+        return combined.min { $0.value < $1.value }.map { (id: $0.key, until: $0.value) }
     }
     private var nextSnoozeTaskID: String {
         guard let nextSnooze else { return "none" }
@@ -586,8 +591,10 @@ private struct BahwSuggestionsView: View {
             guard let nextSnooze else { return }
             let delay = max(0, nextSnooze.until.timeIntervalSince(AppBahwService(session: session).now))
             do { try await Task.sleep(for: .seconds(delay)) } catch { return }
-            guard session.bahwSuggestionSnoozes[nextSnooze.id] == nextSnooze.until else { return }
-            session.bahwSuggestionSnoozes[nextSnooze.id] = nil
+            guard session.bahwSuggestionSnoozes[nextSnooze.id] == nextSnooze.until
+                    || session.bahwScheduledSuggestionReminders[nextSnooze.id] == nextSnooze.until else { return }
+            if session.bahwSuggestionSnoozes[nextSnooze.id] == nextSnooze.until { session.bahwSuggestionSnoozes[nextSnooze.id] = nil }
+            if session.bahwScheduledSuggestionReminders[nextSnooze.id] == nextSnooze.until { session.bahwScheduledSuggestionReminders[nextSnooze.id] = nil }
             await loadSuggestions()
         }
     }
@@ -596,6 +603,9 @@ private struct BahwSuggestionsView: View {
         let next = await AppBahwService(session: session).suggestions()
         guard !Task.isCancelled else { return }
         let now = AppBahwService(session: session).now
+        let nextKeys = Set(next.map(\.snoozeKey))
+        let pending = await RoomNotificationContent.pendingBahwSuggestionSnoozes(session: session, now: now)
+        session.bahwScheduledSuggestionReminders = pending.filter { nextKeys.contains($0.key) }
         let expired = session.bahwSuggestionSnoozes.filter { $0.value <= now }.map(\.key)
         for id in expired { session.bahwSuggestionSnoozes[id] = nil }
         guard hasLoadedSuggestions else {
@@ -632,20 +642,46 @@ private struct BahwSuggestionsView: View {
         }
         .buttonStyle(.madarPressableTile)
         .accessibilityIdentifier("bahw-suggestion-" + suggestion.id)
-        .accessibilityHint(suggestion.id == "habit" ? "يفتح تفاصيل العادة؛ اضغط مطولًا لتأجيلها" : "يفتح هذا العنصر؛ اضغط مطولًا لتأجيله")
+        .accessibilityHint(suggestion.id == "habit" ? "يفتح تفاصيل العادة؛ اضغط مطولًا لتأجيلها أو تذكيرك بها" : "يفتح هذا العنصر؛ اضغط مطولًا لتأجيله أو تذكيرك به")
         .contextMenu {
             Button("مو الآن", systemImage: "moon.zzz") {
-                session.bahwSuggestionSnoozes[deferralKey(for: suggestion)] = AppBahwService(session: session).nextMadarDayStart()
+                session.bahwSuggestionSnoozes[suggestion.snoozeKey] = AppBahwService(session: session).nextMadarDayStart()
             }
+            Button("ذكّرني بعد ساعة", systemImage: "bell.badge") {
+                scheduleReminder(for: suggestion)
+            }
+            .accessibilityIdentifier("bahw-suggestion-remind-hour-" + suggestion.id)
         }
     }
-    private func deferralKey(for suggestion: BahwSuggestion) -> String {
-        switch suggestion.destination {
-        case .habit(let id): "habit:\(id.uuidString)"
-        case .obligation(let due): "obligation:\(due.id)"
-        case .mihbara(let book): "mihbara:\(book?.uuidString ?? "none")"
-        case .habits: suggestion.id
-        case .quran, .diary, .moneyMessages: suggestion.id
+
+    private func scheduleReminder(for suggestion: BahwSuggestion) {
+        Task { @MainActor in
+            guard let coordinator = session.prayerNotifications else {
+                session.errorMessage = "تعذّر الوصول إلى جدولة التذكيرات."
+                return
+            }
+            do {
+                switch try await coordinator.scheduleBahwSuggestionReminder(snoozeKey: suggestion.snoozeKey) {
+                case .scheduled(let date):
+                    session.bahwScheduledSuggestionReminders[suggestion.snoozeKey] = date
+                case .remindersOff:
+                    session.errorMessage = "تذكيرات هذا الجهاز متوقفة؛ لم يُجدول أي إشعار."
+                case .permissionDenied:
+                    session.errorMessage = "إشعارات مدار غير مسموحة؛ فعّلها من إعدادات الجهاز ليصلك التذكير."
+                case .digestOnly:
+                    session.errorMessage = "لم يُجدول تنبيه الساعة؛ أُضيفت الخطوة إلى ملخص التذكيرات."
+                case .quietHours:
+                    session.errorMessage = "وقت التذكير ضمن ساعات الهدوء؛ لم يُجدول."
+                case .dailyBudget:
+                    session.errorMessage = "بلغت تذكيرات هذا اليوم حدها؛ لم يُجدول التنبيه."
+                case .noLongerRelevant:
+                    await loadSuggestions()
+                case .unavailable:
+                    session.errorMessage = "تعذّر جدولة التذكير الآن؛ بقيت الخطوة في البهو."
+                }
+            } catch {
+                session.errorMessage = "تعذّر جدولة التذكير. \(madarUserMessage(error))"
+            }
         }
     }
     private func suggestedHabitLog(for suggestion: BahwSuggestion) -> (row: MadarCommands.HabitReading, delta: Int)? {

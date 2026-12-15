@@ -85,6 +85,17 @@ struct PrayerNotificationSlot: Equatable {
     }
 }
 
+enum BahwSuggestionReminderOutcome: Equatable {
+    case scheduled(Date)
+    case remindersOff
+    case permissionDenied
+    case digestOnly
+    case quietHours
+    case dailyBudget
+    case noLongerRelevant
+    case unavailable
+}
+
 @MainActor
 final class PrayerNotificationCoordinator {
     static let habitCategoryID = "habits.reminder"
@@ -192,6 +203,57 @@ final class PrayerNotificationCoordinator {
         try await refresh()
     }
 
+    /// Schedules the lobby's explicit one-hour reminder through the same permission, sanctity,
+    /// quiet-hours, daily-budget and pending-cap plan as every other device notification.
+    func scheduleBahwSuggestionReminder(snoozeKey: String) async throws -> BahwSuggestionReminderOutcome {
+        guard let session else { return .unavailable }
+        guard session.bool("notif.thisDeviceReminders") else { return .remindersOff }
+
+        if await authorizationStatus() == .notDetermined {
+            _ = try await center.requestAuthorization(options: [.alert, .sound])
+        }
+        let authorization = await authorizationStatus()
+        session.updateNotificationAuthorization(Self.authorizationCode(authorization))
+        guard Self.canSchedule(authorization) else { return .permissionDenied }
+        guard session.bool("notif.thisDeviceReminders") else { return .remindersOff }
+
+        let now = session.prayerNow()
+        let service = AppBahwService(session: session, evaluationDate: now)
+        guard await service.suggestions(ignoringSanctityMoment: true).contains(where: { $0.snoozeKey == snoozeKey }) else {
+            return .noLongerRelevant
+        }
+        let dueAt = now.addingTimeInterval(60 * 60)
+        let candidate = NotificationCandidate(
+            id: RoomNotificationContent.bahwSuggestionReminderID(for: snoozeKey),
+            room: .bahw,
+            kind: .reminder,
+            dueAt: dueAt,
+            dayKey: AppBahwService(session: session, evaluationDate: dueAt).today.description
+        )
+
+        pendingRefresh?.cancel(); pendingRefresh = nil
+        guard session.beginNotificationStoreAccess() else { return .unavailable }
+        defer { session.endNotificationStoreAccess() }
+        await acquireLifecycleLock()
+        defer { releaseLifecycleLock() }
+
+        let plan = try await refreshLocked(session: session, suppliedNow: now, additionalCandidates: [candidate])
+        if plan.digestedIDs.contains(candidate.id) { return .digestOnly }
+        let pending = await center.pendingNotificationRequests()
+        guard pending.contains(where: { $0.identifier == candidate.id }) else {
+            if !session.bool("notif.thisDeviceReminders") { return .remindersOff }
+            let rows = try ModelContext(session.container).fetch(FetchDescriptor<NotificationLedger>(predicate: #Predicate { $0.requestID == candidate.id }))
+            switch rows.last(where: { $0.state == "dropped" })?.reason {
+            case "quiet": return .quietHours
+            case "budget", "cap": return .dailyBudget
+            default: return .unavailable
+            }
+        }
+        let rows = try ModelContext(session.container).fetch(FetchDescriptor<NotificationLedger>(predicate: #Predicate { $0.requestID == candidate.id }))
+        let scheduledAt = rows.last(where: { $0.state == "submitted" })?.scheduledFor ?? plan.scheduled.first(where: { $0.id == candidate.id })?.dueAt ?? dueAt
+        return .scheduled(scheduledAt)
+    }
+
     func refresh(now suppliedNow: Date? = nil) async throws {
         pendingRefresh?.cancel(); pendingRefresh = nil
         guard let session, session.beginNotificationStoreAccess() else { return }
@@ -238,7 +300,8 @@ final class PrayerNotificationCoordinator {
         catch { session?.errorMessage = "تعذّر تحديث التذكيرات بعد تحديث البيانات. \(madarUserMessage(error))" }
     }
 
-    private func refreshLocked(session: AppSession, suppliedNow: Date?) async throws {
+    @discardableResult
+    private func refreshLocked(session: AppSession, suppliedNow: Date?, additionalCandidates: [NotificationCandidate] = []) async throws -> NotificationPlan {
         // A read for the re-plan: every writer reloads its own rooms, so this one does not reload every page again.
         try session.reload(domains: [])
         let now = suppliedNow ?? session.prayerNow()
@@ -262,6 +325,7 @@ final class PrayerNotificationCoordinator {
             candidates += try AppQuranService(session: session, clock: { now }).notificationCandidates(prayerDays: days, now: now)
             await Task.yield()
             candidates += try await RoomNotificationContent.candidates(session: session, prayerDays: days, now: now)
+            candidates += additionalCandidates
             await Task.yield()
         }
         let planningDays = RoomNotificationContent.planningPrayerDays(session: session, candidates: candidates, current: days, now: now)
@@ -293,6 +357,7 @@ final class PrayerNotificationCoordinator {
         try await endRetiredPrayerCountdowns(now: now)
         try await reconcileContextActivities(prayerDays: days, prayerSlots: prayerSlots, sanctityWindows: sanctityWindows,
                                             repository: repository, now: now, session: session)
+        return plan
     }
 
     private func acquireLifecycleLock() async {
@@ -375,8 +440,11 @@ final class PrayerNotificationCoordinator {
             if RoomNotificationContent.isRoomRequest(notification.request.identifier) {
                 guard session.bool("notif.thisDeviceReminders") else { return [] }
                 let repository = try PrayerRepository(context: ModelContext(session.container)), days = prayerDays(repository: repository, now: now)
-                guard SanctityGuard(prayerDays: days).clamp(now) == now,
-                      try RoomNotificationContent.stillRelevant(notification.request.identifier, session: session, now: now) else { return [] }
+                let requestID = notification.request.identifier
+                let relevant = RoomNotificationContent.isBahwSuggestionReminder(requestID)
+                    ? await RoomNotificationContent.bahwSuggestionReminderIsRelevant(requestID, session: session, now: now)
+                    : try RoomNotificationContent.stillRelevant(requestID, session: session, now: now)
+                guard SanctityGuard(prayerDays: days).clamp(now) == now, relevant else { return [] }
                 try updateLedger(requestID: notification.request.identifier, state: "observed")
                 return [.banner, .list, .sound]
             }

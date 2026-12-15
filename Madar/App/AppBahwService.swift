@@ -388,6 +388,16 @@ struct BahwSuggestion: Identifiable {
     let symbol: String
     let destination: Destination
 
+    /// Stable, non-display identity used for this step's in-app deferral and scheduled reminder.
+    var snoozeKey: String {
+        switch destination {
+        case .habit(let id): "habit:\(id.uuidString)"
+        case .obligation(let due): "obligation:\(due.id)"
+        case .mihbara(let book): "mihbara:\(book?.uuidString ?? "none")"
+        case .habits, .quran, .diary, .moneyMessages: id
+        }
+    }
+
     /// The copy can stay identical while the action target changes (for example, the next habit has the same name).
     var renderKey: String {
         let target: String
@@ -411,15 +421,15 @@ extension AppBahwService {
         var book: MihbaraSnapshot.BookSummary?
     }
 
-    func suggestions() async -> [BahwSuggestion] {
-        guard session.protectedDataAuthorized, lobbyMoment() != .quiet else { return [] }
+    func suggestions(ignoringSanctityMoment: Bool = false) async -> [BahwSuggestion] {
+        guard session.protectedDataAuthorized, ignoringSanctityMoment || lobbyMoment() != .quiet else { return [] }
         let key = cacheKey, level = session.string("bahw.smartPresence"), stand = MihbaraStand.savedID()
         let money = session.roomEnabled(.mal), present = level == "present"
         let books = present && session.roomEnabled(.mihbara)
         // The facts depend on the level and on which rooms are on, so a change of either must not reuse them.
         let scope = "\(present)-\(money)-\(books)"
         if let cached = session.bahwReads.suggestionFacts, cached.key == key, cached.stand == stand, cached.scope == scope {
-            return suggestions(facts: cached.value)
+            return suggestions(facts: cached.value, ignoringSanctityMoment: ignoringSanctityMoment)
         }
         guard !session.maintenanceInProgress else { return [] }
         let container = session.container, instant = now, today = key.day
@@ -445,7 +455,7 @@ extension AppBahwService {
         let facts = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
         guard !Task.isCancelled, session.protectedDataAuthorized, cacheKey == key, level == session.string("bahw.smartPresence") else { return [] }
         if !session.maintenanceInProgress { session.bahwReads.suggestionFacts = (key, stand, scope, facts) }
-        return suggestions(facts: facts)
+        return suggestions(facts: facts, ignoringSanctityMoment: ignoringSanctityMoment)
     }
 
 #if DEBUG
@@ -473,14 +483,14 @@ extension AppBahwService {
 #endif
 
     /// Owner 27 Oct: levels add useful in-app steps without modifying room records.
-    private func suggestions(facts: SuggestionFacts) -> [BahwSuggestion] {
+    private func suggestions(facts: SuggestionFacts, ignoringSanctityMoment: Bool = false) -> [BahwSuggestion] {
         guard session.protectedDataAuthorized else { return [] }
         let level = session.string("bahw.smartPresence")
         let includesToday = ["medium", "present"].contains(level)
         var result: [BahwSuggestion] = []
         // B3-1: the moment of the day decides which step leads. Inside a sanctity window the lobby offers nothing (RP3).
         let moment = lobbyMoment()
-        if moment == .quiet { return [] }
+        if moment == .quiet && !ignoringSanctityMoment { return [] }
         let readings = session.habitReadings(at: now)
         let due = readings.filter { !$0.paused && $0.summary.current?.met != true && ($0.summary.current?.target ?? 0) > 0 && $0.summary.current?.dueDays.contains(today) == true }
         if session.roomEnabled(.habits), let habit = due.first(where: \.isNow) ?? (includesToday ? due.first : nil) {

@@ -79,6 +79,67 @@ import MadarCore
         XCTAssertEqual(app.diaryRoute?.path, ["letters"])
     }
 
+    func testBahwSuggestionReminderUsesSubmittedLedgerGenericCopyAndCurrentRelevance() async throws {
+        let (app, _, now, day) = try fixture(["core.dayStart": .string("midnight"), "bahw.smartPresence": .string("present")])
+        app.authorizeProtectedData()
+        let suggestions = await AppBahwService(session: app, evaluationDate: now).suggestions(ignoringSanctityMoment: true)
+        let suggestion = try XCTUnwrap(suggestions.first(where: { $0.id == "notes" }))
+        let dueAt = now.addingTimeInterval(60 * 60)
+        let id = RoomNotificationContent.bahwSuggestionReminderID(for: suggestion.snoozeKey, token: UUID(uuidString: "12345678-1234-1234-1234-123456789abc")!)
+        XCTAssertEqual(RoomNotificationContent.bahwSuggestionSnoozeKey(from: id), suggestion.snoozeKey)
+
+        let context = ModelContext(app.container), ledger = NotificationLedger()
+        ledger.requestID = id; ledger.dayKey = day.day.description; ledger.room = "core"
+        ledger.kind = "suggestion"; ledger.requestClass = "nudge"; ledger.scheduledFor = dueAt; ledger.state = "submitted"
+        context.insert(ledger); try context.save()
+
+        let candidates = await RoomNotificationContent.bahwSuggestionReminderCandidates(session: app, now: now)
+        let candidate = try XCTUnwrap(candidates.first { $0.id == id })
+        XCTAssertEqual(candidate.room, .bahw)
+        XCTAssertEqual(candidate.kind, .reminder)
+        XCTAssertEqual(candidate.dueAt, dueAt)
+        XCTAssertTrue(RoomNotificationContent.tracksReminderBudget(ledger))
+        let pendingSnoozes = await RoomNotificationContent.pendingBahwSuggestionSnoozes(session: app, now: now)
+        XCTAssertEqual(pendingSnoozes[suggestion.snoozeKey], dueAt)
+
+        let plan = NotificationArbiter.plan(candidates: [candidate], prayerDays: [day], now: now,
+                                            timeZone: day.place.timeZone, policy: .init(staleNudgeEnabled: false))
+        let content = RoomNotificationContent.content(for: candidate, plan: plan, session: app, habitNames: [:])
+        XCTAssertEqual(content.title, "البهو")
+        XCTAssertEqual(content.body, "حان وقت العودة إلى الخطوة التي اخترتها")
+        XCTAssertEqual(content.userInfo["room"] as? String, "bahw")
+        XCTAssertFalse((content.title + content.body + content.userInfo.values.map { "\($0)" }.joined()).contains(suggestion.title))
+        let initiallyRelevant = await RoomNotificationContent.bahwSuggestionReminderIsRelevant(id, session: app, now: dueAt)
+        XCTAssertTrue(initiallyRelevant)
+        RoomNotificationContent.open(id, userInfo: content.userInfo, session: app)
+        XCTAssertEqual(app.selectedTab, "foundation")
+
+        // A diary line makes the selected step stale; it must disappear from refresh and foreground delivery.
+        let entry = Entry(); entry.dayKey = day.day.description; entry.ink = "normal"; entry.text = "ذكرى خاصة"; entry.eventAt = now
+        context.insert(entry); try context.save(); try app.reload()
+        let stillRelevant = await RoomNotificationContent.bahwSuggestionReminderIsRelevant(id, session: app, now: dueAt)
+        XCTAssertFalse(stillRelevant)
+        let refreshed = await RoomNotificationContent.bahwSuggestionReminderCandidates(session: app, now: now)
+        XCTAssertFalse(refreshed.contains { $0.id == id })
+    }
+
+    func testBahwSuggestionReminderPassesSanctityAndDailyBudgetPlanning() throws {
+        let (_, _, _, day) = try fixture(["core.dayStart": .string("midnight")])
+        let now = day.maghrib.addingTimeInterval(-10 * 60)
+        let candidate = NotificationCandidate(id: "nudge.suggestion.dGVzdA.12345678-1234-1234-1234-123456789abc",
+                                              room: .bahw, kind: .reminder, dueAt: day.maghrib.addingTimeInterval(5 * 60),
+                                              dayKey: day.day.description)
+        let policy = NotificationPolicy(dailyBudget: 1, staleNudgeEnabled: false, dayBoundary: .midnight)
+        let guarded = NotificationArbiter.plan(candidates: [candidate], prayerDays: [day], now: now,
+                                               timeZone: day.place.timeZone, policy: policy)
+        XCTAssertEqual(guarded.scheduled.first?.dueAt, day.maghrib.addingTimeInterval(20 * 60))
+
+        let full = NotificationArbiter.plan(candidates: [candidate], prayerDays: [day], now: now,
+                                            timeZone: day.place.timeZone, policy: policy,
+                                            submittedBudgetByDay: [day.day.description: 1])
+        XCTAssertTrue(full.droppedIDs.contains(candidate.id))
+    }
+
     func testMoneyNotificationsOpenTheDestinationNamedByTheReminder() throws {
         let (app, _, _, day) = try fixture(["core.dayStart": .string("midnight")])
         RoomNotificationContent.open("mal.alert80.\(UUID().uuidString)", userInfo: ["dayKey": day.day.description], session: app)

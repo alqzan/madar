@@ -13,6 +13,30 @@ import MadarPrayer
     static let roomPrefixes = ["quran.", "digest.", "qada.", "habits.", "notes.", "nudge.", "mal.alert80.", "mal.cardDue.", "mal.cardCash.", "mal.billDue.", "mal.reconcile.", "mal.zakat."]
     static func isRoomRequest(_ id: String) -> Bool { roomPrefixes.contains { id.hasPrefix($0) } }
 
+    private static let bahwSuggestionReminderPrefix = "nudge.suggestion."
+
+    static func bahwSuggestionReminderID(for snoozeKey: String, token: UUID = UUID()) -> String {
+        let encoded = Data(snoozeKey.utf8).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        return bahwSuggestionReminderPrefix + encoded + "." + token.uuidString.lowercased()
+    }
+
+    static func bahwSuggestionSnoozeKey(from requestID: String) -> String? {
+        guard requestID.hasPrefix(bahwSuggestionReminderPrefix) else { return nil }
+        let parts = requestID.dropFirst(bahwSuggestionReminderPrefix.count).split(separator: ".")
+        guard parts.count == 2, UUID(uuidString: String(parts[1])) != nil else { return nil }
+        let value = String(parts[0]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        let padded = value + String(repeating: "=", count: (4 - value.count % 4) % 4)
+        guard let data = Data(base64Encoded: padded), let key = String(data: data, encoding: .utf8), !key.isEmpty else { return nil }
+        return key
+    }
+
+    static func isBahwSuggestionReminder(_ requestID: String) -> Bool {
+        bahwSuggestionSnoozeKey(from: requestID) != nil
+    }
+
     /// The next push habit window that needs a reminder (custom and not paused).
     static func candidates(session: AppSession, prayerDays: [PrayerDay], now: Date) async throws -> [NotificationCandidate] {
         var result: [NotificationCandidate] = []
@@ -82,7 +106,47 @@ import MadarPrayer
         result += cardCandidates(session: session, prayerDays: prayerDays, now: now); await Task.yield()
         result += billCandidates(session: session, prayerDays: prayerDays, now: now); await Task.yield()
         result += reconciliationCandidates(session: session, prayerDays: prayerDays, now: now); await Task.yield()
+        result += await bahwSuggestionReminderCandidates(session: session, now: now)
         return result + zakatCandidates(session: session, now: now)
+    }
+
+    /// Reconstitutes only actually submitted reminders. During protected-data or store maintenance,
+    /// keep their already-published metadata and let the central planner preserve the requests.
+    static func bahwSuggestionReminderCandidates(session: AppSession, now: Date) async -> [NotificationCandidate] {
+        guard let rows = try? ModelContext(session.container).fetch(FetchDescriptor<NotificationLedger>()) else { return [] }
+        let activeKeys: Set<String>?
+        if session.protectedDataAuthorized && !session.maintenanceInProgress {
+            activeKeys = Set(await AppBahwService(session: session, evaluationDate: now).suggestions(ignoringSanctityMoment: true).map(\.snoozeKey))
+        } else {
+            activeKeys = nil
+        }
+
+        var selectedByKey: [String: NotificationCandidate] = [:]
+        for row in rows where row.deletedAt == nil && row.mergedInto == nil && row.state == "submitted"
+            && row.room == "core" && row.kind == "suggestion" && row.requestClass == "nudge" && row.scheduledFor > now {
+            guard let key = bahwSuggestionSnoozeKey(from: row.requestID),
+                  (try? GregorianDay(row.dayKey)) != nil,
+                  activeKeys?.contains(key) ?? true else { continue }
+            let candidate = NotificationCandidate(id: row.requestID, room: .bahw, kind: .reminder,
+                                                   dueAt: row.scheduledFor, dayKey: row.dayKey)
+            if let current = selectedByKey[key], current.dueAt <= candidate.dueAt { continue }
+            selectedByKey[key] = candidate
+        }
+        return selectedByKey.values.sorted { $0.dueAt == $1.dueAt ? $0.id < $1.id : $0.dueAt < $1.dueAt }
+    }
+
+    static func pendingBahwSuggestionSnoozes(session: AppSession, now: Date) async -> [String: Date] {
+        let candidates = await bahwSuggestionReminderCandidates(session: session, now: now)
+        return Dictionary(candidates.compactMap { candidate in
+            bahwSuggestionSnoozeKey(from: candidate.id).map { ($0, candidate.dueAt) }
+        }, uniquingKeysWith: { first, second in max(first, second) })
+    }
+
+    static func bahwSuggestionReminderIsRelevant(_ requestID: String, session: AppSession, now: Date) async -> Bool {
+        guard let key = bahwSuggestionSnoozeKey(from: requestID),
+              session.protectedDataAuthorized, !session.maintenanceInProgress else { return false }
+        return await AppBahwService(session: session, evaluationDate: now)
+            .suggestions(ignoringSanctityMoment: true).contains { $0.snoozeKey == key }
     }
 
     /// Builds two upcoming amount-free requests from the saved hawl preference. Each has its own
@@ -273,6 +337,11 @@ import MadarPrayer
             let members = plan.digestMembers[id] ?? [], kinds = RoomReminders.digestKinds(memberIDs: members)
             content.body = "لديك " + reminderCount(members.count, digits) + (kinds.isEmpty ? "" : ": " + kinds.joined(separator: "، "))
             content.userInfo = ["dayKey": candidate.dayKey, "room": "bahw"]
+        } else if isBahwSuggestionReminder(id) {
+            // The lock-screen copy never reveals the selected room, habit, book, or diary state.
+            content.title = "البهو"
+            content.body = "حان وقت العودة إلى الخطوة التي اخترتها"
+            content.userInfo = ["dayKey": candidate.dayKey, "room": "bahw"]
         } else if id.hasPrefix("habits."), let members = RoomReminders.groupedHabitIDs(id) {
             let names = members.compactMap { habitNames[$0.uuidString] }
             content.title = "عاداتك تنتظرك"
@@ -353,6 +422,7 @@ import MadarPrayer
         if id.hasPrefix("digest.") { return "digest" }
         if id.hasPrefix("qada.") { return "qada" }
         if id.hasPrefix("habits.") { return "habit" }
+        if isBahwSuggestionReminder(id) { return "suggestion" }
         if id.hasPrefix("mal.alert80.") { return "alert80" }
         if id.hasPrefix("mal.card") { return id.hasPrefix("mal.cardCash.") ? "cardCash" : "cardDue" }
         if id.hasPrefix("mal.billDue.") { return "billDue" }
@@ -384,6 +454,7 @@ import MadarPrayer
 
     /// Whether a room reminder still matters when it arrives in the foreground; a stale one stays silent.
     static func stillRelevant(_ id: String, session: AppSession, now: Date) throws -> Bool {
+        if isBahwSuggestionReminder(id) { return false }
         // Decides whether a reminder about to show is still true: always from live rows, never from the planning cache.
         let cache = session.moneyReadingCache
         cache.liveReads += 1
@@ -466,7 +537,9 @@ import MadarPrayer
 
     /// Where a tap lands: the room the reminder speaks for.
     static func open(_ id: String, userInfo: [AnyHashable: Any], session: AppSession) {
-        if id.hasPrefix("quran.") {
+        if isBahwSuggestionReminder(id) {
+            session.selectedTab = "foundation"
+        } else if id.hasPrefix("quran.") {
             let sessionKind = id.hasSuffix(".late") ? "review" : "wird"
             session.open(URL(string: "madar://quran/session/\(sessionKind)")!)
         }

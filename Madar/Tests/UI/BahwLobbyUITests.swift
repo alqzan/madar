@@ -231,6 +231,10 @@ import XCTest
         let suggestion = app.buttons["bahw-suggestion-habit"]
         XCTAssertTrue(suggestion.waitForExistence(timeout: 15), app.debugDescription)
         suggestion.press(forDuration: 1.1)
+        let remindInAnHour = app.buttons["bahw-suggestion-remind-hour-habit"]
+        XCTAssertTrue(remindInAnHour.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(remindInAnHour.label, "ذكّرني بعد ساعة")
+        capture(app, "OR-12-suggestion-reminder-menu-L")
         let deferUntilTomorrow = app.buttons["مو الآن"]
         XCTAssertTrue(deferUntilTomorrow.waitForExistence(timeout: 5), app.debugDescription)
         capture(app, "M4-V01-suggestion-defer-menu-L")
