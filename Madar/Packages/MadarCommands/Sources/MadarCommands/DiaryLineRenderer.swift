@@ -128,7 +128,7 @@ public struct DiaryDayResolver {
             if !title.isEmpty {bookTitles[book.id]=title}
         }
         let readingSessions=try context.fetch(FetchDescriptor<ReadingSession>())
-        for row in readingSessions where days.contains(row.dayKey) && row.activeSeconds >= 60 && row.deletedAt == nil && row.mergedInto == nil && visible("mihbara",row.id) {
+        for row in readingSessions where days.contains(row.dayKey) && ReadingCredit.counts(activeSeconds: row.activeSeconds, source: row.source, pagesCounted: row.pagesCounted) && row.deletedAt == nil && row.mergedInto == nil && visible("mihbara",row.id) {
             let title=row.bookID.flatMap{bookTitles[$0]} ?? "كتابك"
             let text:String
             if row.pagesCounted > 0 {

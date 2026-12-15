@@ -64,7 +64,11 @@ extension AppMihbaraService {
         let habit = try HabitRepository(context: context).readings(at: now).first { $0.source == "reading" && !$0.archived }
         // Only what the week strip (7 days) and the pace window (30 days) can use; a year of sessions stays on disk.
         let cutoff = now.addingTimeInterval(-Double(ReadingPace.paceWindowDays + 1) * 86_400)
-        let sessions = try context.fetch(FetchDescriptor<ReadingSession>(predicate: #Predicate { $0.start > cutoff && $0.deletedAt == nil && $0.mergedInto == nil && $0.activeSeconds >= 60 }))
+        // Owner, 15 Dec (بند ١٥): a paper page advance (`manual`, no seconds) counts its pages and chapters, never minutes or pace.
+        let manual = ReadingCredit.manualSource
+        let sessions = try context.fetch(FetchDescriptor<ReadingSession>(predicate: #Predicate { $0.start > cutoff && $0.deletedAt == nil && $0.mergedInto == nil && ($0.activeSeconds >= 60 || $0.source == manual) }))
+            .filter { ReadingCredit.counts(activeSeconds: $0.activeSeconds, source: $0.source, pagesCounted: $0.pagesCounted) }
+        let timed = sessions.filter { ReadingCredit.isTimed(activeSeconds: $0.activeSeconds) }
         var seconds: [String: Int] = [:], pages: [String: Int] = [:], chapters: [String: Double] = [:]
         let outlines = Dictionary(try context.fetch(FetchDescriptor<Book>(predicate: #Predicate { $0.deletedAt == nil && $0.mergedInto == nil })).map { ($0.id, ($0.pages, ReadingChapters.chapterCount(tocJSON: $0.tocJSON))) }, uniquingKeysWith: { first, _ in first })
         for row in sessions {
@@ -76,7 +80,7 @@ extension AppMihbaraService {
             return .init(day: day, minutes: seconds[key, default: 0] / 60, pages: pages[key, default: 0], chapters: Int(chapters[key, default: 0].rounded(.down)))
         }
         let prayer = try PrayerRepository(context: context), place = prayer.place(at: now), options = prayer.calculationOptions(at: now)
-        let recent = sessions.filter { ReadingPace.isInPaceWindow(start: $0.start, now: now) }.map { (start: $0.start, seconds: $0.activeSeconds) }
+        let recent = timed.filter { ReadingPace.isInPaceWindow(start: $0.start, now: now) }.map { (start: $0.start, seconds: $0.activeSeconds) }
         // One prayer calculation per calendar day, not one per session: thirty days hold at most thirty.
         var prayerDays: [String: PrayerDay?] = [:]
         let usual = MihbaraReadingGoal.usualStretch(recent) { date in
@@ -87,6 +91,8 @@ extension AppMihbaraService {
             return calculated
         }
         // Pace and the finish day come from the last 30 days of counted sessions.
+        // Paper advances join with their pages only: `secondsPerPage` keeps sessions of 60 s or more, so they never change the
+        // page pace, while the finish day («بهذه الوتيرة») counts pages read per day and so includes paper pages.
         let samples = sessions.compactMap { row -> ReadingPaceSample? in
             guard ReadingPace.isInPaceWindow(start: row.start, now: now), let day = try? GregorianDay(row.dayKey) else { return nil }
             return ReadingPaceSample(day: day, seconds: row.activeSeconds, pages: max(0, row.pagesCounted))

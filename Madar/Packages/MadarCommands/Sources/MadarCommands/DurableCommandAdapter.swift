@@ -198,7 +198,7 @@ private struct ReceiptWire: Codable {
             switch request.operation {
             case .book(let command):
                 do {
-                    let undo = try BookMutationHandler.stage(command, context: context, now: now, writer: writer, stagingDirectory: bookStagingDirectory)
+                    let undo = try BookMutationHandler.stage(command, context: context, now: now, writer: writer, stagingDirectory: bookStagingDirectory, commandID: request.envelope.commandID)
                     if command.isUndoable {
                         inverse = SettingsInverse(settings: [:], afterSettings: [:], layouts: [:], afterLayouts: [:], bookMutation: undo)
                     }

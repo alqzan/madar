@@ -25,7 +25,7 @@ private struct GoodreadsImportSummary: Codable {
     let missingDateShelf: String
 }
 @MainActor enum BookMutationHandler {
-    static func stage(_ command: BookCommand, context: ModelContext, now: Date, writer: String, stagingDirectory: URL? = nil) throws -> Data {
+    static func stage(_ command: BookCommand, context: ModelContext, now: Date, writer: String, stagingDirectory: URL? = nil, commandID: UUID? = nil) throws -> Data {
         let books = try context.fetch(FetchDescriptor<Book>())
         var changes: [BookUndo.Change] = []
         var importedMediaIDs: [UUID] = []
@@ -55,6 +55,33 @@ private struct GoodreadsImportSummary: Codable {
             if let replacing, reading.count >= 3, !reading.contains(id) {
                 let old = try book(replacing), before = try old.record(); old.shelf = "want"; try touch(old, before: before)
             }
+        }
+        func paperPosition(_ row: Book) -> Int {
+            row.currentPage ?? row.locatorJSON.flatMap { try? JSONDecoder().decode(PaperBookPosition.self, from: $0).page } ?? 0
+        }
+        /// Owner, 15 Dec 2026 (بند ١٥): a paper-book page advance records one `manual` session with no seconds, counted
+        /// forward only from the furthest page already credited, so a correction down and back never counts a page twice.
+        /// Its id comes from the command, so an undone (tombstoned) row is never reused.
+        /// `finishedBefore` is the book's finish date before this command changed it: pages credited in an earlier reading
+        /// (a session starting at or before it) never hide a re-read, whose first pass through a page counts again.
+        func recordPaperAdvance(_ row: Book, from oldPosition: Int, to page: Int, finishedBefore: Date?) throws {
+            guard let commandID else { return }
+            let bookID = row.id, manual = ReadingCredit.manualSource, since = finishedBefore ?? .distantPast
+            let credited = try context.fetch(FetchDescriptor<ReadingSession>(predicate: #Predicate {
+                $0.bookID == bookID && $0.source == manual && $0.deletedAt == nil && $0.mergedInto == nil && $0.start > since
+            })).map(\.toPage).max() ?? 0
+            let furthest = max(oldPosition, credited)
+            guard page > furthest else { return }
+            let id = StableIdentity.uuid(for: "paper-session:\(commandID.uuidString)")
+            guard try context.fetchCount(FetchDescriptor<ReadingSession>(predicate: #Predicate { $0.id == id })) == 0 else { throw DataError.invalidValue("جلسة القراءة موجودة بالفعل") }
+            let session = ReadingSession(); session.id = id; session.createdAt = now; context.insert(session)
+            session.bookID = bookID; session.start = now; session.end = now; session.activeSeconds = 0
+            session.fromPage = furthest; session.toPage = page; session.pagesCounted = page - furthest; session.source = manual
+            let place = try PrayerRepository(context: context).place(at: now)
+            let boundary = DayBoundary(rawValue: try SettingsStore(context: context).value(for: "core.dayStart").string ?? "") ?? .fajr
+            session.dayKey = try DiaryLineRenderer.today(context: context, now: now).description
+            session.tzID = place.timeZoneID; session.dayPolicy = boundary.rawValue + "@1"
+            try touch(session, before: nil)
         }
         switch command {
         case .importPDF(let id, let fileID, let sha256, let title, let author, let language):
@@ -314,10 +341,11 @@ private struct GoodreadsImportSummary: Codable {
             let row = try book(id)
             guard row.kind == "paper" else { throw DataError.invalidValue("لا يمكن تعديل الفهرس إلا لكتاب ورقي") }
             guard pages.map({ position <= $0 }) ?? true else { throw DataError.invalidValue("عدد الصفحات أقل من موضعك المحفوظ") }
-            let before = try row.record()
+            let before = try row.record(), oldPosition = paperPosition(row), finishedBefore = row.finishedAt
             row.title = title; row.author = author; row.pages = pages; row.isbn13 = isbn13; row.tocJSON = tocJSON
             row.currentPage = position; row.locatorJSON = try JSONEncoder().encode(PaperBookPosition(page: position))
             try touch(row, before: before)
+            try recordPaperAdvance(row, from: oldPosition, to: position, finishedBefore: finishedBefore)
         case .shelf(let id, let shelf, let replacing):
             let row = try book(id), before = try row.record()
             if shelf == "reading" { try slot(id, replacing: replacing) }
@@ -330,9 +358,11 @@ private struct GoodreadsImportSummary: Codable {
         case .position(let id, let page, let finished):
             let row = try book(id), before = try row.record()
             guard row.kind == "paper", row.pages.map({ page <= $0 }) ?? true else { throw DataError.invalidValue("الموضع خارج صفحات الكتاب") }
+            let oldPosition = paperPosition(row), finishedBefore = row.finishedAt
             row.locatorJSON = try JSONEncoder().encode(PaperBookPosition(page: page)); row.currentPage = page
             if finished, row.shelf != "finished" { row.shelf = "finished"; row.finishedAt = now; row.readCount += 1 }
             try touch(row, before: before)
+            try recordPaperAdvance(row, from: oldPosition, to: page, finishedBefore: finishedBefore)
         case .readerLocator(let id, let locatorJSON):
             let row = try fileBook(id), before = try row.record()
             row.locatorJSON = locatorJSON
@@ -539,6 +569,9 @@ private struct GoodreadsImportSummary: Codable {
         records += try context.fetch(FetchDescriptor<UserWord>()).map { try $0.record() }
         records += try context.fetch(FetchDescriptor<ImportBatch>()).map { try $0.record() }
         records += try context.fetch(FetchDescriptor<ImportLink>()).map { try $0.record() }
+        // A paper page advance adds one manual reading session; undo tombstones it with the position.
+        let manual = ReadingCredit.manualSource
+        records += try context.fetch(FetchDescriptor<ReadingSession>(predicate: #Predicate { $0.source == manual })).map { try $0.record() }
         for change in state.changes { guard records.contains(change.after) else { throw DataError.invalidValue("تغيّر الكتاب بعد هذا الإجراء") } }
         let mediaRows = try context.fetch(FetchDescriptor<Media>())
         for expected in state.restoredMedia ?? [] {

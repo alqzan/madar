@@ -10,6 +10,18 @@ public struct ReadingPaceSample: Equatable, Sendable {
     public init(day: GregorianDay, seconds: Int, pages: Int) { self.day = day; self.seconds = seconds; self.pages = pages }
 }
 
+/// Which saved `ReadingSession` rows count as reading. §7.6: a timed session counts from 60 active seconds. Owner,
+/// 15 Dec 2026 (بند ١٥): a paper-book page advance is one `manual` session with no seconds; its pages (and chapters)
+/// count for the reading habit, the diary line and the reading goal, never its minutes and never the reading pace.
+public enum ReadingCredit {
+    public static let manualSource = "manual"
+    public static func counts(activeSeconds: Int, source: String, pagesCounted: Int) -> Bool {
+        activeSeconds >= 60 || (source == manualSource && pagesCounted > 0)
+    }
+    /// Only timed sessions describe how long reading takes or when the reader usually reads.
+    public static func isTimed(activeSeconds: Int) -> Bool { activeSeconds >= 60 }
+}
+
 public enum ReadingPace {
     /// A pace needs enough reading to be a pace: three sessions and ten pages, and only sessions that counted both time and pages.
     public static let minimumSamples = 3, minimumPages = 10

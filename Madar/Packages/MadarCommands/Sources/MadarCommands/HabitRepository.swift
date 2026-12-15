@@ -187,16 +187,20 @@ public struct HabitRepository {
                     // §7.6: a session under 60 active seconds keeps its place but never counts for the habit.
                     // Both units are offered per day; the engine keeps the one the period's rule measures.
                     // Owner, 30 Oct: «فصول» is the third unit, counted from the pages read and the book's outline (a book with no outline adds none).
+                    // Owner, 15 Dec (بند ١٥): a paper page advance (`manual`, no seconds) adds its pages and chapters, never minutes.
                     if let cached = readingCache { facts = cached; break }
-                    var seconds: [String: Int] = [:], pages: [String: Int] = [:], chapters: [String: Double] = [:]
+                    var seconds: [String: Int] = [:], pages: [String: Int] = [:], chapters: [String: Double] = [:], timedDays = Set<String>()
                     let outlines = Dictionary(try context.fetch(FetchDescriptor<Book>()).filter { $0.deletedAt == nil && $0.mergedInto == nil }.map { ($0.id, ($0.pages, ReadingChapters.chapterCount(tocJSON: $0.tocJSON))) }, uniquingKeysWith: { first, _ in first })
-                    for row in try context.fetch(FetchDescriptor<ReadingSession>()) where row.deletedAt == nil && row.mergedInto == nil && row.activeSeconds >= 60 && !row.dayKey.isEmpty {
-                        seconds[row.dayKey, default: 0] += row.activeSeconds; pages[row.dayKey, default: 0] += max(0, row.pagesCounted)
+                    for row in try context.fetch(FetchDescriptor<ReadingSession>()) where row.deletedAt == nil && row.mergedInto == nil && !row.dayKey.isEmpty
+                        && ReadingCredit.counts(activeSeconds: row.activeSeconds, source: row.source, pagesCounted: row.pagesCounted) {
+                        if ReadingCredit.isTimed(activeSeconds: row.activeSeconds) { seconds[row.dayKey, default: 0] += row.activeSeconds; timedDays.insert(row.dayKey) }
+                        pages[row.dayKey, default: 0] += max(0, row.pagesCounted)
                         if let id = row.bookID, let outline = outlines[id], let share = ReadingChapters.chapters(pagesRead: row.pagesCounted, bookPages: outline.0, chapterCount: outline.1) { chapters[row.dayKey, default: 0] += share }
                     }
-                    facts = try seconds.keys.sorted().flatMap { key -> [HabitFact] in
+                    facts = try Set(pages.keys).union(timedDays).sorted().flatMap { key -> [HabitFact] in
                         let day = try GregorianDay(key)
-                        return [HabitFact(id: StableIdentity.uuid(for: "habit-reading:\(key):minutes"), day: day, periodKey: "", delta: seconds[key, default: 0] / 60, unit: "minutes"),
+                        let minutes = timedDays.contains(key) ? [HabitFact(id: StableIdentity.uuid(for: "habit-reading:\(key):minutes"), day: day, periodKey: "", delta: seconds[key, default: 0] / 60, unit: "minutes")] : []
+                        return minutes + [
                                 HabitFact(id: StableIdentity.uuid(for: "habit-reading:\(key):pages"), day: day, periodKey: "", delta: pages[key, default: 0], unit: "pages"),
                                 HabitFact(id: StableIdentity.uuid(for: "habit-reading:\(key):chapters"), day: day, periodKey: "", delta: Int(chapters[key, default: 0].rounded(.down)), unit: "chapters")]
                     }
@@ -246,7 +250,11 @@ public struct HabitRepository {
             }
             // A day counts as done when its logged times net above zero (an undo writes the inverse event).
             let links = Dictionary(habitEvents.filter { $0.delta > 0 && $0.entryID != nil }.sorted { $0.updatedAt < $1.updatedAt }.map { ($0.dayKey, $0.entryID!) }, uniquingKeysWith: { _, b in b })
-            let net = Dictionary(facts.map { ($0.day, $0.delta) }, uniquingKeysWith: +)
+            // Owner, 15 Dec (بند ١٥): a paper-only reading day has pages but no minutes, so a minutes reading habit counts only
+            // its minutes facts; pages and chapters habits keep counting any reading day as before.
+            let measuresMinutes = habit.linkedSource == "reading" && rules.max(by: { $0.effectiveFrom < $1.effectiveFrom })?.unit == "minutes"
+            let counted = measuresMinutes ? facts.filter { $0.unit == "minutes" } : facts
+            let net = Dictionary(counted.map { ($0.day, $0.delta) }, uniquingKeysWith: +)
             let times = net.filter { $0.value > 0 && $0.key <= today }.keys.sorted(by: >).map { HabitTime(day: $0, entryID: links[$0.description]) }
             result.append(.init(id: habit.id, name: habit.name, source: habit.linkedSource, archived: habit.archivedAt != nil, homeOnly: habit.homeOnly, reminder: habit.reminder, summary: summary, firstEffectiveFrom: firstDay, paused: breaks.contains { $0.contains(today) }, isNow: summary.current.map { HabitEngine.isNow($0, today: today, instant: now, window: window, pauses: breaks) } ?? false, times: times, breaks: breaks,
                                  latestRule: rules.max { $0.effectiveFrom < $1.effectiveFrom },
