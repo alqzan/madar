@@ -195,7 +195,8 @@ enum MoneyLogReadingBuilder {
 
     static func makeLedger(context: ModelContext, request: MoneyLogReadRequest, retainAllLiveTransactionsForAnalysis: Bool = false) throws -> MoneyLedger {
         let now = request.now, repo = MoneyRepository(context: context)
-        let today = try DiaryLineRenderer.today(context: context, now: now)
+        var dayResolver = try DiaryDayResolver(context: context)
+        let today = try dayResolver.today(at: now)
         let tx = try context.fetch(FetchDescriptor<MoneyTransaction>()).filter { $0.deletedAt == nil && $0.mergedInto == nil }
         let byID = Dictionary(tx.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let allocations = try context.fetch(FetchDescriptor<Allocation>()).filter { $0.deletedAt == nil && $0.mergedInto == nil }
@@ -284,7 +285,7 @@ enum MoneyLogReadingBuilder {
         }
         let drafted = Set(tx.compactMap(\.messageID))
         for message in messages where ["needsLook", "possibleDuplicate", "separate"].contains(message.status) && !drafted.contains(message.id) {
-            if let day = try? DiaryLineRenderer.today(context: context, now: message.receivedAt) { pending[day.description, default: 0] += 1 }
+            if let day = try? dayResolver.today(at: message.receivedAt) { pending[day.description, default: 0] += 1 }
         }
         let policies = try context.fetch(FetchDescriptor<CyclePolicy>()).filter { $0.deletedAt == nil && $0.mergedInto == nil }
         let startedCycles = cycles.filter { $0.start <= now }

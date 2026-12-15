@@ -4,6 +4,8 @@ Owner: codex — 2026-12-15 — plan items 18–19
 
 - **بند ١٧، الودجات — منجز.** لكل حجم اختياراته؛ اختيار الذكرى يتطلب موافقة اليوميات ويعرض التاريخين، وخطوة العادة تُضبط لكل ودجة. نُقلت المعاينة من الترويسة المثبتة إلى محتوى التمرير بعد أن غطت قائمة الاختيار. الدليل في التسليم الأحدث.
 
+- **طلب B، بند ١٨، تحسينات مشتركة — جزئي (Codex، ١٥ ديسمبر).** قيس الأرشيف والسجل والوارد على مخازن اصطناعية كبيرة، واختُبرت صفحة اليوم ومحرر المال على الآيباد. التفصيل والقيود في التسليم الأحدث؛ أداء أجهزة المالك الفعلي لم يُقَس.
+
 - **طلب المالك: استكمال خطة المراجعة (14 ديسمبر).** استُكملت أجزاء إضافية بعد تسليم Claude؛ الجدول في «Request B» هو الحالة المعتمدة. بناء ١٠٣ رُفع سابقًا قبل هذا الاستكمال، ولم يُنشأ رفع ثانٍ لهذا الطلب.
 
 - **مراجعة موسّعة ونموذج مصاريف للمالك وسونيت، ١٣ ديسمبر.** [المذكرات ووسائط Day One والمال والسفر](plans/madar-sonnet-recovery.md). توصيات واختبارات قبول مقترحة على أساس البناء ٩٩. التنفيذ لدى سونيت، والقرارات السابقة لم تتغير بهذا التقرير.
@@ -390,8 +392,22 @@ M7 still needs owner-device/system acceptance, measured real-device Release perf
 | ١٥ | المحبرة | partial (Codex, 15 Dec): verified the collapsed «بين يديك» card's last-read date/chapter and saved benefit links; pace-based reading suggestion adapts to the selected time and estimates remaining sessions only from sufficient measured page data. Paper position correction, no-op save and undo restoration, plus EPUB saved-passage return passed. Existing quote search combines kept highlights and non-private page notes, filters by book/free-text query, rotates older benefits and excludes deleted/private/Turath sources. `MihbaraHomeUITests` 4/4, `MihbaraStandTests` 11/11 and `MihbaraQuoteSearchTests` 6/6 passed (21/21 on Marsa iPhone 17 / iOS 27.2; `Madar/Artifacts/verify/requestB-15-mihbara-final-20261215.xcresult`); isolated-store smoke passed (`Madar/Artifacts/verify/smoke-20261215-025321.png`). Remaining: direct paper-page correction does not create/correct a reading-session or linked-habit record; PDF resume after return was not exercised. No topic field is stored, and a dedicated benefit index remains outside the current Mihbara spec; free-text search is the available topic filter. |
 | ١٦ | السنة والأيام القادمة | منجز (Codex، ١٥ ديسمبر): يغطي الشهر الفارغ والتاريخين واختيار الشهر، وتفتح عناصر المذكرات والكتاب المنتهي والرحلة ووِرد/مراجعة القرآن والعادة واليوم الشخصي مصادرها ثم تعود للشهر. حذف مدخل المذكرات يزيل مقتطفه، وتعديل اليوم الشخصي يحفظه، والرحلة العابرة للشهر تظهر في شهري الوصول والعودة. صافي أحداث العادة يستبعد يومًا أُلغي بالتراجع. اجتازت واجهات `BahwYearUITests` مع `DiaryTravelIntegrationTests.testMonthTravelKeepsAnArrivalAndReturnInTheirOwnMonths`: ١٦/١٦ على iPhone 17، iOS 27.2 (`Madar/Artifacts/verify/requestB-16-year-verified-20261215.xcresult`). اختبار smoke بمخزن اصطناعي معزول اجتاز؛ لا تغيير مرئي جديد. |
 | ١٧ | الودجات | done (Codex, 15 Dec): each widget family retains its own content; explicit diary-memory opt-in and selection include both calendars; habit quick-log amount is per widget and reaches the app through the inbox; Quran resume and Mihbara position use current routes. The pinned preview was moved into the scroll content so selectors remain reachable. `WidgetMakerUITests` + `RoomWidgetsUITests` 18/18; `WidgetMakerSnapshotTests` + `RoomWidgetSnapshotTests` 26/26; synthetic-store smoke passed on Marsa iPhone 17 / iOS 27.2. Evidence: `Madar/Artifacts/verify/requestB-17-widget-ui-final-20261215.xcresult`, `Madar/Artifacts/verify/requestB-17-widget-integration-final-20261215.xcresult`, `Madar/Artifacts/verify/smoke-20261215-053625.png`. |
-| ١٨ | تحسينات مشتركة واختبارها | جزئي عبر إصلاحات الهوية والخصوصية والإبطال، وتثبيت المواضع/التراجع في مسارات مختارة؛ لم تُقَس الاستجابة أو أداء الأرشيف والسجل، ولم يُراجع iPad |
+| ١٨ | تحسينات مشتركة واختبارها | جزئي (Codex، ١٥ ديسمبر): اجتازت `DiaryArchiveIntegrationTests` و`MoneyLogIntegrationTests` ١٠/١٠ على iPhone 17 / iOS 27.2؛ اختبارا القياس ٢/٢، واختبارا صفحة اليوم ومحرر المصروف على `Marsa iPad Pro 11` / iOS 27.2 اجتازا ٢/٢. الأرشيف ١٠ آلاف مدخل: كامل متزامن ٣٩٨٫٤٨ ms، خارج MainActor ٤٢٩٫٦٢ ms؛ الشهر ٨٫٤٠/٨٫٥٩ ms. سجل المال ٢٠ ألف حركة ورسالة: كشف اليوم المباشر ١٢٬٦٥٠٫١٦ ms مقابل ٢٥٣٫٩٤ ms للدفعة؛ فحص الحياة بترميز `DataRecord` ٣٬٢٥٣٫٤٦ ms مقابل ٥٨٫٣٠ ms للخواص. لم يظهر تحسن في زمن الإسقاط الكلي: السجل ٢٬٦٧٤٫٥٩ ms متزامنًا مقابل ٣٬٤٤٤٫٢٥ ms خارج MainActor؛ لا يُستنتج منها زمن حجب MainActor أو أداء الجهاز الفعلي. الحزم في تسليم البند ١٨. |
 | ١٩ | استكمال الاقتراحات المعتمدة | لم يكتمل: لا خريطة سفر موثوقة أو ربط كامل بين الرحلة والمذكرات/المال/القراءة، ولا استكشاف الصور الاختياري أو معاينة كتاب السنة للطباعة |
+
+## Handover — البند ١٨، قياس الاستجابة ومراجعة الآيباد — 2026-12-15 — Codex
+
+**Works now.** قارئ سجل المال يعيد استخدام حساب يوم مدار لكل تاريخ ومكان ووضع رحلة بدل إعادة بناء مواقيت الصلاة لكل رسالة. فحص لُبّ السجل والوارد يقرأ حقول الحذف والدمج مباشرة بدل ترميز كل صف إلى `DataRecord`. حافظ اختبار الـ٢٠ ألف رسالة على الأيام نفسها مقارنة بالمسار السابق، بما فيها انتقالا لندن وطوكيو. صفحة اليوم وصفحة المصروف احتفظتا بسياقهما على تخطيط الآيباد الواسع وعند التحويل لاختبار حجم مضغوط.
+
+**Verified.** بناء اختبارات التكامل نجح على iPhone 17 / iOS 27.2. `DiaryArchiveIntegrationTests` ٤/٤ و`MoneyLogIntegrationTests` ٦/٦ (١٠/١٠؛ `Madar/Artifacts/verify/requestB-18-performance-20261215.xcresult`). إعادة اختباري القياس ٢/٢ (`requestB-18-performance-metrics-20261215.xcresult`). على Marsa iPad Pro 11 / iOS 27.2: `PadLayoutUITests` ٢/٢ (`requestB-18-ipad-layout-20261215.xcresult`). قياس الأرشيف مع ١٠٬٠٠٠ مدخل و١٬٨٢٥ يومًا: القراءة المتزامنة ٣٩٨٫٤٨ ms وخارج MainActor ٤٢٩٫٦٢ ms؛ نطاق الشهر ٨٫٤٠/٨٫٥٩ ms. قياس المال مع ٢٠٬٠٠٠ حركة وتخصيص ورسالة على مدى ٨٣٣ يومًا ورحلتين: تجميع يوم الرسالة المباشر ١٢٬٦٥٠٫١٦ ms، والمجمّع ٢٥٣٫٩٤ ms؛ فحص `DataRecord.isLive` ٣٬٢٥٣٫٤٦ ms، والخواص ٥٨٫٣٠ ms؛ إسقاط السجل على MainActor ٢٬٦٧٤٫٥٩ ms وخارجه ٣٬٤٤٤٫٢٥ ms؛ الوارد ٢٬٠٢٨٫٣٥ ms. بحث خطي ١١٬٦٥٠٫٣٠ ms، مفهرس ٤٩٫١٢ ms. أُبقيت النتائج في `Madar/Artifacts/verify/` لأن أعدادها وقياساتها دليل هذا البند.
+
+**Differences left.** أزمنة الاختبارات تخص المحاكي ومخزنًا اصطناعيًا. النقل خارج MainActor زاد زمن الساعة الكلي قليلًا في القياسات؛ لا أصفه كتسريع. لم يُقَس زمن إتاحة الإطار أو الأداء على iPhone/iPad فعلي.
+
+**Not verified.** لم تُراجع كل الغرف يدويًا، ولم يُجرَ تدقيق تقليل الحركة أو قياس جهاز المالك. لم تُلتقط صور تصميم؛ اختبارات الآيباد المختارة لم تُنشئ لقطات.
+
+**Next.** البند ١٩: مراجعة اقتراحات المالك المتبقية، بدءًا بملخص ما قبل تصدير كتاب السنة للوسائط المدرجة والمستبعدة والناقصة. ثم أكمل العناصر المفتوحة القابلة للتنفيذ من ١٢–١٩ مع استثناءات المالك المسجلة.
+
+**Model/effort.** GPT-6؛ effort: not exposed. **Usage.** أحدث snapshot بعد البند ١٨: ٣٪ خمس ساعات، ٨١٪ أسبوعيًا.
 
 ## Handover — استكمال البند ١٧، الودجات — 2026-12-15 — Codex
 
@@ -420,17 +436,3 @@ M7 still needs owner-device/system acceptance, measured real-device Release perf
 **Next.** مرسى وصفوة على فروع منفصلة بعد تصفير الحد الأسبوعي (٠٦:٠٠ صباح ١٥ ديسمبر). قوائم للتحقق قبل تفريغ السلة: محاكيات غير متاحة `Madar 15 Pro Max` (٢٢G) و`Madar iPad Pro 13` (٧٫٧G) ومحاكيا `Sift QA iPhone` (٩٫٨G و٤٫٥G) تُحذف بـ`xcrun simctl delete` وهو نهائي فلم أحذفها.
 
 **Model/effort.** Claude Sonnet 5.5، الجهد غير مكشوف. **Usage.** ٩٨٪ أسبوعيًا، ١٦٪ خماسيًا عند الكتابة.
-
-## Handover — استكمال خطة المراجعة، الأجزاء ٣–٤ — 2026-12-14 — Codex
-
-**Works now.** استمر تطبيق البنود المستقلة في البهو والسنة والقرآن والمحبرة والمذكرات والمال والودجات، مع تحديث الاختبارات والبيانات الاصطناعية. أصلحت حماية المال حتى لا يختفي فرق الإجمالي النهائي عند ربط المسودة بمصروف يدوي، أو تمرير سعر مباشر للتأكيد، أو توزيع مصروف كبير. قراءة رسالة فيها أكثر من إجمالي نهائي متعارض تبقيها للمراجعة. موضع الكتاب الورقي صار له تراجع ظاهر.
-
-**Verified.** `swift test --package-path Madar/Packages/MadarMoney --filter MoneyParserAccuracyTests`: ٢٠/٢٠. `swift test --package-path Madar/Packages/MadarCommands --filter 'MoneyReviewSafetyTests|MoneyPersistenceTests|MoneyExpenseEntryTests'`: ١١٢/١١٢. بناء واختبار واجهة `MoneyMessagesUITests.testManualPurchaseLinkIsBlockedWhenTheFinalBankTotalConflicts` على iPhone 17، iOS 27.2: ١/١، صفر فشل؛ النتيجة `Madar/Artifacts/verify/review-close-20261214-final-verified.xcresult`. `git diff --check` نظيف. شغّلت فاحصي milestone؛ تعثّرا بمشكلات سابقة غير ناتجة عن هذا الفرق: نسخ الإعدادات، قيمة `core.homeCity`/سلاسل المدن، ألوان يدوية قائمة قبل التغيير، مرساة تصدير النسخ، `PrayerTodayView` وإثبات إتاحة الروابط العميقة. لم أوسّع النطاق لإصلاح تلك البنود.
-
-**Differences left.** الخطة ٠–١٩ ما زالت جزئية؛ راجع الجدول أعلاه. أبرز ما ينتظر قاعدة أو نموذجًا واضحًا: تقدير المبالغ وتسوية الخصم النهائي في ١٠، المؤقتات المتزامنة والدائمة ومقدار تسجيل العادة في ١٤، تصنيف موضوعات المحبرة في ١٥، وتفضيلات منفصلة لعائلات الودجات ومصدر الذكرى في ١٧. كما لم يكتمل لصق/Return/موضع القراءة في ١، جدار الذكريات وإعادة المحاولة في ٤، بعض سياقات السنة والسفر في ١٦ و١٩، وقياس الأداء/الآيباد في ١٨. لا أغيّر قواعد أو نموذج البيانات من دون حسم المالك.
-
-**Not verified.** لم يُشغّل اختبار واجهة المحبرة بعد إضافة التراجع، ولا بقية واجهات البنود، ولا الآيباد أو Mac أو أداء مكتبة كبيرة. لا قبول على جهاز المالك. بناء ١٠٣ رُفع قبل إصلاحات هذا التسليم، ولم أرفع بناءً ثانيًا؛ لذلك هذه الإصلاحات ليست في TestFlight. اختبار حركة البهو فشل سابقًا عند انتظار «تراجع» ولا أعيد اعتماده قبل حسم نتيجة ذلك المسار. استخدم X post كإلهام لحركة هادئة مع بديل «تقليل الحركة»؛ تعذرت قراءة محتوى المنشور مباشرة فلا أنسب له تفصيلًا بصريًا محددًا.
-
-**Next.** يلزم استكمال البنود القابلة للتنفيذ بعد حسم قواعد التقدير والتوقيت والتخصيص، ثم اختبار الواجهات/الآيباد وإصدار البناء الوحيد التالي للطلب عند اكتمال النطاق المسموح. لا يُعاد رفع ١٠٣.
-
-**Model/effort.** Codex: غير مكشوف؛ Astra reviewer: Astra 6.3 Medium، راجع مسارات المال واكتشف العيوب التي أصلحت واختبرتها هنا؛ لم أطلب مراجعة إضافية عند بلوغ احتياطي الاستخدام. الجهد: غير مكشوف. **Usage.** آخر قراءة: ٩٥٪ مستهلك في الخمس ساعات، ٧٤٪ أسبوعيًا؛ ٥٪ متبقٍ، الرصيد المدفوع صفر، لم أستخدم إعادة الضبط.

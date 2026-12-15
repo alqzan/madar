@@ -3,6 +3,7 @@ import SwiftData
 import MadarCore
 import MadarData
 import MadarMoney
+import MadarCommands
 @testable import Madar
 
 @MainActor final class MoneyLogIntegrationTests: XCTestCase {
@@ -133,7 +134,7 @@ import MadarMoney
         XCTAssertEqual(original.dayKey, "2026-10-15")
     }
 
-    func testMoneyBudgetLookupPerformanceAtTwentyThousandMovements() throws {
+    func testMoneyBudgetLookupPerformanceAtTwentyThousandMovements() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "MoneyBudget20K-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let container = try MadarContainerFactory.makeLocal(at: root), context = ModelContext(container)
@@ -163,6 +164,22 @@ import MadarMoney
             if current { allocation.cycleID = cycle.id }
             context.insert(allocation); allocations.append(allocation)
         }
+        for index in 0..<20_000 {
+            let message = BankMessage()
+            message.sender = "بنك اصطناعي"
+            message.text = "رسالة مشتريات اصطناعية \(index)"
+            message.receivedAt = now.addingTimeInterval(-Double(index) * 3_600)
+            message.status = "needsLook"
+            context.insert(message)
+        }
+        let deletedMessage = BankMessage(); deletedMessage.status = "needsLook"; deletedMessage.deletedAt = now; context.insert(deletedMessage)
+        let mergedMessage = BankMessage(); mergedMessage.status = "needsLook"; mergedMessage.mergedInto = UUID(); context.insert(mergedMessage)
+        let londonTrip = Trip(); londonTrip.city = "لندن"; londonTrip.lat = 51.5074; londonTrip.lon = -0.1278
+        londonTrip.tzID = "Europe/London"; londonTrip.mode = "manual"
+        londonTrip.start = now.addingTimeInterval(-60 * 3_600); londonTrip.end = now.addingTimeInterval(-48 * 3_600); context.insert(londonTrip)
+        let tokyoTrip = Trip(); tokyoTrip.city = "طوكيو"; tokyoTrip.lat = 35.6762; tokyoTrip.lon = 139.6503
+        tokyoTrip.tzID = "Asia/Tokyo"; tokyoTrip.mode = "manual"
+        tokyoTrip.start = now.addingTimeInterval(-48 * 3_600); tokyoTrip.end = now.addingTimeInterval(-36 * 3_600); context.insert(tokyoTrip)
         try context.save()
 
         let relevant = movements.filter { $0.cycleID == cycle.id }
@@ -190,12 +207,62 @@ import MadarMoney
         let readingStart = ProcessInfo.processInfo.systemUptime
         let reading = try AppMoneyService(app: app).loadBudgetExclusions()
         let screenMilliseconds = (ProcessInfo.processInfo.systemUptime - readingStart) * 1_000
+        let service = AppMoneyService(app: app)
+
+        let messageRows = try context.fetch(FetchDescriptor<BankMessage>())
+        let transactionRows = try context.fetch(FetchDescriptor<MoneyTransaction>())
+        let recordLivenessStarted = ProcessInfo.processInfo.systemUptime
+        let recordLivenessCount = messageRows.filter { (try? $0.record().isLive) == true }.count
+            + transactionRows.filter { (try? $0.record().isLive) == true }.count
+        let recordLivenessMilliseconds = (ProcessInfo.processInfo.systemUptime - recordLivenessStarted) * 1_000
+        let propertyLivenessStarted = ProcessInfo.processInfo.systemUptime
+        let propertyLivenessCount = messageRows.filter(\.isLiveRow).count + transactionRows.filter(\.isLiveRow).count
+        let propertyLivenessMilliseconds = (ProcessInfo.processInfo.systemUptime - propertyLivenessStarted) * 1_000
+        XCTAssertEqual(propertyLivenessCount, recordLivenessCount, "Stored tombstone/merge checks must match DataRecord.isLive")
+        let draftedMessageIDs = Set(transactionRows.compactMap(\.messageID))
+
+        var directPending: [String: Int] = [:]
+        let directDayStarted = ProcessInfo.processInfo.systemUptime
+        for message in messageRows where ["needsLook", "possibleDuplicate", "separate"].contains(message.status)
+            && !draftedMessageIDs.contains(message.id) && message.isLiveRow {
+            let day = try DiaryLineRenderer.today(context: context, now: message.receivedAt)
+            directPending[day.description, default: 0] += 1
+        }
+        let directDayMilliseconds = (ProcessInfo.processInfo.systemUptime - directDayStarted) * 1_000
+
+        var expectedDayResolver = try DiaryDayResolver(context: context)
+        var expectedPending: [String: Int] = [:]
+        let batchedDayStarted = ProcessInfo.processInfo.systemUptime
+        for message in messageRows where ["needsLook", "possibleDuplicate", "separate"].contains(message.status)
+            && !draftedMessageIDs.contains(message.id) && message.isLiveRow {
+            let day = try expectedDayResolver.today(at: message.receivedAt)
+            expectedPending[day.description, default: 0] += 1
+        }
+        let batchedDayMilliseconds = (ProcessInfo.processInfo.systemUptime - batchedDayStarted) * 1_000
+        XCTAssertEqual(expectedPending, directPending, "Batched prayer-day buckets must match the prior per-message resolution, including travel")
+
+        let ledgerStarted = ProcessInfo.processInfo.systemUptime
+        let ledger = try service.moneyLedger(at: now)
+        let ledgerMilliseconds = (ProcessInfo.processInfo.systemUptime - ledgerStarted) * 1_000
+        XCTAssertEqual(ledger.pending, expectedPending, "The complete log ledger retains every direct-path prayer-day bucket")
+        let logStarted = ProcessInfo.processInfo.systemUptime
+        let log = try await service.loadLogOffMain(at: now)
+        let logMilliseconds = (ProcessInfo.processInfo.systemUptime - logStarted) * 1_000
+        let inboxStarted = ProcessInfo.processInfo.systemUptime
+        let inbox = try service.loadMessages(at: now)
+        let inboxMilliseconds = (ProcessInfo.processInfo.systemUptime - inboxStarted) * 1_000
         XCTAssertEqual(indexedChecksum, 200)
         XCTAssertEqual(repeatedChecksum, indexedChecksum, "The old repeated-search and indexed paths must agree")
         XCTAssertEqual(reading.rows.count, 200)
         XCTAssertEqual(reading.dailyMinor, 20_000)
-        let metrics = "Synthetic money budget: 20,000 movements / 20,000 allocations; 200 current-cycle rows. Repeated lookups: \(String(format: "%.2f", repeatedMilliseconds)) ms. Indexed lookups: \(String(format: "%.2f", indexedMilliseconds)) ms. Full SwiftData screen projection: \(String(format: "%.2f", screenMilliseconds)) ms."
+        XCTAssertEqual(log.movements.count, 20_000)
+        let visibleDays = Set(log.days.map { $0.day.description })
+        let expectedVisiblePending = expectedPending.filter { visibleDays.contains($0.key) }
+        let actualVisiblePending = Dictionary(uniqueKeysWithValues: log.days.compactMap { $0.pending > 0 ? ($0.day.description, $0.pending) : nil })
+        XCTAssertEqual(actualVisiblePending, expectedVisiblePending, "Visible days retain their pending-message totals")
+        XCTAssertEqual(inbox.looks.count, 20_000)
+        XCTAssertEqual(inbox.pending, 20_000)
+        let metrics = "Synthetic money: 20,000 movements / 20,000 allocations / 20,000 inbox messages across 833 days and two trips. Budget projection: \(String(format: "%.2f", screenMilliseconds)) ms. Money-log ledger on main actor: \(String(format: "%.2f", ledgerMilliseconds)) ms; projection off-main: \(String(format: "%.2f", logMilliseconds)) ms. Day resolution, direct per-message: \(String(format: "%.2f", directDayMilliseconds)) ms; batched: \(String(format: "%.2f", batchedDayMilliseconds)) ms. Liveness, DataRecord encoding: \(String(format: "%.2f", recordLivenessMilliseconds)) ms; stored properties: \(String(format: "%.2f", propertyLivenessMilliseconds)) ms. Inbox projection on the main actor: \(String(format: "%.2f", inboxMilliseconds)) ms. Repeated lookups: \(String(format: "%.2f", repeatedMilliseconds)) ms; indexed lookups: \(String(format: "%.2f", indexedMilliseconds)) ms."
         print(metrics)
-        let attachment = XCTAttachment(string: metrics); attachment.name = "MoneyBudget-20K-timing"; attachment.lifetime = .keepAlways; add(attachment)
     }
 }

@@ -133,7 +133,9 @@ extension AppMoneyService {
         _ = app.moneyRevision
         let context = ModelContext(app.container), repo = MoneyRepository(context: context), now = instant ?? app.prayerNow()
         let zone = app.activePlace.timeZone, today = try DiaryLineRenderer.today(context: context, now: now)
-        func live<T: MadarRecordModel>(_ row: T) -> Bool { (try? row.record().isLive) == true }
+        // Liveness is exactly the generated tombstone/merge check. Encoding every row back into
+        // a full DataRecord just to inspect those two fields made large inbox reads needlessly costly.
+        func live<T: MadarRecordModel>(_ row: T) -> Bool { row.isLiveRow }
         let messages = try context.fetch(FetchDescriptor<BankMessage>()).filter(live)
         let rows = try context.fetch(FetchDescriptor<MoneyTransaction>()).filter(live)
         let rowsByID = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })

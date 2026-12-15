@@ -20,6 +20,45 @@ public struct DiaryAutoLineVisibility: Sendable {
     fileprivate let hiddenKeys: Set<String>
     fileprivate let pinnedKeys: Set<String>
 }
+/// Resolves many event instants against one settings/trip snapshot and reuses prayer-day
+/// calculations for each civil date and place. Batch readers use this to keep large histories
+/// from rebuilding the same prayer schedule for every row.
+public struct DiaryDayResolver {
+    private struct PrayerDaysKey: Hashable {
+        let day: GregorianDay
+        let place: ActivePlace
+        let trip: Bool
+    }
+
+    private let repository: PrayerRepository
+    private let boundary: DayBoundary
+    private var prayerDaysByKey: [PrayerDaysKey: [PrayerDay]] = [:]
+
+    public init(context: ModelContext) throws {
+        let repository = try PrayerRepository(context: context)
+        self.repository = repository
+        boundary = DayBoundary(rawValue: try repository.settings.value(for: "core.dayStart").string ?? "") ?? .fajr
+    }
+
+    public mutating func today(at instant: Date) throws -> GregorianDay {
+        let trip = repository.activeTrip(at: instant)
+        let place = trip?.place ?? repository.home
+        let civil = GregorianDay.containing(instant, in: place.timeZone)
+        let key = PrayerDaysKey(day: civil, place: place, trip: trip != nil)
+        let days: [PrayerDay]
+        if let cached = prayerDaysByKey[key] {
+            days = cached
+        } else {
+            let options = trip == nil ? repository.options : repository.tripOptions
+            days = [civil.adding(days: -1), civil].compactMap {
+                PrayerTimesEngine.calculate(day: $0, place: place, options: options)
+            }
+            prayerDaysByKey[key] = days
+        }
+        return try MadarDay.resolve(instant: instant, place: place, boundary: boundary, prayerDays: days).date
+    }
+}
+
 @MainActor public enum DiaryLineRenderer {
     nonisolated public static func today(context: ModelContext, now: Date) throws -> GregorianDay {
         let repo = try PrayerRepository(context: context), place = repo.place(at: now), civil = GregorianDay.containing(now, in: place.timeZone)
