@@ -60,6 +60,36 @@ import XCTest
         XCTAssertTrue(result.waitForExistence(timeout: 5), app.debugDescription)
     }
 
+    func testLogRestoresDayFilterAndViewButNotSearchWhenReopened() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(); app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_MONEY_FIXTURE": "cards", "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-16T20:00:00+03:00"]
+        app.launch(); let tab = app.buttons["tab-customize"]; XCTAssertTrue(tab.waitForExistence(timeout: 20)); tab.tap()
+        let search = app.textFields["settings-search"]; XCTAssertTrue(search.waitForExistence(timeout: 10)); search.tap(); search.typeText("المال")
+        app.buttons["money-open"].tap()
+        let log = app.buttons["money-log-open"]; XCTAssertTrue(log.waitForExistence(timeout: 10)); for _ in 0..<8 where !log.isHittable { app.swipeUp(velocity: .slow) }; log.tap()
+        XCTAssertTrue(app.otherElements["money-log-arcade"].waitForExistence(timeout: 10))
+        app.buttons["money-log-mode"].tap()
+        XCTAssertTrue(app.otherElements["money-log-month-grid"].waitForExistence(timeout: 5))
+        let selectedDay = app.buttons["money-log-day-2026-10-15"]
+        XCTAssertTrue(selectedDay.waitForExistence(timeout: 5)); selectedDay.tap()
+        let transfers = app.buttons["money-log-filter-transfers"]
+        XCTAssertTrue(transfers.waitForExistence(timeout: 5)); transfers.tap()
+        XCTAssertTrue(transfers.isSelected)
+
+        app.buttons["money-log-search-open"].tap()
+        let field = app.textFields["money-log-search"]; XCTAssertTrue(field.waitForExistence(timeout: 5)); field.tap(); field.typeText("غيرموجود")
+        XCTAssertTrue(app.staticTexts["money-log-search-empty"].waitForExistence(timeout: 5))
+        app.buttons["money-log-close"].tap()
+
+        let reopened = app.buttons["money-log-open"]
+        for _ in 0..<8 where !reopened.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(reopened.waitForExistence(timeout: 5)); reopened.tap()
+        XCTAssertTrue(app.otherElements["money-log-month-grid"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["money-log-filter-transfers"].isSelected)
+        XCTAssertTrue(app.buttons["money-log-day-2026-10-15"].isSelected)
+        XCTAssertFalse(app.textFields["money-log-search"].exists, "Free-text searches are not remembered when the log is reopened.")
+    }
+
     // Owner, 22 Nov 2026: correct or delete a confirmed movement from the log.
     private func openExpenseLog(fromMoneyTab: Bool = false) -> XCUIApplication {
         let app = XCUIApplication(); app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_MONEY_FIXTURE": "expense", "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-17T12:00:00+03:00"]

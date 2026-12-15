@@ -121,6 +121,13 @@ struct MoneyLogFilter: Identifiable, Sendable {
     var id: String
     var title: String
 }
+/// In-memory navigation context for the money log. Search text and amounts are deliberately excluded.
+struct MoneyLogViewState: Equatable, Sendable {
+    var selectedDay: GregorianDay? = nil
+    var month: GregorianDay? = nil
+    var calendarMode = false
+    var filterID = "all"
+}
 struct MoneyLogReading: Sendable {
     var today: GregorianDay
     var monthStart: GregorianDay

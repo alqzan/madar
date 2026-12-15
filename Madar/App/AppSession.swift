@@ -197,6 +197,8 @@ final class AppSession {
     var bahwSuggestionSnoozes: [String: Date] = [:]
     /// Active, actually scheduled lobby reminders loaded from the device-only notification ledger.
     var bahwScheduledSuggestionReminders: [String: Date] = [:]
+    /// Current-process navigation context only; MoneyLogView never keeps free-text search here.
+    var moneyLogViewState = MoneyLogViewState()
     /// Owner, 29 Nov 2026: unsorted bank and Shortcut messages pop up over any room; a bump asks the root to show them now.
     var messagesPopupRequest = 0
     /// True while that pop-up is up, so the lobby's own sheet waits instead of colliding with it.

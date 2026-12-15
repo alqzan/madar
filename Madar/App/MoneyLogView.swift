@@ -14,10 +14,6 @@ struct MoneyLogView: View {
     @Environment(\.dynamicTypeSize) private var dynamicType
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var reading: MoneyLogReading?
-    @State private var selected: GregorianDay?
-    @State private var month: GregorianDay?
-    @State private var calendarMode = false
-    @State private var filter = "all"
     @State private var query = ""
     @State private var searching = false
     @FocusState private var searchFocused: Bool
@@ -33,6 +29,19 @@ struct MoneyLogView: View {
     @State private var activeReadingLoadID: UUID?
     private var theme: RoomTheme { .init(room: "mal", dark: colorScheme == .dark) }
     private var service: AppMoneyService { .init(app: app) }
+    private var selected: GregorianDay? { app.moneyLogViewState.selectedDay }
+    private var month: GregorianDay? { app.moneyLogViewState.month }
+    private var calendarMode: Bool { app.moneyLogViewState.calendarMode }
+    private var filter: String { app.moneyLogViewState.filterID }
+    private func updateViewState(_ change: (inout MoneyLogViewState) -> Void) {
+        let current = app.moneyLogViewState
+        var state = current
+        change(&state)
+        if state != current { app.moneyLogViewState = state }
+    }
+    private func chooseFilter(_ id: String) { updateViewState { $0.filterID = id } }
+    private func chooseDay(_ day: GregorianDay?) { updateViewState { $0.selectedDay = day } }
+    private func chooseMonth(_ day: GregorianDay?) { updateViewState { $0.month = day } }
     private var visible: Bool { revealed || !app.bool("core.hideMoneyUntilTouch") }
     private func amount(_ n: Int) -> String { visible ? service.amount(n) : "•••" }
     /// Review 02 ١٠: a movement whose home figure is unknown shows its own amount and currency, never «٠».
@@ -51,7 +60,7 @@ struct MoneyLogView: View {
                     Button { dismiss() } label: { Image(systemName: "xmark").frame(width: 44, height: 44).glassEffect(.regular.interactive(), in: .circle) }.buttonStyle(.madarPlain).accessibilityLabel("إغلاق").accessibilityIdentifier("money-log-close")
                     Text("السجل").font(.custom("thmanyahserifdisplay-Bold", size: 26, relativeTo: .title)).accessibilityAddTraits(.isHeader)
                     Spacer()
-                    Button { calendarMode.toggle() } label: { Image(systemName: calendarMode ? "book.pages" : "calendar").frame(width: 44, height: 44).background(calendarMode ? theme.ink : Color.clear, in: Circle()).foregroundStyle(calendarMode ? theme.background : theme.ink).glassEffect(.regular.interactive(), in: .circle) }.buttonStyle(.madarPlain).accessibilityLabel(calendarMode ? "رواق الأيام" : "الشهر أقواسًا").accessibilityIdentifier("money-log-mode")
+                    Button { updateViewState { $0.calendarMode.toggle() } } label: { Image(systemName: calendarMode ? "book.pages" : "calendar").frame(width: 44, height: 44).background(calendarMode ? theme.ink : Color.clear, in: Circle()).foregroundStyle(calendarMode ? theme.background : theme.ink).glassEffect(.regular.interactive(), in: .circle) }.buttonStyle(.madarPlain).accessibilityLabel(calendarMode ? "رواق الأيام" : "الشهر أقواسًا").accessibilityIdentifier("money-log-mode")
                 }.padding(.top, 8)
                 if isRefreshing, reading != nil {
                     HStack(spacing: 8) {
@@ -81,7 +90,7 @@ struct MoneyLogView: View {
                             ForEach(reading.monthStarts, id: \.description) { start in
                                 Button {
                                     guard month != start || failure != nil else { return }
-                                    month = start
+                                    chooseMonth(start)
                                     load()
                                 } label: {
                                     let labels = service.logMonthLabels(start)
@@ -101,7 +110,7 @@ struct MoneyLogView: View {
                     HStack(spacing: 7) {
                         Button { searching = true; searchFocused = true } label: { Label("بحث", systemImage: "magnifyingglass").font(MadarTypography.caption()).padding(.horizontal, 12).frame(minHeight: 44).glassEffect(.regular.interactive(), in: .capsule) }.buttonStyle(.madarPlain).accessibilityIdentifier("money-log-search-open")
                         ScrollView(.horizontal) {
-                            HStack(spacing: 7) { ForEach(reading.filters) { f in Button { filter = f.id } label: { Text(f.title).font(MadarTypography.caption()).padding(.horizontal, 12).frame(minHeight: 44).background(filter == f.id ? theme.ink : Color.clear, in: Capsule()).foregroundStyle(filter == f.id ? theme.background : theme.ink).glassEffect(.regular.interactive(), in: .capsule) }.buttonStyle(.madarPlain).accessibilityIdentifier("money-log-filter-" + f.id) } }
+                            HStack(spacing: 7) { ForEach(reading.filters) { f in Button { chooseFilter(f.id) } label: { Text(f.title).font(MadarTypography.caption()).padding(.horizontal, 12).frame(minHeight: 44).background(filter == f.id ? theme.ink : Color.clear, in: Capsule()).foregroundStyle(filter == f.id ? theme.background : theme.ink).glassEffect(.regular.interactive(), in: .capsule) }.buttonStyle(.madarPlain).accessibilityAddTraits(filter == f.id ? .isSelected : []).accessibilityIdentifier("money-log-filter-" + f.id) } }
                         }.scrollIndicators(.hidden)
                     }
                     if !visible { Button { revealed = true } label: { Text("أظهر الأرقام").frame(minHeight: 44).contentShape(Rectangle()) }.accessibilityIdentifier("money-log-reveal") }
@@ -130,7 +139,13 @@ struct MoneyLogView: View {
                     isRefreshing = false
                 }
             }
-            .onDisappear { readingLoadTask?.cancel(); readingLoadTask = nil }
+            .onDisappear {
+                readingLoadTask?.cancel()
+                readingLoadTask = nil
+                query = ""
+                searching = false
+                searchFocused = false
+            }
             .sheet(item: $source) { MoneySourceView(app: app, detail: $0, visible: visible).environment(\.roomTheme, theme) }
             .sheet(item: $editing) { MoneyMovementEditSheet(app: app, movement: $0, visible: visible).environment(\.roomTheme, theme) }
             .navigationDestination(isPresented: $messagesOpen) { MoneyMessagesView(app: app, revealed: $revealed) }.accessibilityIdentifier("money-log")
@@ -180,7 +195,7 @@ struct MoneyLogView: View {
         let selected = chosen?.day == d.day
         let over = visible && !future && d.within == .missed
         let pair = DualDate(instant: d.day.date(in: app.activePlace.timeZone).addingTimeInterval(43200), timeZone: app.activePlace.timeZone, source: HijriSource(rawValue: app.string("core.hijriSource")) ?? .ummAlQura, sightingOffset: Int(app.number("core.hijriOffset")))
-        return Button { self.selected = d.day } label: {
+        return Button { chooseDay(d.day) } label: {
             VStack(spacing: 5) {
                 if height > 60 {
                     VStack(spacing: 0) {
@@ -205,11 +220,11 @@ struct MoneyLogView: View {
                     Text(weekday(d.day)).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
                 }
             }.frame(maxWidth: .infinity)
-        }.buttonStyle(.madarPlain).accessibilityLabel(app.dateLabels(d.day).combined + "، " + (future ? "يوم قادم" : "صرفت " + amount(d.spentMinor) + " من " + (d.dailyMinor.map(amount) ?? "يومية غير معروفة")) + (d.pending > 0 ? "، يحتاج قرارًا" : ""))
+        }.buttonStyle(.madarPlain).accessibilityAddTraits(selected ? .isSelected : []).accessibilityLabel(app.dateLabels(d.day).combined + "، " + (future ? "يوم قادم" : "صرفت " + amount(d.spentMinor) + " من " + (d.dailyMinor.map(amount) ?? "يومية غير معروفة")) + (d.pending > 0 ? "، يحتاج قرارًا" : ""))
             .accessibilityIdentifier("money-log-day-" + d.id)
     }
     private func dayList(_ days: [MoneyLogDay]) -> some View {
-        VStack(spacing: 10) { ForEach(days) { d in Button { selected = d.day } label: { HStack { MadarDateLabel(app.dateLabels(d.day)); Spacer(); Text(figure: amount(d.spentMinor) + " من " + (d.dailyMinor.map(amount) ?? "غير معروف")) }.font(MadarTypography.body()).frame(minHeight: 44).contentShape(.rect) }.buttonStyle(.madarPlain) } }
+        VStack(spacing: 10) { ForEach(days) { d in Button { chooseDay(d.day) } label: { HStack { MadarDateLabel(app.dateLabels(d.day)); Spacer(); Text(figure: amount(d.spentMinor) + " من " + (d.dailyMinor.map(amount) ?? "غير معروف")) }.font(MadarTypography.body()).frame(minHeight: 44).contentShape(.rect) }.buttonStyle(.madarPlain).accessibilityAddTraits(selected == d.day ? .isSelected : []) } }
     }
     private func weekday(_ day: GregorianDay) -> String {
         MoneyWeekdayFormatter.string(day, timeZone: app.activePlace.timeZone, format: "EEE")
@@ -234,7 +249,7 @@ struct MoneyLogView: View {
                 // Audit 28 Oct: a narrowed empty day offers the way back to the whole day.
                 VStack(alignment: .leading, spacing: 4) {
                     Text(filter == "all" && query.isEmpty ? "لا حركات في هذا اليوم." : "لا حركات تطابق هذا اليوم والفلتر.").font(MadarTypography.body()).foregroundStyle(theme.secondaryInk).accessibilityIdentifier("money-log-empty")
-                    if filter != "all" || !query.isEmpty { Button { filter = "all"; query = "" } label: { Text("اعرض كل حركات اليوم").font(MadarTypography.caption()).foregroundStyle(theme.color("accentText")).frame(minHeight: 44).contentShape(Rectangle()) }.accessibilityIdentifier("money-log-clear-filter") }
+                    if filter != "all" || !query.isEmpty { Button { chooseFilter("all"); query = "" } label: { Text("اعرض كل حركات اليوم").font(MadarTypography.caption()).foregroundStyle(theme.color("accentText")).frame(minHeight: 44).contentShape(Rectangle()) }.accessibilityIdentifier("money-log-clear-filter") }
                 }.padding(.vertical, 12)
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: dynamicType.isAccessibilitySize ? 300 : 150), spacing: 8)], spacing: 8) {
@@ -311,7 +326,7 @@ struct MoneyLogView: View {
                 Text("لا حركة تطابق بحثك.").font(MadarTypography.body()).foregroundStyle(theme.secondaryInk)
                     .accessibilityIdentifier("money-log-search-empty")
                 if filter != "all" {
-                    Button("ابحث في كل الحركات") { filter = "all" }
+                    Button("ابحث في كل الحركات") { chooseFilter("all") }
                         .font(MadarTypography.caption()).frame(minHeight: 44)
                         .accessibilityIdentifier("money-log-search-clear-filter")
                 }
@@ -347,15 +362,16 @@ struct MoneyLogView: View {
         withAnimation(MadarMotion.quick.animation(reduceMotion: reduceMotion)) { isRefreshing = true }
         routeRequestTracker.stage(initialRouteRequestID)
         let requestID = routeRequestTracker.pendingRequestID
-        let appliesNewRoute = routeRequestTracker.hasPendingRequest
+        let hasRequestedRoute = initialTransactionID != nil || initialQuery != nil
+        let appliesNewRoute = routeRequestTracker.hasPendingRequest && hasRequestedRoute
         if appliesNewRoute {
             source = nil
             initialRouteMissing = false
-            filter = "all"
+            updateViewState { $0.filterID = "all" }
             query = ""
             searching = false
-            month = nil
-            selected = nil
+            chooseMonth(nil)
+            chooseDay(nil)
         }
         let requestedMonth = appliesNewRoute ? nil : month
         let service = self.service
@@ -365,8 +381,8 @@ struct MoneyLogView: View {
                 try Task.checkCancellation()
                 guard activeReadingLoadID == loadID else { return }
                 if appliesNewRoute {
-                    month = loaded.monthStart
-                    selected = loaded.days.last { $0.day <= loaded.today }?.day ?? loaded.days.first?.day
+                    chooseMonth(loaded.monthStart)
+                    chooseDay(loaded.days.last { $0.day <= loaded.today }?.day ?? loaded.days.first?.day)
                 }
                 let firstTransactionRoute = !initialRouteApplied && initialTransactionID != nil
                 if (appliesNewRoute || firstTransactionRoute), let initialTransactionID {
@@ -375,9 +391,9 @@ struct MoneyLogView: View {
                         let routed = targetMonth == loaded.monthStart ? loaded : try await service.loadLogOffMain(month: targetMonth)
                         try Task.checkCancellation()
                         guard activeReadingLoadID == loadID else { return }
-                        month = targetMonth
-                        selected = movement.day
-                        filter = "all"
+                        chooseMonth(targetMonth)
+                        chooseDay(movement.day)
+                        updateViewState { $0.filterID = "all" }
                         query = ""
                         searching = false
                         reading = routed
@@ -389,7 +405,6 @@ struct MoneyLogView: View {
                         initialRouteApplied = true
                     }
                 } else {
-                    let monthChanged = reading?.monthStart != loaded.monthStart
                     reading = loaded
                     if appliesNewRoute {
                         query = initialQuery ?? ""
@@ -400,11 +415,15 @@ struct MoneyLogView: View {
                         if let initialQuery { query = initialQuery; searching = true }
                         initialRouteApplied = true
                     }
-                    if selected == nil || monthChanged {
-                        selected = loaded.days.last { $0.day <= loaded.today }?.day ?? loaded.days.first?.day
+                    if !loaded.filters.contains(where: { $0.id == filter }) {
+                        updateViewState { $0.filterID = "all" }
+                    }
+                    let selectionIsInLoadedMonth = selected.map { service.logMonthStart($0) == loaded.monthStart } ?? false
+                    if !selectionIsInLoadedMonth {
+                        chooseDay(loaded.days.last { $0.day <= loaded.today }?.day ?? loaded.days.first?.day)
                     }
                 }
-                if appliesNewRoute { routeRequestTracker.markApplied(requestID) }
+                routeRequestTracker.markApplied(requestID)
                 failure = nil
                 withAnimation(MadarMotion.quick.animation(reduceMotion: reduceMotion)) { isRefreshing = false }
             } catch {
