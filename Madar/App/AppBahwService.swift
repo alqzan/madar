@@ -115,7 +115,7 @@ struct BahwUpcomingItem: Identifiable, Equatable {
     }
     /// What the rooms already own for `today`. Read off the main actor with its own `ModelContext`; never called from a view body.
     struct NightFacts: Sendable, Equatable {
-        var habitsDone = 0, habitsTotal = 0, pages = 0, wrote = false
+        var habitsDone = 0, habitsTotal = 0, quranRemainingSteps = 0, pages = 0, wrote = false
     }
     nonisolated static func readNightFacts(container: ModelContainer, now: Date, today: GregorianDay, habits: Bool, quran: Bool, diary: Bool) -> NightFacts {
         var facts = NightFacts()
@@ -129,6 +129,15 @@ struct BahwUpcomingItem: Identifiable, Equatable {
             let day = value.day.date
             let reviewed = Set(value.sessions.filter { $0.dayKey == day && [.review, .free, .qiyam].contains($0.kind) }.flatMap { $0.grades.map(\.page) })
             facts.pages = reviewed.count + value.completedOn.values.filter { $0 == day }.count
+            let savedHifz = value.sessions.contains { $0.kind == .hifz && $0.dayKey == day }
+            let hasHifz = value.hifz?.portion != nil
+            let hasReview = !value.review.allPages.isEmpty || !value.partialRecent.isEmpty
+            let hasDrill = !value.drillBoard.todayQueue.isEmpty || !value.drillBoard.mineQueue.isEmpty
+            let reviewDone = !reviewed.isEmpty && !hasReview
+            let drillDone = value.drillBoard.drilledToday > 0 && !hasDrill
+            let total = (hasHifz ? 1 : 0) + ((hasReview || reviewDone) ? 1 : 0) + ((hasDrill || drillDone) ? 1 : 0)
+            let done = (savedHifz && hasHifz ? 1 : 0) + (reviewDone ? 1 : 0) + (drillDone ? 1 : 0)
+            facts.quranRemainingSteps = max(0, total - done)
         }
         if diary, !Task.isCancelled {
             let key = today.description
@@ -141,12 +150,20 @@ struct BahwUpcomingItem: Identifiable, Equatable {
     /// One quiet sentence, only the parts that have data; nil when nothing happened.
     func nightLine(_ facts: NightFacts) -> String? {
         var parts: [String] = []
-        if facts.habitsDone > 0 {
+        if facts.habitsTotal > 0, facts.habitsDone > 0 {
             let total = facts.habitsTotal
             parts.append(facts.habitsDone >= total ? (total == 1 ? "أتممت عادتك" : "أتممت عاداتك كلها")
                 : "أتممت " + digits.string(facts.habitsDone) + " من " + digits.string(total) + " " + (total == 2 ? "عادتين" : (3...10).contains(total % 100) ? "عادات" : "عادة"))
         }
+        let habitsRemaining = max(0, facts.habitsTotal - facts.habitsDone)
+        if habitsRemaining > 0 {
+            let count = arabicCount(habitsRemaining, ["عادة واحدة", "عادتان", "عادات", "عادة"], digits)
+            parts.append("بقيت " + count)
+        }
         if facts.pages > 0 { parts.append("قرأت " + arabicCount(facts.pages, ["صفحة واحدة", "صفحتين", "صفحات", "صفحة"], digits)) }
+        if facts.quranRemainingSteps > 0 {
+            parts.append("بقيت " + arabicCount(facts.quranRemainingSteps, ["خطوة واحدة", "خطوتان", "خطوات", "خطوة"], digits) + " من مسار القرآن")
+        }
         if facts.wrote { parts.append("كتبت في مذكراتك") }
         return parts.isEmpty ? nil : parts.joined(separator: "، و")
     }

@@ -239,6 +239,58 @@ import XCTest
         XCTAssertTrue(suggestion.waitForNonExistence(timeout: 5), "Deferring a suggestion must hide it without recording the habit.")
         app.terminate()
     }
+
+    func testEveningSummaryWritesQuietlyRefreshesOnDayAndRoomChanges() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let storeID = "bahw-evening-\(UUID().uuidString)"
+        app.launchEnvironment = [
+            "MADAR_UI_STORE_ID": storeID,
+            "MADAR_UI_DIARY_FIXTURE": "empty",
+            "MADAR_UI_SIZE": "L",
+            "MADAR_UI_THEME": "light",
+            "MADAR_UI_NOW": "2026-10-15T20:00:00+03:00"
+        ]
+        app.launch(); finishOnboarding(app)
+        app.buttons["tab-foundation"].tap()
+
+        let write = app.buttons["bahw-night-write"]
+        XCTAssertTrue(write.waitForExistence(timeout: 15), app.debugDescription)
+        capture(app, "OR-12-evening-write-L")
+        write.tap()
+        let editor = app.textViews["diary-editor-text"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 15), "The evening action opens today's writing page, not a sheet. \(app.debugDescription)")
+        editor.typeText("سطر المساء")
+        app.buttons["diary-editor-save"].tap()
+        XCTAssertTrue(app.staticTexts["سطر المساء"].waitForExistence(timeout: 10), app.debugDescription)
+        app.closeDiaryDay()
+        app.buttons["tab-foundation"].tap()
+        let line = app.staticTexts["bahw-night-line"]
+        XCTAssertTrue(line.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertTrue(line.label.contains("كتبت في مذكراتك"), line.label)
+        XCTAssertFalse(write.exists)
+
+        app.terminate()
+        app.launchEnvironment["MADAR_UI_NOW"] = "2026-10-16T20:00:00+03:00"
+        app.launch()
+        app.buttons["tab-foundation"].tap()
+        XCTAssertTrue(write.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(line.waitForNonExistence(timeout: 10), "A new Madar day starts with its own diary input.")
+
+        app.buttons["tab-customize"].tap()
+        let sections = app.buttons["settings-link-أقسامك والبهو"]
+        XCTAssertTrue(sections.waitForExistence(timeout: 10), app.debugDescription)
+        sections.tap()
+        let notesVisibility = app.switches["bahw-custom-visible-notes"]
+        XCTAssertTrue(notesVisibility.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertGreaterThan(notesVisibility.frame.minY, 60, app.debugDescription)
+        XCTAssertLessThan(notesVisibility.frame.maxY, app.frame.maxY - 90, app.debugDescription)
+        notesVisibility.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertEqual(notesVisibility.value as? String, "0")
+        app.buttons["tab-foundation"].tap()
+        XCTAssertTrue(write.waitForNonExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(line.waitForNonExistence(timeout: 10), "Hiding the diary section also removes its evening prompt and summary.")
+    }
     /// Owner decision (14 Dec 2026): unsorted messages never open on their own. Three returns over the Quran room show no
     /// inbox, while the money room keeps the quiet counter. The env is the one the old pop-up test used, so a revived
     /// automatic path would fail here.
@@ -943,7 +995,14 @@ import XCTest
         tap(app.buttons["bahw-travel-city-confirm"])
         tap(pill(containing: "دبي ← القاهرة"))
         XCTAssertEqual(app.staticTexts["bahw-trip-legs"].label, "دبي ← القاهرة")
-        tap(app.buttons["bahw-trip-end"])
+        let endTrip = app.buttons["bahw-trip-end"]
+        let scrollViews = app.scrollViews
+        XCTAssertGreaterThan(scrollViews.count, 0, app.debugDescription)
+        let tripDetailsScroll = scrollViews.element(boundBy: scrollViews.count - 1)
+        XCTAssertTrue(tripDetailsScroll.waitForExistence(timeout: 5), app.debugDescription)
+        for _ in 0..<5 where !endTrip.isOnScreen(in: app) { tripDetailsScroll.swipeUp(velocity: .slow) }
+        XCTAssertTrue(endTrip.isOnScreen(in: app), app.debugDescription)
+        tap(endTrip)
         XCTAssertTrue(pill(containing: "ابدأ رحلة").waitForExistence(timeout: 15), app.debugDescription)
     }
 

@@ -30,6 +30,17 @@ import MadarData
         XCTAssertTrue(try ModelContext(app.container).fetch(FetchDescriptor<PrayerLog>()).isEmpty)
     }
 
+    func testEveningSummaryNamesRemainingHabitsAndQuranSteps() throws {
+        let app = try session(trackingStart: "2026-10-14")
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-10-15T20:00:00+03:00"))
+        let facts = AppBahwService.NightFacts(habitsDone: 1, habitsTotal: 3, quranRemainingSteps: 1, pages: 2, wrote: false)
+        let line = try XCTUnwrap(AppBahwService(session: app, evaluationDate: now).nightLine(facts))
+        XCTAssertTrue(line.contains("أتممت ١ من ٣"), line)
+        XCTAssertTrue(line.contains("بقيت عادتان"), line)
+        XCTAssertTrue(line.contains("قرأت صفحتين"), line)
+        XCTAssertTrue(line.contains("بقيت خطوة واحدة من مسار القرآن"), line)
+    }
+
     func testAShownSetIsNotShownAgainUntilItChanges() throws {
         UserDefaults.standard.removeObject(forKey: BahwAttentionMemory.key)
         defer { UserDefaults.standard.removeObject(forKey: BahwAttentionMemory.key) }
