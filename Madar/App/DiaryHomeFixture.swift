@@ -15,7 +15,7 @@ import MadarDesign
 extension AppSession {
     func prepareDiaryHomeFixture(group: URL) throws {
         let env = ProcessInfo.processInfo.environment
-        guard let variant = env["MADAR_UI_DIARY_FIXTURE"], ["home", "empty", "echoes", "margin", "welcome", "restored", "today", "editor", "editBackground", "timelineGroups", "entryRoute", "return", "travel", "travelClock", "letters", "lettersRoutes",  "periods", "audioOnlyYear", "photos", "lookback", "readingMedia"].contains(variant), let id = env["MADAR_UI_STORE_ID"],
+        guard let variant = env["MADAR_UI_DIARY_FIXTURE"], ["home", "empty", "echoes", "margin", "welcome", "restored", "today", "editor", "editBackground", "timelineGroups", "entryRoute", "return", "travel", "travelMonthBoundary", "travelClock", "letters", "lettersRoutes",  "periods", "audioOnlyYear", "photos", "lookback", "readingMedia"].contains(variant), let id = env["MADAR_UI_STORE_ID"],
               group.lastPathComponent == id, group.deletingLastPathComponent().lastPathComponent == "UITestStores" else { return }
         selectedTab = "notes"
         let context = ModelContext(container)
@@ -85,6 +85,17 @@ extension AppSession {
             let media=Media();media.kind="photo";media.contentType="image/jpeg";media.data=Self.diaryFixturePhoto(variant:2);media.sizeBytes=media.data?.count ?? 0;context.insert(media)
             let photo=Entry();photo.dayKey=today.description;photo.text="البحر من جسر غلطة.";photo.attachmentMediaIDs=[media.id];photo.eventAt=base.addingTimeInterval(870*60);photo.tzID="Europe/Istanbul";photo.dayPolicy="midnight@1";context.insert(photo)
             try context.save();return
+        }
+        if variant == "travelMonthBoundary" {
+            let istanbul = TimeZone(identifier: "Europe/Istanbul")!
+            let arrival = try GregorianDay("2026-09-30")
+            let departure = try GregorianDay("2026-10-02")
+            let trip = Trip(); trip.id = StableIdentity.uuid(for: "bahw-month-boundary-trip")
+            trip.city = "إسطنبول"; trip.country = "TR"; trip.lat = 41.0082; trip.lon = 28.9784
+            trip.tzID = istanbul.identifier; trip.mode = "manual"
+            trip.start = arrival.date(in: istanbul).addingTimeInterval(12 * 3600)
+            trip.end = departure.date(in: .riyadh).addingTimeInterval(12 * 3600)
+            context.insert(trip); try context.save(); return
         }
         if variant == "travelClock" {
             let now = prayerUITestClock(.now), london = TimeZone(identifier: "Europe/London")!

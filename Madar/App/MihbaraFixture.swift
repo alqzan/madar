@@ -86,6 +86,12 @@ extension AppSession {
                 media.sha256 = SHA256.hash(data: jpeg).map { String(format: "%02x", $0) }.joined(); c.insert(media)
             }
             let want = Book(); want.title = "كتاب ينتظر"; want.author = "من مكتبتك"; want.shelf = "want"; want.pages = 180; c.insert(want)
+            if ProcessInfo.processInfo.environment["MADAR_UI_MIHBARA_YEAR_FINISHED_BOOK"] == "1" {
+                let finished = Book(); finished.id = StableIdentity.uuid(for: "bahw-year-finished-book")
+                finished.title = "كتاب أنهيته هذا الشهر"; finished.author = "نص اختباري"; finished.kind = "paper"
+                finished.shelf = "finished"; finished.pages = 120; finished.currentPage = 120; finished.finishedAt = now
+                finished.createdAt = now; finished.updatedAt = now; c.insert(finished)
+            }
             if ProcessInfo.processInfo.environment["MADAR_UI_MIHBARA_FILE_ROW"] == "1" {
                 let nearEnd = ProcessInfo.processInfo.environment["MADAR_UI_MIHBARA_FILE_NEAR_END"] == "1"
                 let file = Book(); file.id = StableIdentity.uuid(for: "mihbara-fixture-editable-file")

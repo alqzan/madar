@@ -24,6 +24,27 @@ extension AppSession {
             let event = HabitEvent(); event.habitID = habit.id; event.dayKey = today.adding(days: -1).description; event.periodKey = event.dayKey; event.delta = 1; event.unit = "minutes"; context.insert(event)
             try context.save(); return
         }
+        if variant == "monthUndo" {
+            let today = GregorianDay.containing(prayerNow(), in: activePlace.timeZone)
+            let habit = Habit(); habit.id = StableIdentity.uuid(for: "bahw-month-net-habit")
+            habit.name = "عادة ذات تراجع محفوظ"; habit.startDate = today.adding(days: -20).date(in: activePlace.timeZone)
+            context.insert(habit)
+            let policy = HabitPolicy(); policy.habitID = habit.id; policy.effectiveFrom = today.adding(days: -20).description
+            policy.frequency = "daily"; policy.measure = "once"; policy.target = 1; policy.monthCalendar = "gregorian"
+            context.insert(policy)
+            let activeDay = today.adding(days: -3), undoneDay = today.adding(days: -1)
+            for (day, delta, identity) in [
+                (activeDay, 1, "bahw-month-net-active"),
+                (undoneDay, 1, "bahw-month-net-undone"),
+                (undoneDay, -1, "bahw-month-net-undo")
+            ] {
+                let event = HabitEvent(); event.id = StableIdentity.uuid(for: identity); event.habitID = habit.id
+                event.dayKey = day.description; event.periodKey = day.description; event.delta = delta
+                event.eventAt = day.date(in: activePlace.timeZone).addingTimeInterval(12 * 3600)
+                event.tzID = activePlace.timeZoneID; event.dayPolicy = "midnight@1"; context.insert(event)
+            }
+            try context.save(); return
+        }
         if variant == "sameDayTrip" {
             let today = GregorianDay.containing(prayerNow(), in: activePlace.timeZone)
             _ = try settings.stage(["bahw.travelFreezesHome": .bool(true)])

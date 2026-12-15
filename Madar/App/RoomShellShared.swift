@@ -41,10 +41,16 @@ extension View {
 private struct RoomAccessoryHider: ViewModifier {
     let session: AppSession
     let id: String
+    @Environment(\.isFrontRoom) private var isFrontRoom
     func body(content: Content) -> some View {
         content
-        .onAppear { session.accessoryHiders.insert(id) }
+        .onAppear { setHidden(isFrontRoom) }
+        .onChange(of: isFrontRoom) { _, isFront in setHidden(isFront) }
         .onDisappear { session.accessoryHiders.remove(id) }
+    }
+    private func setHidden(_ isFront: Bool) {
+        if isFront { session.accessoryHiders.insert(id) }
+        else { session.accessoryHiders.remove(id) }
     }
 }
 

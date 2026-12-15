@@ -883,19 +883,25 @@ private struct BahwMonthDetailView: View {
             }
         }
         if includeHabits {
-            let lowerBound = lower, upperBound = upper, positiveDelta = 0
+            let lowerBound = lower, upperBound = upper
             let eventsPredicate: Predicate<HabitEvent> = #Predicate<HabitEvent> { event in
-                event.dayKey >= lowerBound && event.dayKey <= upperBound && event.delta > positiveDelta
+                event.dayKey >= lowerBound && event.dayKey <= upperBound
             }
             var eventsDescriptor = FetchDescriptor<HabitEvent>(predicate: eventsPredicate)
             let eventProperties: [PartialKeyPath<HabitEvent>] = [\HabitEvent.id, \HabitEvent.habitID, \HabitEvent.dayKey, \HabitEvent.delta, \HabitEvent.deletedAt, \HabitEvent.mergedInto]
             eventsDescriptor.propertiesToFetch = eventProperties
             let fetchedEvents: [HabitEvent] = try context.fetch(eventsDescriptor)
-            let events = fetchedEvents.filter { $0.deletedAt == nil && $0.mergedInto == nil && $0.delta > 0 && $0.habitID != nil }
-            var activeIDs = Set<UUID>()
+            let events = fetchedEvents.filter { $0.deletedAt == nil && $0.mergedInto == nil && $0.habitID != nil }
+            var netByHabit: [UUID: [String: Int]] = [:]
             for event in events {
-                if let id = event.habitID { activeIDs.insert(id) }
+                guard let id = event.habitID else { continue }
+                var days = netByHabit[id] ?? [:]
+                days[event.dayKey, default: 0] += event.delta
+                netByHabit[id] = days
             }
+            let activeIDs = Set(netByHabit.compactMap { pair in
+                pair.value.values.contains(where: { $0 > 0 }) ? pair.key : nil
+            })
             if !activeIDs.isEmpty {
                 var habitsDescriptor = FetchDescriptor<Habit>(predicate: #Predicate {
                     $0.deletedAt == nil && $0.mergedInto == nil
@@ -907,12 +913,11 @@ private struct BahwMonthDetailView: View {
                     if activeIDs.contains(habit.id) { names[habit.id] = habit.name }
                 }
                 for id in activeIDs.sorted(by: { $0.uuidString < $1.uuidString }) {
-                    var rows: [HabitEvent] = []
-                    for event in events where event.habitID == id { rows.append(event) }
-                    let days: [GregorianDay] = rows.compactMap { try? GregorianDay($0.dayKey) }
+                    let dayCounts = netByHabit[id, default: [:]].filter { $0.value > 0 }
+                    let dayKeys = dayCounts.keys.sorted()
+                    let days: [GregorianDay] = dayKeys.compactMap { try? GregorianDay($0) }
                     guard let name = names[id], let day = days.max() else { continue }
-                    let dayKeys: [String] = rows.map(\.dayKey)
-                    let activeDays = Set(dayKeys).count
+                    let activeDays = days.count
                     let dayText = activeDays == 1 ? "يوم واحد" : activeDays == 2 ? "يومان" : numbers.string(activeDays) + " أيام نشطة"
                     habits.append(.init(id: "habit-\(id)", source: .habits, day: day, title: name,
                                         detail: "سُجّل إنجازها في " + dayText,

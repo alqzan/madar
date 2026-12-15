@@ -275,6 +275,131 @@ import XCTest
         XCTAssertTrue(trip.waitForExistence(timeout: 8), app.debugDescription)
         app.terminate()
     }
+
+    func testMonthTripAcrossBoundaryAppearsInBothMonths() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "MADAR_UI_STORE_ID": UUID().uuidString,
+            "MADAR_UI_DIARY_FIXTURE": "travelMonthBoundary",
+            "MADAR_UI_HABIT_FIXTURE": "empty",
+            "MADAR_UI_FIRST_CALENDAR": "gregorian",
+            "MADAR_UI_NOW": "2026-10-25T12:00:00+03:00",
+            "MADAR_UI_SIZE": "L",
+            "MADAR_UI_THEME": "light"
+        ]
+        app.launch()
+        let lobby = app.buttons["tab-foundation"]
+        XCTAssertTrue(lobby.waitForExistence(timeout: 12), app.debugDescription)
+        lobby.tap()
+        let year = app.descendants(matching: .any)["bahw-block-year"].firstMatch
+        XCTAssertTrue(year.waitForExistence(timeout: 20), app.debugDescription)
+        for _ in 0..<6 where !year.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(year.isHittable, app.debugDescription)
+        year.tap()
+
+        let arrivalMonth = app.buttons["bahw-year-month-9"]
+        XCTAssertTrue(arrivalMonth.waitForExistence(timeout: 8), app.debugDescription)
+        for _ in 0..<6 where !arrivalMonth.isHittable { app.swipeDown(velocity: .slow) }
+        if arrivalMonth.isHittable {
+            arrivalMonth.tap()
+        } else {
+            XCTAssertTrue(app.frame.contains(CGPoint(x: arrivalMonth.frame.midX, y: arrivalMonth.frame.midY)), app.debugDescription)
+            arrivalMonth.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        let arrival = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "bahw-month-item-trip-arrival-", "إسطنبول"
+        )).firstMatch
+        XCTAssertTrue(arrival.waitForExistence(timeout: 12), app.debugDescription)
+        app.buttons["bahw-month-back"].tap()
+
+        let returnMonth = app.buttons["bahw-year-month-10"]
+        XCTAssertTrue(returnMonth.waitForExistence(timeout: 8), app.debugDescription)
+        for _ in 0..<6 where !returnMonth.isHittable { app.swipeDown(velocity: .slow) }
+        if returnMonth.isHittable {
+            returnMonth.tap()
+        } else {
+            XCTAssertTrue(app.frame.contains(CGPoint(x: returnMonth.frame.midX, y: returnMonth.frame.midY)), app.debugDescription)
+            returnMonth.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        let returned = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "bahw-month-item-trip-return-", "إسطنبول"
+        )).firstMatch
+        XCTAssertTrue(returned.waitForExistence(timeout: 12), app.debugDescription)
+    }
+
+    func testMonthHabitCountsNetDaysAfterUndo() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "MADAR_UI_STORE_ID": UUID().uuidString,
+            "MADAR_UI_HABIT_FIXTURE": "monthUndo",
+            "MADAR_UI_FIRST_CALENDAR": "gregorian",
+            "MADAR_UI_NOW": "2026-10-25T12:00:00+03:00",
+            "MADAR_UI_SIZE": "L",
+            "MADAR_UI_THEME": "light"
+        ]
+        app.launch()
+        let year = app.descendants(matching: .any)["bahw-block-year"].firstMatch
+        XCTAssertTrue(year.waitForExistence(timeout: 20), app.debugDescription)
+        for _ in 0..<6 where !year.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(year.isHittable, app.debugDescription)
+        year.tap()
+        let october = app.buttons["bahw-year-month-10"]
+        XCTAssertTrue(october.waitForExistence(timeout: 8), app.debugDescription)
+        for _ in 0..<6 where !october.isHittable { app.swipeDown(velocity: .slow) }
+        XCTAssertTrue(october.isHittable, app.debugDescription)
+        october.tap()
+        let habit = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "bahw-month-item-habit-")).firstMatch
+        XCTAssertTrue(habit.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertTrue(habit.label.contains("عادة ذات تراجع محفوظ"), habit.label)
+        XCTAssertTrue(habit.label.contains("يوم واحد"), "The undone day must not remain in the active-day count. \(habit.label)")
+    }
+
+    func testMonthFinishedBookOpensAndReturnsToItsMonth() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "MADAR_UI_STORE_ID": UUID().uuidString,
+            "MADAR_UI_MIHBARA_FIXTURE": "home",
+            "MADAR_UI_MIHBARA_YEAR_FINISHED_BOOK": "1",
+            "MADAR_UI_FIRST_CALENDAR": "gregorian",
+            "MADAR_UI_NOW": "2026-10-25T12:00:00+03:00",
+            "MADAR_UI_SIZE": "L",
+            "MADAR_UI_THEME": "light"
+        ]
+        app.launch()
+        let year = app.descendants(matching: .any)["bahw-block-year"].firstMatch
+        XCTAssertTrue(year.waitForExistence(timeout: 20), app.debugDescription)
+        for _ in 0..<6 where !year.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(year.isHittable, app.debugDescription)
+        year.tap()
+        let october = app.buttons["bahw-year-month-10"]
+        XCTAssertTrue(october.waitForExistence(timeout: 8), app.debugDescription)
+        for _ in 0..<6 where !october.isHittable { app.swipeDown(velocity: .slow) }
+        XCTAssertTrue(october.isHittable, app.debugDescription)
+        october.tap()
+
+        let book = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "bahw-month-item-book-", "كتاب أنهيته هذا الشهر"
+        )).firstMatch
+        XCTAssertTrue(book.waitForExistence(timeout: 12), app.debugDescription)
+        book.tap()
+        let reRead = app.buttons["mihbara-paper-start"]
+        XCTAssertTrue(reRead.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertEqual(reRead.label, "أعد قراءته", app.debugDescription)
+        let dragStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
+        dragStart.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96)))
+        XCTAssertTrue(reRead.waitForNonExistence(timeout: 8), app.debugDescription)
+        let lobby = app.buttons["tab-foundation"]
+        XCTAssertTrue(lobby.waitForExistence(timeout: 8), app.debugDescription)
+        lobby.tap()
+        let selectedMonth = app.staticTexts["bahw-month-detail-selected-month"]
+        XCTAssertTrue(selectedMonth.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertTrue(selectedMonth.label.contains("أكتوبر"), selectedMonth.label)
+        XCTAssertTrue(book.waitForExistence(timeout: 10), app.debugDescription)
+    }
+
     func testMonthPersonalDayOpensAndSavesAnEdit() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -361,7 +486,8 @@ import XCTest
             XCTAssertTrue(hero.waitForExistence(timeout: 10), app.debugDescription)
             XCTAssertTrue(hero.label.contains("هـ") && hero.label.contains("م"), hero.label)
             let strip = app.descendants(matching: .any)["bahw-year-strip"]
-            XCTAssertTrue(strip.label.contains("هـ") && strip.label.contains("م"), strip.label)
+            let stripDates = strip.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: "، ")
+            XCTAssertTrue(stripDates.contains("هـ") && stripDates.contains("م"), "The year strip should keep both calendars visible: \(stripDates)")
             XCTAssertTrue(app.buttons["undo-button"].waitForNonExistence(timeout: 12), "Wait for the settings receipt before capturing the year screen.")
             if firstCalendar == "gregorian" { capture(app, attachment) }
             app.buttons["bahw-year-month-1"].tap()
