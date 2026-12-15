@@ -19,6 +19,7 @@ struct WidgetMakerView: View {
     @State private var rows: [WidgetCatalogSnapshot.Row] = []
     @State private var habits: [HabitReading] = []
     @State private var days: [BahwUpcomingItem] = []
+    @State private var memories: [WidgetMakerMemoryOption] = []
     @State private var busy = false
     @State private var status = ""
     @State private var deleting: WidgetMakerDraft?
@@ -27,18 +28,23 @@ struct WidgetMakerView: View {
     @State private var pendingTemplateRoom: String?
     @State private var selectionRevision = 0
     @State private var makerDataReady = false
+    @State private var editingHabitID: UUID?
+    @State private var habitStepText = ""
     @State private var beforeReset: (WidgetMakerStyle, String)?
     /// A route creates an unsaved template draft, while `baseline` normally describes a saved preset.
     @State private var baselineIsPersisted = false
     private var theme: RoomTheme { .init(room: "bahw", dark: colorScheme == .dark) }
     private var dirty: Bool { baseline.map { draft != $0 } ?? (!draft.name.isEmpty || !draft.items.isEmpty || draft.style != WidgetMakerStyle()) }
+    private var selectedItems: [String] { draft.selectedItems() }
     private var family: WidgetFamily {
         if draft.familyID == "extraLargePortrait" {
             return .systemExtraLargePortrait
         }
         return switch draft.familyID { case "small": .systemSmall; case "large": .systemLarge; case "accessoryCircular": .accessoryCircular; case "accessoryRectangular": .accessoryRectangular; case "accessoryInline": .accessoryInline; default: .systemMedium }
     }
-    private var pinsPreview: Bool { !dynamicTypeSize.isAccessibilitySize && !["large", "extraLargePortrait"].contains(draft.familyID) }
+    // Keep only the compact maker header pinned. A pinned widget preview covers the habit and
+    // diary pickers when those controls scroll beneath it, so the preview stays in the form.
+    private var pinsPreview: Bool { false }
     private var config: WidgetCatalogSnapshot.Config { .init(id: draft.id, name: draft.name.isEmpty ? "مدار" : draft.name, familyID: draft.familyID, styleJSON: (try? JSONEncoder().encode(draft.style)) ?? Data(), rows: rows) }
     var body: some View {
         ScrollViewReader { proxy in
@@ -54,8 +60,9 @@ struct WidgetMakerView: View {
                     choices("معاينة الحجم", selection: $draft.familyID, options: previewFamilies)
                 }
                 Text("تضيف ودجة النظام من معرض iOS، وتختار حجمها هناك. ثم اختر اسمها من «القالب».").font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
+                Text("اختيارات المحتوى تخص هذا الحجم؛ غيّره لتحديد محتوى حجم آخر.").font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
                 contentChoices
-                if !draft.items.isEmpty { selectedOrder }
+                if !selectedItems.isEmpty { selectedOrder }
                 choices("العائلة", selection: $draft.style.family, options: [("manuscript", "مخطوط"), ("glass", "زجاج"), ("ink", "حبر")])
                 if draft.style.family == "glass", ["home", "standby"].contains(draft.style.surface) {
                     Text("مظهر الزجاج على شاشة iPhone يتبع مظهر الشاشة الرئيسية.")
@@ -97,7 +104,7 @@ struct WidgetMakerView: View {
             }.padding(16)
         }
         .onChange(of: selectionRevision) {
-            let target = draft.items.first.map { "widget-item-" + $0 } ?? "widget-maker-controls"
+            let target = selectedItems.first.map { "widget-item-" + $0 } ?? "widget-maker-controls"
             proxy.scrollTo(target, anchor: .center)
         }
         }
@@ -116,12 +123,20 @@ struct WidgetMakerView: View {
             if let deleting { Button("احذفها", role: .destructive) { remove(deleting) } }
             Button("إلغاء", role: .cancel) { deleting = nil }
         } message: { Text(deleting?.id == draft.id && dirty ? "يبقى محتوى غرفك كما هو، ويتاح التراجع. تعديلك الذي لم تحفظه على هذه الودجة لن يبقى. يظل موضع ودجة النظام تحت تحكم iOS." : "يبقى محتوى غرفك كما هو، ويتاح التراجع. يظل موضع ودجة النظام تحت تحكم iOS.") }
+        .alert("مقدار تسجيل العادة", isPresented: Binding(get: { editingHabitID != nil }, set: { if !$0 { editingHabitID = nil } })) {
+            TextField("الكمية", text: $habitStepText).keyboardType(.numberPad).accessibilityIdentifier("widget-habit-step-value")
+            Button("احفظ المقدار") { saveHabitStep() }.disabled(parsedHabitStep == nil)
+            Button("إلغاء", role: .cancel) { editingHabitID = nil }
+        } message: {
+            Text("هذا المقدار يخص هذه الودجة فقط. لا يتغير هدف العادة ولا تسجيلاتها.")
+        }
         // AU-28: «حُفظت …» stops claiming the widget is saved once it is edited again.
         .onChange(of: draft) { if dirty, !status.isEmpty { status = "" } }
         .task {
             reload()
             habits = (try? HabitRepository(context: ModelContext(session.container)).readings(at: session.prayerNow())) ?? []
             days = AppBahwService(session: session).upcoming(limit: Int.max).filter { UUID(uuidString: $0.id) != nil }
+            memories = session.widgetMakerMemoryOptions()
             makerDataReady = true
             applyInitialRoom(session.widgetMakerRoute?.parameters["template"])
         }
@@ -131,7 +146,7 @@ struct WidgetMakerView: View {
             if busy { pendingTemplateRoom = room; return }
             applyInitialRoom(room)
         }
-        .task(id: draft.items.joined(separator: "|") + "-\(draft.style.iftarCountdown)-\(draft.style.surface)-\(session.prayerRevision)") {
+        .task(id: draft.items.joined(separator: "|") + "-\(draft.familyID)-\(draft.style.iftarCountdown)-\(draft.style.surface)-\(session.prayerRevision)") {
             try? await Task.sleep(for: .milliseconds(150)); guard !Task.isCancelled else { return }
             rows = session.widgetMakerRows(draft, at: session.prayerNow(), outside: draft.style.surface != "lobby")
         }
@@ -152,7 +167,7 @@ struct WidgetMakerView: View {
     }
     private var preview: some View {
         VStack(spacing: 12) {
-            WidgetMakerContent(config: config, family: family, date: session.prayerNow(), timeZoneID: AppBahwService(session: session).prayerLocation().place.timeZoneID, emptyPrompt: draft.items.isEmpty ? "اختر المحتوى الذي تحب أن تراه" : nil)
+            WidgetMakerContent(config: config, family: family, date: session.prayerNow(), timeZoneID: AppBahwService(session: session).prayerLocation().place.timeZoneID, emptyPrompt: selectedItems.isEmpty ? "اختر المحتوى الذي تحب أن تراه" : nil)
                 .padding(14)
                 .frame(width: family == .systemSmall ? 170 : family == .accessoryCircular ? 100 : nil, height: draft.familyID == "extraLargePortrait" ? 500 : family == .systemLarge ? 340 : draft.style.surface == "lock" ? 100 : 170)
                 .modifier(WidgetMakerAppSurface(style: draft.style, dark: colorScheme == .dark, cornerRadius: 24))
@@ -166,27 +181,57 @@ struct WidgetMakerView: View {
     }
     private var contentChoices: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack { Text("ماذا تعرض؟").font(MadarTypography.section()); Spacer(); if !draft.items.isEmpty { Button { draft.items = [] } label: { Text("امسح").font(MadarTypography.caption()).frame(minHeight: 44).contentShape(Rectangle()) } } }
+            HStack { Text("ماذا تعرض؟").font(MadarTypography.section()); Spacer(); if !selectedItems.isEmpty { Button { draft.setSelectedItems([]) } label: { Text("امسح").font(MadarTypography.caption()).frame(minHeight: 44).contentShape(Rectangle()) } } }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: dynamicTypeSize.isAccessibilitySize ? 2 : 3), spacing: 8) {
                 // FB-34: the Forty Nawawi left the Mihbara, so «حديث اليوم» is no longer offered (saved widgets keep working).
                 ForEach(WidgetMakerStyle.itemIDs.filter { $0 != "hadith" }, id: \.self) { id in
                     Button { toggle(id) } label: {
-                        HStack { Text(title(id)).font(MadarTypography.caption()); Spacer(minLength: 3); if let n = draft.items.firstIndex(of: id) { Text(session.digits(n + 1)).font(MadarTypography.fine()).padding(5).background(theme.accentFill, in: .circle).foregroundStyle(theme.onAccent) } }
+                        HStack { Text(title(id)).font(MadarTypography.caption()); Spacer(minLength: 3); if let n = selectedItems.firstIndex(of: id) { Text(session.digits(n + 1)).font(MadarTypography.fine()).padding(5).background(theme.accentFill, in: .circle).foregroundStyle(theme.onAccent) } }
                             .padding(10).frame(maxWidth: .infinity, minHeight: 48).background(theme.surface, in: .rect(cornerRadius: 16))
-                            .overlay { RoundedRectangle(cornerRadius: 16).stroke(draft.items.contains(id) ? theme.accentFill : theme.line) }
-                    }.buttonStyle(.madarPlain).accessibilityAddTraits(draft.items.contains(id) ? .isSelected : []).accessibilityIdentifier("widget-item-" + id).id("widget-item-" + id)
+                            .overlay { RoundedRectangle(cornerRadius: 16).stroke(selectedItems.contains(id) ? theme.accentFill : theme.line) }
+                    }.buttonStyle(.madarPlain).accessibilityAddTraits(selectedItems.contains(id) ? .isSelected : []).accessibilityIdentifier("widget-item-" + id).id("widget-item-" + id)
                 }
             }
-            if !habits.isEmpty { Menu("عادة بعينها") { ForEach(habits) { habit in Button(habit.name) { toggle("habit:" + habit.id.uuidString) } } }.frame(minHeight: 44).accessibilityIdentifier("widget-pick-habit") }
+            if !habits.isEmpty { Menu("عادة بعينها") { ForEach(habits) { habit in Button(habit.name) { toggle("habit:" + habit.id.uuidString) }.accessibilityIdentifier("widget-habit-" + habit.id.uuidString) } }.frame(minHeight: 44).accessibilityIdentifier("widget-pick-habit") }
             if !days.isEmpty { Menu("يوم تختاره") { ForEach(days) { day in Button(day.title) { toggle("day:" + day.id) } } }.frame(minHeight: 44) }
+            if session.bool("notes.widgetContent") {
+                if !memories.isEmpty {
+                    Menu {
+                        ForEach(memories) { memory in
+                            Button { toggle(memory.itemID) } label: {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(memory.excerpt).lineLimit(2)
+                                    Text(memory.primaryDate + "، " + memory.secondaryDate).font(MadarTypography.fine())
+                                }
+                            }
+                            .accessibilityLabel(memory.excerpt + "، " + memory.primaryDate + "، " + memory.secondaryDate)
+                            .accessibilityIdentifier("widget-memory-" + memory.id)
+                        }
+                    } label: { Label("اختر ذكرى", systemImage: "bookmark") }
+                    .frame(minHeight: 44).accessibilityIdentifier("widget-pick-memory")
+                }
+            } else {
+                Text("فعّل «محتوى المذكرات في الودجات» لتختار يومًا بعينه.").font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
+            }
         }
     }
     private var selectedOrder: some View {
         MadarCard {
             VStack(alignment: .leading, spacing: 8) {
                 Text("بالترتيب الذي تختاره").font(MadarTypography.section())
-                ForEach(draft.items, id: \.self) { id in
-                    HStack { Text(title(id)).font(MadarTypography.caption()); Spacer(); Button { move(id, -1) } label: { Image(systemName: "chevron.up").frame(width: 44, height: 44) }.disabled(draft.items.first == id); Button { move(id, 1) } label: { Image(systemName: "chevron.down").frame(width: 44, height: 44) }.disabled(draft.items.last == id) }
+                ForEach(selectedItems, id: \.self) { id in
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(title(id)).font(MadarTypography.caption())
+                            if let amount = habitStepLabel(id) {
+                                Button("المقدار: " + amount) { beginHabitStepEdit(id) }
+                                    .font(MadarTypography.fine()).accessibilityIdentifier("widget-habit-step-" + (WidgetMakerStyle.habitSelection(id)?.id.uuidString ?? "unknown"))
+                            }
+                        }
+                        Spacer(minLength: 0)
+                        Button { move(id, -1) } label: { Image(systemName: "chevron.up").frame(width: 44, height: 44) }.disabled(selectedItems.first == id)
+                        Button { move(id, 1) } label: { Image(systemName: "chevron.down").frame(width: 44, height: 44) }.disabled(selectedItems.last == id)
+                    }
                 }
             }
         }
@@ -219,6 +264,9 @@ struct WidgetMakerView: View {
     }
     private func savedCard(_ item: WidgetMakerDraft) -> some View {
         let cardTheme = WidgetMakerContent.theme(item.style, dark: colorScheme == .dark)
+        let savedItems = item.selectedItems(for: item.familyID).map { id in
+            title(id) + (habitStepLabel(id).map { " — " + $0 } ?? "")
+        }.joined(separator: "، ")
         return VStack(spacing: 0) {
             Button { select(item) } label: {
                 VStack(alignment: .leading, spacing: 10) {
@@ -227,7 +275,7 @@ struct WidgetMakerView: View {
                         .lineLimit(2).padding(.trailing, item.id == baseline?.id ? 22 : 0)
                     Spacer(minLength: 0)
                     Text(item.name).font(MadarTypography.section()).lineLimit(2)
-                    Text(item.items.map(title).joined(separator: "، "))
+                    Text(savedItems.isEmpty ? "لا عناصر في هذا الحجم" : savedItems)
                         .font(MadarTypography.fine()).foregroundStyle(cardTheme.secondaryInk).lineLimit(2)
                 }
                 .padding(14).frame(width: 164, height: 142, alignment: .leading)
@@ -266,7 +314,7 @@ struct WidgetMakerView: View {
                 TextField("سَمِّ ودجتك…", text: $draft.name).focused($nameFocused).submitLabel(.done).onSubmit { nameFocused = false }.font(MadarTypography.body()).padding(12).background(theme.surface, in: .capsule).disabled(busy).accessibilityIdentifier("widget-maker-name")
                 Button { save() } label: { if busy { ProgressView() } else { Text("احفظها").font(MadarTypography.section()) } }
                     .frame(minWidth: 88, minHeight: 48).background(theme.accentFill, in: .capsule).foregroundStyle(theme.onAccent)
-                    .disabled(busy || draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft.name.count > 80 || draft.items.isEmpty).accessibilityIdentifier("widget-maker-save")
+                    .disabled(busy || draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft.name.count > 80 || !WidgetMakerStyle.validItems(draft.items)).accessibilityIdentifier("widget-maker-save")
             }
         }.padding(12).background(theme.background)
     }
@@ -276,12 +324,70 @@ struct WidgetMakerView: View {
     private func behavior(_ title: String, detail: String, value: Binding<Bool>, id: String) -> some View {
         Toggle(isOn: value) { VStack(alignment: .leading, spacing: 4) { Text(title).font(MadarTypography.body()); Text(detail).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk) } }.frame(minHeight: 52).accessibilityIdentifier("widget-behavior-" + id)
     }
-    private func toggle(_ id: String) { if draft.items.contains(id) { draft.items.removeAll { $0 == id } } else if draft.items.count < 20 { draft.items.append(id) } }
-    private func move(_ id: String, _ delta: Int) { if let i = draft.items.firstIndex(of: id), draft.items.indices.contains(i + delta) { draft.items.swapAt(i, i + delta) } }
+    private func toggle(_ id: String) {
+        var items = selectedItems
+        if items.contains(where: { sameItem($0, id) }) { items.removeAll { sameItem($0, id) } }
+        else if items.count < 20 { items.append(id) }
+        draft.setSelectedItems(items)
+    }
+    private func sameItem(_ lhs: String, _ rhs: String) -> Bool {
+        if let left = WidgetMakerStyle.habitSelection(lhs), let right = WidgetMakerStyle.habitSelection(rhs) { return left.id == right.id }
+        return lhs == rhs
+    }
+    private func move(_ id: String, _ delta: Int) {
+        var items = selectedItems
+        if let index = items.firstIndex(of: id), items.indices.contains(index + delta) {
+            items.swapAt(index, index + delta)
+            draft.setSelectedItems(items)
+        }
+    }
     private func title(_ id: String) -> String {
-        if id.hasPrefix("habit:"), let habit = habits.first(where: { "habit:" + $0.id.uuidString == id }) { return habit.name }
+        if let selection = WidgetMakerStyle.habitSelection(id), let habit = habits.first(where: { $0.id == selection.id }) { return habit.name }
         if id.hasPrefix("day:"), let day = days.first(where: { "day:" + $0.id == id }) { return day.title }
+        if id.hasPrefix("memory:") {
+            let memory = memories.first(where: { $0.itemID == id })
+            let day = memory?.day ?? (try? GregorianDay(String(id.dropFirst("memory:".count))))
+            if let day {
+                let labels = session.dateLabels(day, first: session.diaryFirstCalendar)
+                return "ذكرى " + labels.primary + "، " + labels.secondary
+            }
+        }
         return ["prayerNext": "الصلاة القادمة", "habitsToday": "عادات اليوم", "moneyNow": "لك الآن", "ramadan": "رمضان", "year": "نسبة السنة", "upcoming": "أقرب يوم", "quranCoverage": "في صدرك", "quranReview": "من القرآن اليوم", "book": "الكتاب", "hadith": "حديث اليوم", "diaryLine": "سطر اليوم", "hijriClock": "الساعة والتاريخان"][id] ?? "عنصر غير متاح"
+    }
+    private func habitStepLabel(_ item: String) -> String? {
+        guard let selection = WidgetMakerStyle.habitSelection(item),
+              let reading = habits.first(where: { $0.id == selection.id }),
+              let period = reading.summary.current,
+              period.rule.measure == .count || period.rule.measure == .duration else { return nil }
+        let amount = selection.step ?? (period.rule.measure == .duration ? 15 : 1)
+        let unit = period.rule.measure == .duration ? "minutes" : period.rule.unit
+        return habitUnitCount(amount, unit, AppBahwService(session: session).digits)
+    }
+    private var parsedHabitStep: Int? {
+        let text = habitStepText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        var digits = ""
+        for character in text {
+            guard let digit = character.wholeNumberValue, (0...9).contains(digit) else { return nil }
+            digits.append(String(digit))
+        }
+        guard let value = Int(digits), (1...100_000).contains(value) else { return nil }
+        return value
+    }
+    private func beginHabitStepEdit(_ item: String) {
+        guard let selection = WidgetMakerStyle.habitSelection(item), habitStepLabel(item) != nil,
+              let reading = habits.first(where: { $0.id == selection.id }), let period = reading.summary.current else { return }
+        let current = selection.step ?? (period.rule.measure == .duration ? 15 : 1)
+        habitStepText = String(current)
+        editingHabitID = selection.id
+    }
+    private func saveHabitStep() {
+        guard let id = editingHabitID, let amount = parsedHabitStep else { return }
+        var items = selectedItems
+        guard let index = items.firstIndex(where: { WidgetMakerStyle.habitSelection($0)?.id == id }) else { return }
+        items[index] = WidgetMakerStyle.habitItem(id: id, step: amount)
+        draft.setSelectedItems(items)
+        editingHabitID = nil
     }
     private func applySelection(_ item: WidgetMakerDraft) {
         draft = item

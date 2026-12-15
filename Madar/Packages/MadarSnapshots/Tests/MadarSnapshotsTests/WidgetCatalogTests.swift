@@ -34,6 +34,16 @@ struct WidgetCatalogTests {
         #expect(config.visibleRows(at: morning, capacity: 2, smart: false).map(\.id) == ["money", "prayer"])
         #expect(config.visibleRows(at: morning, capacity: 0, smart: true).isEmpty)
     }
+
+    @Test func selectedFamilyFiltersRowsButKeepsLegacySharedRows() {
+        let shared = WidgetCatalogSnapshot.Row(id: "shared", title: "مشترك", value: "١", glyph: "sparkle", route: "madar://bahw")
+        let small = WidgetCatalogSnapshot.Row(id: "small", title: "صغيرة", value: "٢", glyph: "sparkle", route: "madar://bahw", familyID: "small")
+        let medium = WidgetCatalogSnapshot.Row(id: "medium", title: "متوسطة", value: "٣", glyph: "sparkle", route: "madar://bahw", familyID: "medium")
+        let config = WidgetCatalogSnapshot.Config(id: UUID(), name: "أحجامي", familyID: "medium", styleJSON: Data(), rows: [shared, small, medium])
+        #expect(config.visibleRows(at: .now, capacity: 3, smart: false, familyID: "small").map(\.id) == ["shared", "small"])
+        #expect(config.visibleRows(at: .now, capacity: 3, smart: false, familyID: "medium").map(\.id) == ["shared", "medium"])
+        #expect(config.visibleRows(at: .now, capacity: 3, smart: false).map(\.id) == ["shared", "small", "medium"])
+    }
 }
 
 struct RoomWidgetSnapshotTests {

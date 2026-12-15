@@ -31,6 +31,27 @@ struct WidgetMakerDraft: Identifiable, Hashable {
     var familyID = "medium"
     var items: [String] = []
     var style = WidgetMakerStyle()
+
+    var hasFamilyOverrides: Bool { items.contains { WidgetMakerStyle.familyScope($0) != nil } }
+
+    func selectedItems(for familyID: String? = nil) -> [String] {
+        let family = familyID ?? self.familyID
+        let scoped = items.compactMap { value -> (familyID: String, item: String)? in
+            guard let scope = WidgetMakerStyle.familyScope(value) else { return nil }
+            return scope
+        }.filter { $0.familyID == family }
+        if scoped.contains(where: { $0.item == WidgetMakerStyle.familyScopeMarker }) {
+            return scoped.compactMap { $0.item == WidgetMakerStyle.familyScopeMarker ? nil : $0.item }
+        }
+        return items.filter { WidgetMakerStyle.familyScope($0) == nil }
+    }
+
+    mutating func setSelectedItems(_ selected: [String], for familyID: String? = nil) {
+        let family = familyID ?? self.familyID
+        items.removeAll { WidgetMakerStyle.familyScope($0)?.familyID == family }
+        items.append(WidgetMakerStyle.familyScopedItem(family, WidgetMakerStyle.familyScopeMarker))
+        items.append(contentsOf: selected.map { WidgetMakerStyle.familyScopedItem(family, $0) })
+    }
 }
 
 extension AppSession {
@@ -92,22 +113,52 @@ extension AppSession {
     }
     /// `inputs` (built once by `publishWidgetCatalog`) must come from the same `now`; `nil` builds them for this draft alone.
     func widgetMakerRows(_ draft: WidgetMakerDraft, at now: Date, outside: Bool = true, readHabitReadings: (() throws -> [HabitReading])? = nil, inputs: WidgetMakerInputs? = nil) -> [WidgetCatalogSnapshot.Row] {
+        var cachedReadings: Result<[HabitReading], Error>?
+        let readOnce: () throws -> [HabitReading] = {
+            if let cachedReadings { return try cachedReadings.get() }
+            do {
+                let value = try readHabitReadings?() ?? HabitRepository(context: ModelContext(self.container)).readings(at: now)
+                cachedReadings = .success(value)
+                return value
+            } catch {
+                cachedReadings = .failure(error)
+                throw error
+            }
+        }
+        let source = inputs ?? widgetMakerInputs(at: now, readHabitReadings: readOnce)
+        let familyIDs: [String?] = draft.hasFamilyOverrides ? WidgetMakerStyle.familyIDs.map { Optional($0) } : [nil]
+        let selections = familyIDs.map { familyID -> (String?, [String]) in
+            (familyID, familyID.map { draft.selectedItems(for: $0) } ?? draft.selectedItems())
+        }
+        let memoryDays = Set(selections.flatMap { $0.1 }.compactMap { item -> GregorianDay? in
+            guard item.hasPrefix("memory:") else { return nil }
+            return try? GregorianDay(String(item.dropFirst("memory:".count)))
+        })
+        let memoryRows = diaryWidgetMemoryRows(on: Array(memoryDays))
+        return selections.flatMap { selection in
+            makeWidgetMakerRows(draft, items: selection.1, familyID: selection.0, at: now, outside: outside,
+                                readHabitReadings: readOnce, inputs: source, memoryRows: memoryRows)
+        }
+    }
+
+    private func makeWidgetMakerRows(_ draft: WidgetMakerDraft, items: [String], familyID: String?, at now: Date,
+                                     outside: Bool, readHabitReadings: () throws -> [HabitReading],
+                                     inputs: WidgetMakerInputs, memoryRows: [String: RoomWidgetSnapshot.Row]) -> [WidgetCatalogSnapshot.Row] {
         let service = AppBahwService(session: self, evaluationDate: now), digits = service.digits, day = service.today
         let dates = dateLabels(day)
-        let inputs = inputs ?? widgetMakerInputs(at: now, readHabitReadings: readHabitReadings)
         let quran = inputs.quran
         var roomValues = inputs.rooms
         if !outside {
             roomValues[.diaryWrite]?.rows = diaryWidgetRows(today: day)
             roomValues[.money] = moneyWidgetPayload(hidden: bool("core.hideMoneyUntilTouch"), at: now)
         }
-        let readings = (try? (readHabitReadings?() ?? HabitRepository(context: ModelContext(container)).readings(at: now))) ?? []
+        let readings = (try? readHabitReadings()) ?? []
         let book = inputs.book, prayer = inputs.prayer
         var result: [WidgetCatalogSnapshot.Row] = []
         func from(_ row: RoomWidgetSnapshot.Row, id: String, glyph: String, money: Bool = false) -> WidgetCatalogSnapshot.Row {
             .init(id: id, title: row.title, value: row.value, detail: row.detail, secondDate: row.secondDate, glyph: glyph, route: row.route, share: money && ["•••", "—"].contains(row.value) ? nil : row.share, money: money)
         }
-        for item in draft.items {
+        for item in items {
             switch item {
             case "prayerNext":
                 if let next = prayer?.state(at: now)?.item {
@@ -137,7 +188,9 @@ extension AppSession {
                     let page = current.currentPage.map { digits.string($0) } ?? "لم تبدأ بعد"
                     // Audit 28 Oct: «ابدأ القراءة من ٣٠٠» read as an instruction; same wording as the Mihbara widget.
                     let total = current.pages.map { (current.currentPage == nil ? "، " : " من ") + MihbaraCopy.pages($0, digits) } ?? ""
-                    result.append(.init(id: item, title: current.title, value: page + total, glyph: "MadarMihbara", route: "madar://mihbara", share: current.pages.flatMap { $0 > 0 ? Double(current.currentPage ?? 0) / Double($0) : nil }))
+                    result.append(.init(id: item, title: current.title, value: page + total, glyph: "MadarMihbara",
+                                        route: "madar://mihbara/book/" + current.id.uuidString,
+                                        share: current.pages.flatMap { $0 > 0 ? Double(current.currentPage ?? 0) / Double($0) : nil }))
                 }
             case "hadith":
                 if let hadith = book.hadithToday { result.append(.init(id: item, title: "حديث اليوم", value: hadith.title, glyph: "MadarMihbara", route: "madar://mihbara")) }
@@ -153,11 +206,19 @@ extension AppSession {
                 let clock = digits.localized(String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0))
                 result.append(.init(id: item, title: "الآن", value: clock, detail: dates.primary, secondDate: dates.secondary, glyph: "clock", route: "madar://bahw"))
             default:
-                if item.hasPrefix("habit:"), let id = UUID(uuidString: String(item.dropFirst(6))), let habit = readings.first(where: { $0.id == id }), let period = habit.summary.current {
+                if item.hasPrefix("memory:"), let day = try? GregorianDay(String(item.dropFirst("memory:".count))),
+                   let row = memoryRows[day.description] {
+                    result.append(.init(id: item, title: row.title, value: row.value, detail: row.detail,
+                                        secondDate: row.secondDate, glyph: "MadarDiary", route: row.route))
+                } else if let selection = WidgetMakerStyle.habitSelection(item), let habit = readings.first(where: { $0.id == selection.id }), let period = habit.summary.current {
+                    let supportsAmount = period.rule.measure == .count || period.rule.measure == .duration
+                    let step = supportsAmount ? (selection.step ?? (period.rule.measure == .duration ? 15 : 1)) : 1
+                    let amountTitle = supportsAmount ? habitUnitCount(step, period.rule.measure == .duration ? "minutes" : period.rule.unit, digits) : nil
                     result.append(.init(id: item, title: habit.name, value: habit.statusTitle(digits),
                                         detail: WidgetCopy.habitProgress(value: period.value, target: period.target, measure: period.rule.measure, unit: period.rule.unit, digits: digits),
-                                        glyph: habit.symbol, route: "madar://bahw/habits/" + id.uuidString, share: Double(period.value) / Double(max(1, period.target)),
-                                        habitID: habit.source == nil && !habit.paused && !period.met && period.target > 0 && period.rule.measure != .abstain ? id : nil))
+                                        glyph: habit.symbol, route: "madar://bahw/habits/" + selection.id.uuidString, share: Double(period.value) / Double(max(1, period.target)),
+                                        habitID: habit.source == nil && !habit.paused && !period.met && period.target > 0 && period.rule.measure != .abstain && period.rule.measure != .health ? selection.id : nil,
+                                        habitStep: step, habitStepTitle: amountTitle))
                 } else if item.hasPrefix("day:"), let id = UUID(uuidString: String(item.dropFirst(4))), let row = service.upcoming(limit: Int.max).first(where: { $0.id == id.uuidString }) {
                     let date = dateLabels(row.day)
                     result.append(.init(id: item, title: row.title, value: row.elapsedDays.map(service.sincePhrase) ?? WidgetCopy.daysLeft(row.daysLeft, digits: digits, dayCount: service.dayCount), detail: date.primary, secondDate: date.secondary, glyph: "MadarUpcoming", route: "madar://bahw/year", share: row.closed))
@@ -188,7 +249,13 @@ extension AppSession {
                 }
             }
         }
-        return result
+        guard let familyID else { return result }
+        return result.map { row in
+            var row = row
+            row.id += "@" + familyID
+            row.familyID = familyID
+            return row
+        }
     }
 }
 

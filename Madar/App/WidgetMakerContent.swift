@@ -23,12 +23,24 @@ struct WidgetMakerContent: View {
         if family == .systemExtraLargePortrait { return WidgetMakerStyle.capacity(for: "extraLargePortrait") }
         switch family { case .systemSmall: return WidgetMakerStyle.capacity(for: "small"); case .systemMedium: return WidgetMakerStyle.capacity(for: "medium"); case .systemLarge: return WidgetMakerStyle.capacity(for: "large"); case .accessoryRectangular: return WidgetMakerStyle.capacity(for: "accessoryRectangular"); default: return 1 }
     }
+    private var familyID: String {
+        if family == .systemExtraLargePortrait { return "extraLargePortrait" }
+        switch family {
+        case .systemSmall: return "small"
+        case .systemMedium: return "medium"
+        case .systemLarge: return "large"
+        case .accessoryCircular: return "accessoryCircular"
+        case .accessoryRectangular: return "accessoryRectangular"
+        case .accessoryInline: return "accessoryInline"
+        default: return "medium"
+        }
+    }
     private var theme: RoomTheme { Self.theme(style, dark: colorScheme == .dark) }
     private var ink: Color { accessory ? .primary : theme.ink }
     private var accent: Color { Self.accent(style, dark: colorScheme == .dark) }
     private var systemMonochrome: Bool { usesSystemRendering && renderingMode != .fullColor }
     private var rows: [WidgetCatalogSnapshot.Row] {
-        config?.visibleRows(at: date, capacity: capacity, smart: style.smartBundle) ?? []
+        config?.visibleRows(at: date, capacity: capacity, smart: style.smartBundle, familyID: familyID) ?? []
     }
     var body: some View {
         Group {
@@ -94,7 +106,8 @@ struct WidgetMakerContent: View {
             }.buttonStyle(.plain)
             #if os(iOS)
             if permitsActions && style.interactive, let id = row.habitID {
-                Button(intent: WidgetCompleteHabitIntent(habitID: id)) { Label("سجّل", systemImage: "checkmark").font(textFont(11, bold: true)) }.buttonStyle(.plain)
+                let actionTitle = row.habitStepTitle.map { "سجّل " + $0 } ?? "سجّل"
+                Button(intent: WidgetCompleteHabitIntent(habitID: id, step: row.habitStep ?? 0)) { Label(actionTitle, systemImage: "checkmark").font(textFont(11, bold: true)) }.buttonStyle(.plain)
             }
             #endif
         }

@@ -96,6 +96,88 @@ import XCTest
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "widget-saved-")).count, 1)
         app.terminate()
     }
+    func testWidgetMakerKeepsFamilyContentAndHabitAmountTogether() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light",
+                                 "MADAR_UI_NOW": "2026-10-15T20:00:00+03:00", "MADAR_UI_HABIT_FIXTURE": "showcase"]
+        app.launch(); open(app)
+
+        let medium = app.segmentedControls.buttons["متوسطة"]
+        reach(app, medium); medium.tap()
+        let habitsToday = app.buttons["widget-item-habitsToday"]
+        for _ in 0..<8 where !habitsToday.isOnScreen(in: app) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(habitsToday.isOnScreen(in: app), app.debugDescription); habitsToday.tapCentre()
+        let habitMenu = app.buttons["widget-pick-habit"]
+        for _ in 0..<8 where !habitMenu.isOnScreen(in: app) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(habitMenu.isOnScreen(in: app), app.debugDescription); habitMenu.tapCentre()
+        let water = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "widget-habit-")).firstMatch
+        XCTAssertTrue(water.waitForExistence(timeout: 5), app.debugDescription); water.tap()
+
+        let amount = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "المقدار:")).firstMatch
+        reach(app, amount); amount.tap()
+        let amountField = app.alerts.textFields["الكمية"]
+        XCTAssertTrue(amountField.waitForExistence(timeout: 5), app.debugDescription)
+        let current = amountField.value as? String ?? ""
+        amountField.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count) + "3")
+        app.alerts.buttons["احفظ المقدار"].tap()
+        XCTAssertTrue(amount.label.contains("٣ أكواب"), amount.label)
+
+        let small = app.segmentedControls.buttons["صغيرة"]
+        for _ in 0..<8 where !small.isOnScreen(in: app) { app.swipeDown(velocity: .slow) }
+        XCTAssertTrue(small.isOnScreen(in: app), app.debugDescription); small.tapCentre()
+        let prayer = app.buttons["widget-item-prayerNext"]
+        for _ in 0..<8 where !prayer.isOnScreen(in: app) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(prayer.isOnScreen(in: app), app.debugDescription); prayer.tapCentre()
+        XCTAssertTrue(prayer.isSelected, app.debugDescription)
+        for _ in 0..<8 where !medium.isOnScreen(in: app) { app.swipeDown(velocity: .slow) }
+        XCTAssertTrue(medium.isOnScreen(in: app), app.debugDescription); medium.tapCentre()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "المقدار:")).firstMatch.exists,
+                      "The chosen action amount stays with the medium-family selection.")
+        XCTAssertFalse(prayer.isSelected, "The small-family selection is isolated from medium.")
+        capture(app, "OR-17-widget-family-specific-L")
+        small.tap()
+        XCTAssertTrue(prayer.isSelected, "Returning to small restores its own selected content.")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "المقدار:")).firstMatch.exists,
+                       "The medium-family habit amount does not spill into the small-family editor.")
+        app.terminate()
+    }
+    func testWidgetMakerOffersAnExplicitMemoryOnlyAfterTheDiaryOptIn() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light",
+                                 "MADAR_UI_NOW": "2026-10-15T20:00:00+03:00", "MADAR_UI_DIARY_FIXTURE": "entryRoute"]
+        app.launch()
+        let customizeDiary = app.diaryDoor("diary-customize")
+        XCTAssertTrue(customizeDiary.waitForExistence(timeout: 20), app.debugDescription); customizeDiary.tap()
+        let search = app.textFields["diary-customize-search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10)); search.tap(); search.typeText("الودجات")
+        let optIn = app.switches["setting-notes.widgetContent"]
+        XCTAssertTrue(optIn.waitForExistence(timeout: 10), app.debugDescription)
+        if optIn.value as? String == "0" { optIn.tap() }
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: optIn)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 8), .completed, app.debugDescription)
+        app.buttons["diary-customize-back"].tap()
+
+        open(app)
+        let diaryLine = app.buttons["widget-item-diaryLine"]
+        for _ in 0..<8 where !diaryLine.isOnScreen(in: app) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(diaryLine.isOnScreen(in: app), app.debugDescription); diaryLine.tapCentre()
+        XCTAssertTrue(diaryLine.isSelected, app.debugDescription)
+        let picker = app.buttons["widget-pick-memory"]
+        for _ in 0..<8 where !picker.isOnScreen(in: app) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(picker.isOnScreen(in: app), app.debugDescription); picker.tapCentre()
+        let memory = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "widget-memory-")).firstMatch
+        XCTAssertTrue(memory.waitForExistence(timeout: 10), app.debugDescription)
+        let chosenLabel = memory.label
+        memory.tap()
+        let selectedMemory = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "ذكرى ")).firstMatch
+        reach(app, selectedMemory); XCTAssertTrue(selectedMemory.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(selectedMemory.label.contains("،"), selectedMemory.label)
+        XCTAssertTrue(chosenLabel.contains("،"), chosenLabel)
+        capture(app, "OR-17-widget-selected-memory-L")
+        app.terminate()
+    }
     func testNamedWidgetContentStyleRelaunchDeleteAndUndo() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -176,7 +258,13 @@ import XCTest
                                  "MADAR_UI_HABIT_FIXTURE": "showcase", "MADAR_UI_NOW": "2026-10-15T20:00:00+03:00", "MADAR_UI_THEME": "light"]
         app.launch(); open(app)
         let lobby = app.segmentedControls.buttons["البهو"]; reach(app, lobby); lobby.tap()
-        for id in ["prayerNext", "habitsToday"] { let item = app.buttons["widget-item-" + id]; reach(app, item); item.tap() }
+        for id in ["prayerNext", "habitsToday"] {
+            let item = app.buttons["widget-item-" + id]
+            for _ in 0..<8 where !item.isOnScreen(in: app) { app.swipeUp(velocity: .slow) }
+            XCTAssertTrue(item.isOnScreen(in: app), app.debugDescription)
+            item.tapCentre()
+            XCTAssertTrue(item.isSelected, "(id) should remain in the selected content for this size.\n\(app.debugDescription)")
+        }
         let glass = app.segmentedControls.buttons["زجاج"]; reach(app, glass); glass.tap()
         XCTAssertTrue(glass.isSelected)
         let name = app.textFields["widget-maker-name"]; name.tap(); name.typeText("زجاج يومي\n")

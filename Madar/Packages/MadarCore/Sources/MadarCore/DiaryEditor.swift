@@ -98,13 +98,14 @@ public enum DiaryEditorCommand: Codable, Equatable, Sendable {
             guard Set(value.keys) == ["id", "name", "familyID", "items", "style"], let id = uuid("id"),
                   let rawName = value["name"]?.string,
                   let family = value["familyID"]?.string, WidgetMakerStyle.familyIDs.contains(family),
-                  case .array(let values) = value["items"], !values.isEmpty, values.count <= 20,
+                  case .array(let values) = value["items"], !values.isEmpty,
+                  values.count <= 20 * (WidgetMakerStyle.familyIDs.count + 1) + WidgetMakerStyle.familyIDs.count,
                   let rawStyle = value["style"],
                   let style = try? JSONDecoder().decode(WidgetMakerStyle.self, from: JSONEncoder().encode(rawStyle)), style.isValid else { return nil }
             let title = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
             let items = values.compactMap(\.string)
             guard !title.isEmpty, title.count <= 80, items.count == values.count,
-                  Set(items).count == items.count, items.allSatisfy(WidgetMakerStyle.validItem) else { return nil }
+                  WidgetMakerStyle.validItems(items) else { return nil }
             return .saveWidget(id: id, name: title, familyID: family, items: items, style: style)
         case "widget.delete":
             guard Set(value.keys) == ["id"], let id = uuid("id") else { return nil }

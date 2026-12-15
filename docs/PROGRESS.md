@@ -1,6 +1,8 @@
-Owner: codex — 2026-12-15 — plan items 12–19
+Owner: codex — 2026-12-15 — plan items 18–19
 
-# Current work — 14 December 2026
+# Current work — 15 December 2026
+
+- **بند ١٧، الودجات — منجز.** لكل حجم اختياراته؛ اختيار الذكرى يتطلب موافقة اليوميات ويعرض التاريخين، وخطوة العادة تُضبط لكل ودجة. نُقلت المعاينة من الترويسة المثبتة إلى محتوى التمرير بعد أن غطت قائمة الاختيار. الدليل في التسليم الأحدث.
 
 - **طلب المالك: استكمال خطة المراجعة (14 ديسمبر).** استُكملت أجزاء إضافية بعد تسليم Claude؛ الجدول في «Request B» هو الحالة المعتمدة. بناء ١٠٣ رُفع سابقًا قبل هذا الاستكمال، ولم يُنشأ رفع ثانٍ لهذا الطلب.
 
@@ -387,9 +389,23 @@ M7 still needs owner-device/system acceptance, measured real-device Release perf
 | ١٤ | العادات | partial (Codex, 15 Dec): the weekly target still counts distinct selected days and explains what remains. Long-pressing a count/duration quick-log now offers a custom amount for this action only; an ordinary tap remains 1 unit or 15 minutes. `HabitsUITests` 30/30 and `WidgetMakerSnapshotTests` 10/10 passed on Marsa iPhone 17 / iOS 27.2 (`Madar/Artifacts/verify/requestB-14-habit-affected-classes-20261215.xcresult`); weekly-target copy tests passed 2/2 (`Madar/Artifacts/verify/requestB-14-habit-weekly-copy-20261215.xcresult`); isolated-store smoke passed (`Madar/Artifacts/verify/smoke-20261215-021611.png`). Custom-amount state: `Madar/Artifacts/verify/requestB-14-habit-shots/RequestB14-custom-quantity-L.png`. Still open: concurrent timers, pause/resume and recovery after app restart, reminder/completion comparison and optional lighter-week preview/restore, and a saved preferred tap amount. |
 | ١٥ | المحبرة | partial (Codex, 15 Dec): verified the collapsed «بين يديك» card's last-read date/chapter and saved benefit links; pace-based reading suggestion adapts to the selected time and estimates remaining sessions only from sufficient measured page data. Paper position correction, no-op save and undo restoration, plus EPUB saved-passage return passed. Existing quote search combines kept highlights and non-private page notes, filters by book/free-text query, rotates older benefits and excludes deleted/private/Turath sources. `MihbaraHomeUITests` 4/4, `MihbaraStandTests` 11/11 and `MihbaraQuoteSearchTests` 6/6 passed (21/21 on Marsa iPhone 17 / iOS 27.2; `Madar/Artifacts/verify/requestB-15-mihbara-final-20261215.xcresult`); isolated-store smoke passed (`Madar/Artifacts/verify/smoke-20261215-025321.png`). Remaining: direct paper-page correction does not create/correct a reading-session or linked-habit record; PDF resume after return was not exercised. No topic field is stored, and a dedicated benefit index remains outside the current Mihbara spec; free-text search is the available topic filter. |
 | ١٦ | السنة والأيام القادمة | منجز (Codex، ١٥ ديسمبر): يغطي الشهر الفارغ والتاريخين واختيار الشهر، وتفتح عناصر المذكرات والكتاب المنتهي والرحلة ووِرد/مراجعة القرآن والعادة واليوم الشخصي مصادرها ثم تعود للشهر. حذف مدخل المذكرات يزيل مقتطفه، وتعديل اليوم الشخصي يحفظه، والرحلة العابرة للشهر تظهر في شهري الوصول والعودة. صافي أحداث العادة يستبعد يومًا أُلغي بالتراجع. اجتازت واجهات `BahwYearUITests` مع `DiaryTravelIntegrationTests.testMonthTravelKeepsAnArrivalAndReturnInTheirOwnMonths`: ١٦/١٦ على iPhone 17، iOS 27.2 (`Madar/Artifacts/verify/requestB-16-year-verified-20261215.xcresult`). اختبار smoke بمخزن اصطناعي معزول اجتاز؛ لا تغيير مرئي جديد. |
-| ١٧ | الودجات | جزئي: القالب المحذوف لا يتحول بصمت إلى آخر، محتوى Maker حساس للخصوصية، خلفيات شاشة القفل شفافة وخطوة العادة مأخوذة من لقطة JSON؛ تخصيص مستقل لكل عائلة/ذكرى/مقدار لم يُنفّذ |
+| ١٧ | الودجات | done (Codex, 15 Dec): each widget family retains its own content; explicit diary-memory opt-in and selection include both calendars; habit quick-log amount is per widget and reaches the app through the inbox; Quran resume and Mihbara position use current routes. The pinned preview was moved into the scroll content so selectors remain reachable. `WidgetMakerUITests` + `RoomWidgetsUITests` 18/18; `WidgetMakerSnapshotTests` + `RoomWidgetSnapshotTests` 26/26; synthetic-store smoke passed on Marsa iPhone 17 / iOS 27.2. Evidence: `Madar/Artifacts/verify/requestB-17-widget-ui-final-20261215.xcresult`, `Madar/Artifacts/verify/requestB-17-widget-integration-final-20261215.xcresult`, `Madar/Artifacts/verify/smoke-20261215-053625.png`. |
 | ١٨ | تحسينات مشتركة واختبارها | جزئي عبر إصلاحات الهوية والخصوصية والإبطال، وتثبيت المواضع/التراجع في مسارات مختارة؛ لم تُقَس الاستجابة أو أداء الأرشيف والسجل، ولم يُراجع iPad |
 | ١٩ | استكمال الاقتراحات المعتمدة | لم يكتمل: لا خريطة سفر موثوقة أو ربط كامل بين الرحلة والمذكرات/المال/القراءة، ولا استكشاف الصور الاختياري أو معاينة كتاب السنة للطباعة |
+
+## Handover — استكمال البند ١٧، الودجات — 2026-12-15 — Codex
+
+**Works now.** لكل حجم محتوى مستقل محفوظ في القالب. الذاكرة لا تُختار إلا بعد تفعيل محتوى اليوميات، وتعرض المعاينة تاريخها الميلادي والهجري، ويشمل وصف زرها التاريخين لقارئ الشاشة. خطوة تسجيل العادة مخصصة للودجة وتصل إلى التطبيق عبر صندوق الوارد؛ لا تسجل الإضافة من الامتداد مباشرة. روابط «تابع جلستك» وموضع الكتاب الورقي تفتح المسارين الحاليين. صار المحرر يمرّر المعاينة مع المحتوى، ويبقي العنوان واختيار المكان مثبتين، بعد أن كانت الترويسة الطويلة تغطي قوائم الاختيار.
+
+**Verified.** `build-for-testing` نجح على iPhone 17 / iOS 27.2. صفا `WidgetMakerUITests` و`RoomWidgetsUITests`: ١٨/١٨ بلا فشل (`Madar/Artifacts/verify/requestB-17-widget-ui-final-20261215.xcresult`). اختبارات `WidgetMakerSnapshotTests` و`RoomWidgetSnapshotTests`: ٢٦/٢٦ (`Madar/Artifacts/verify/requestB-17-widget-integration-final-20261215.xcresult`). تشغيل smoke بمخزن اصطناعي معزول نجح (`Madar/Artifacts/verify/smoke-20261215-053625.png`). اختبارات الحزم في هذا البند: MadarCore ٣٥٣/٣٥٣، MadarSnapshots ٥/٥، MadarCommands ٣/٣.
+
+**Differences left.** اختلاف مرئي مقصود عن مرجع `docs/HANDOFF/screens/quran/09-R18-Widgets.jpg`: أزيل تثبيت المعاينة الطويلة لتظل قوائم العادة والذكرى قابلة للوصول. قبل: `OR-17-debug-habit-menu` في `requestB-17-widget-menu-debug-20261215.xcresult`؛ بعد: `OR-17-widget-family-specific-L` و`OR-17-widget-selected-memory-L` في حزمة اختبار الواجهة. لم يُعتمد بصريًا من المالك.
+
+**Not verified.** لم تُضف ودجة فعليًا إلى شاشة iPhone/iPad عبر معرض النظام، ولم يُختبر عرض الصانع على iPad أو قبول المالك. ذلك ضمن اختبار iPad للبند ١٨ وما بعده.
+
+**Next.** البند ١٨: اختبار الاستجابة والآيباد ومراجعة الأداء بالقدر القابل للإثبات؛ ثم البند ١٩: الاقتراحات المتبقية.
+
+**Model/effort.** غير مكشوف. **Usage.** أحدث snapshot مقروء بعد البند ١٧: ٣٢٪ خمس ساعات، ٧٩٪ أسبوعيًا.
 
 ## Handover — مراجعة Codex وتنظيف القرص — 2026-12-14 (ليلًا) — Claude
 
@@ -418,187 +434,3 @@ M7 still needs owner-device/system acceptance, measured real-device Release perf
 **Next.** يلزم استكمال البنود القابلة للتنفيذ بعد حسم قواعد التقدير والتوقيت والتخصيص، ثم اختبار الواجهات/الآيباد وإصدار البناء الوحيد التالي للطلب عند اكتمال النطاق المسموح. لا يُعاد رفع ١٠٣.
 
 **Model/effort.** Codex: غير مكشوف؛ Astra reviewer: Astra 6.3 Medium، راجع مسارات المال واكتشف العيوب التي أصلحت واختبرتها هنا؛ لم أطلب مراجعة إضافية عند بلوغ احتياطي الاستخدام. الجهد: غير مكشوف. **Usage.** آخر قراءة: ٩٥٪ مستهلك في الخمس ساعات، ٧٤٪ أسبوعيًا؛ ٥٪ متبقٍ، الرصيد المدفوع صفر، لم أستخدم إعادة الضبط.
-
-## Handover — البنود ١ و٢ و٤ و٨ و١١ (جزئيًا) — 2026-12-14 — Claude
-
-**Works now (بناء ١٠٣).** انظر حالة كل بند في جدول «Request B». أهمها: لمس سطر عادي يعدّله في مكانه مع حفظ عند كل حد؛ التاجر بعد ثلاث تصنيفات يدوية متطابقة تُسجَّل رابعته تلقائيًا بشارة «تلقائي» (يوقفه تصحيح، ومفتاح «سجّل المتكرر تلقائيًا»)؛ تفاصيل رقم أجنبي تعرض السعر الذي كوّنه؛ المقارنة بالأيام نفسها؛ الاسترداد تحت تاجر الشراء.
-
-**Verified.** MadarMoney ٣٥٥/٣٥٥؛ MadarCommands ٤٢٦ منها ٤٢٥ نجحت (الفاشل `PDFBookTextReaderTests` e5rt، يفشل على HEAD النظيف)؛ MadarData ١٩٧/١٩٧؛ MadarTests (MoneyAnalysis/Phase3/Log/DiaryLineCorrection/DiaryExport) ٢٧ بلا فشل؛ واجهة iPhone 17 (تقارير المساعدين): MoneyExpense ٩، DiaryRevision ٥، DiaryBatchC ٧ نجحت؛ بناء MadarMac نجح.
-**الفاشل/غير المُتحقَّق:** `DiaryEditorUITests.testSavedMediaPlaybackTranscriptCorrectionAndFilePreview` يفشل أيضًا على HEAD؛ `MoneyBudgetUITests/testStampLiftAndRelaunch` و`MoneyPhase3UITests/testMovementDetailShowsForeignFiguresAndFees` فشلا في الملاحة قبل الشاشة المعدّلة (لم يُقارَنا بـHEAD)؛ و`MoneyMessagesUITests` ثلاثة اختبارات. كلها من عائلة «عنصر غير قابل للنقر/غير موجود» التي ظهرت بعد تغيّر ما في بيئة الجهاز؛ لم تُشخَّص.
-**قرارات للمالك:** قيمة جديدة `auto` في `categorySource` (نسخة قديمة تستعيد نسخة فيها `auto` ترفضها)؛ نسخ `settings-schema.json` بين `Specification` و`docs/HANDOFF` متباعدة منذ قبل التعديل (`check-review-contracts.py` يفشل).
-
-**Delivery.** بناء ١٠٣ (iOS وMac) رُفع إلى TestFlight الداخلي ("Upload succeeded" في السجلين) من `3350a268`؛ فشل الرفع الأول لأن القرص امتلأ (٢٢٢ ميغابايت متاحة) فأُخليت ١٦ غيغابايت من مجلدات بناء مؤقتة وأُعيد الرفع. امتلاء القرص قد يكون جزءًا من فشل اختبارات الواجهة الغريبة؛ أعد تشغيلها الآن بعد التفريغ قبل التشخيص.
-
-**أين توقفت (١٤ ديسمبر).** بعد رفع ١٠٣ حاولت إعادة تشغيل `MoneyMessagesUITests` بعد تفريغ القرص لاختبار فرضية «القرص الممتلئ سبب فشل الواجهة الغريب». لم أحصل على نتيجة: (١) ظهرت في شجرة العمل تعديلات غير ملتزم بها لم أكتبها أنا ولا مساعدي (`BahwYearView`، `AppDiaryExportService`، `DiaryExportView`، `MihbaraQuoteSearch`، `MihbaraShelves`، اختبارات BahwYear/DiaryExport/WidgetMaker) وهي تكسر البناء (`BahwYearView.swift:753`)؛ لم ألمسها ولم أرجعها وأكد المالك (١٤ ديسمبر) أنها تعديلات Codex الجاري العمل عليها، فلا تُلتزم ولا تُرجع ولا تُستبدل؛ (٢) محاولة البناء من نسخة نظيفة `git archive` فشلت بـ«HabitReading غير موجود» (بينما نجحت الأرشفة من نسخة مماثلة للبناء ١٠٣)، ولم أشخّص ذلك. فالفرضية غير مُختبَرة، وبناء ١٠٣ سليم لأنه أُرشف من commit نظيف.
-
-**Next.** حالة ١٢–١٩ بعد دفع Codex (`090d7d97`، ١٤ ديسمبر): ١٢–١٨ جزئية و١٩ لم يكتمل، والتفاصيل في جدول «Request B» أعلاه؛ لم يعد أي منها «لم يبدأ». يبقى في ١: Return/لصق/تجميع/وسائط؛ وفي ٤: الغلاف والعودة؛ و١٠: «تقديري» (قرار نموذج بيانات). أعد أولًا اختبارات الواجهة التي فشلت بـ«غير قابل للنقر»، على شجرة نظيفة بعد تفريغ القرص.
-
-**Model/effort.** claude-sonnet-5-5 وثلاثة مساعدي Opus.
-
-## Handover — البنود الموقوفة ٣ و٥ — 2026-12-14 — Claude
-
-**Works now.** بند ٥: `#رمضان` يعطي وسمًا واحدًا فقط (الوسوم والمشاريع المعروفة تُقرأ قبل قواعد التاريخ)، و«#» وحدها لا تجد شيئًا، ومشروع باسم شهر يُقرأ مشروعًا؛ هامش بتاريخ سنة أخرى يُصدَّر مع يومَيه عند تفعيل الهوامش. بند ٣: تعديل النص المعروض لمدخل Day One يُطبَّق فرقه فقط على الماركداون المخزّن (لا تسقط علامات الصور ولا العناوين)، في المحررات الثلاثة؛ سطر عادي أُعطي خطًا عريضًا صار ماركداون.
-
-**Verified.** MadarCore ٣٥٠/٣٥٠؛ MadarCommands ٤١٩ منها ٤١٨ نجحت؛ MadarTests للتصدير والمراجعات ٩ بلا فشل؛ iPhone 17: DiaryFront ٧ + DiaryHomeToday ٧ بلا فشل؛ بناء MadarMac نجح.
-**الفاشل:** `PDFBookTextReaderTests.mixedDocumentPreservesOriginalTextAndRecognizesArabicImageOnDevice` (خطأ Vision/CoreML `e5rt`) يفشل **على HEAD النظيف أيضًا** بعد أن نجح في الصباح نفسه؛ بيئة الجهاز لا الكود. يشبه ذلك فشل `MoneyMessagesUITests` الثلاثة: كلاهما بدأ بعد تغيّر ما في بيئة الجهاز، ولم يُفسَّر بعد.
-
-**Next.** بنود الجدول «لم يبدأ»، وخاصة ١ و٢ و٨؛ و«سطور الأقسام» وملخص التصدير من بند ٥.
-
-**Model/effort.** claude-sonnet-5-5 ومساعد Opus. **Usage.** أسبوعي ≈٨٨٪.
-
-## Handover — الطلب الثاني (خطة المراجعة): بند ٠ وبنود المال ٦ و٧ و٩ و١٠ — 2026-12-14 — Claude
-
-**الحالة:** أُنجز جزء من الخطة فقط، لأن الحد الأسبوعي للاستخدام بلغ نحو ٨٤٪ (الاحتياطي ٥٪)؛ كل ما لم يُنفَّذ مسجّل في جدول «Request B» أعلاه بحالة «لم يبدأ». البناء ١٠١ يحمل المنجز.
-
-**Works now.** بند ٠: سبب لكل مرفق ناقص («مدار» لا تكتب «لم تصل مع الاستيراد» عامة)، استعادة من تصدير Day One أشمل أو من مكتبة الصور بعد التحقق أن الملف يُفتح، لا استبدال لملف سليم ولا إحياء لمحذوف، فحص أرشيف قابل للإيقاف والاستئناف، شاشة «استكمال المرفقات» من شاشة الاستيراد. بنود ٦/٧/٩/١٠: انظر صف `docs/DECISIONS.md` المؤرخ ١٤ ديسمبر.
-
-**Verified.** `swift test`: MadarCommands ٤١٦ في ٥٧ مجموعة، MadarMoney ٣٤٧ في ٥٠، MadarCore ٣٤٣ في ٤٢ (تقارير المساعدين، وأعدت أنا تشغيل MadarCommands بعد التعديلات)؛ بناء iOS وMac (`MadarMac`) نجح؛ واجهة iPhone 17: DiaryFront ٧، DiaryHomeToday ٧، DiaryPhotoVoice ٣، DiaryHub ٣ (١ متخطّى)، MoneyExpense ٩، DiaryDayOneImport ١ — صفر فشل. مراجعة مستقلة (Opus) للمحرك المالي ومسار الاستعادة: لا ملاحظة حرجة/عالية؛ أُصلحت ثلاث متوسطة (تقسيم لرحلة بلا عملة، سجل الفحص التالف يُنقل ولا يُمحى).
-
-**Differences left / Not verified.**
-- `MoneyMessagesUITests`: ثلاثة اختبارات (`testDeleteFailureShowsDeleteMessageAndKeepsDraftForRetry`، `testPasteOverFiveHundredMessagesIsRejectedWithoutPartialImport`، `testClearDraftsStatementAndLookAreDecidedHere`) تفشل بـ«العنصر غير قابل للنقر» **حتى على d33a3309 النظيف** (فُحص بإخفاء كل تغييراتي) بينما نجحت صباح ١٤ ديسمبر؛ الزر ظاهر في اللقطة. السبب غير معروف؛ زر اللصق عنصر نظام (`PasteButton`) وقد يكون تغيّرًا في المحاكي/النظام. لم يُحلّ.
-- راجع الأسطر المتبقية: المراجعة المستقلة (٢) مسودة تالفة بلا حذف من الصف (تبقى «أعد الفحص» فقط)، (٣) ربط الاسترداد بعد `adoptReading`، (٤) فحص الصحة أثناء قفل الجهاز قد يسمّي ملفًا سليمًا «لا يُفتح» (لا يضيع ملف: الاستعادة تعيد التحقق).
-- لم تُنفَّذ البنود ١–٥ و٨ و١١–١٩ (المذكرات الأكبر، تعلّم التاجر، التفسير، اللوبي، القرآن، العادات، المحبرة، السنة، الودجات، التحسينات المشتركة).
-
-**Next.** الأولوية عند توفر الاستخدام: ٣ (بنية Day One عند التصحيح) و٥ (بحث `#`) لأنهما يحميان بيانات المالك، ثم ١ و٢، ثم ٨، ثم بقية الخطة. أصلح فشل `MoneyMessagesUITests` أولًا إن بقي.
-
-**Model/effort.** claude-sonnet-5-5 (الرئيسي) ومساعدان ومراجع Opus (المستوى غير ظاهر). **Usage.** أسبوعي ≈٨٤٪ عند آخر قراءة.
-
-## Handover — تنفيذ مسار استعادة سونيت (وارد المصاريف، دقة الرسائل، المذكرات، السفر، حماية البيانات) — 2026-12-14 — Claude
-
-**الحالة: مكتمل ومُتحقَّق، بناء ١٠٠ (يُرفع مرة واحدة).** الطلب الثاني للمالك (خطة المراجعة ذات العشرين بندًا في `output/madar-review-02/`) لم يبدأ تنفيذه بعد ويأتي بعد هذا التسليم.
-
-**Works now.**
-- **المحلل** (`BankMessages.swift`): ذيول البطاقة/الحساب لا تُقرأ مبالغ (مع حماية «بطاقة 2000 ريال» و«• 150 ريال»)، QR ريال قطري فقط بسياق قطري أو كسر عشري، عملات وأسماء جديدة، المبلغ قبل وسمه يُقرأ، المزوّد (تمارا/تابي) لا يُفترض بلا دليل، إشعار الرصيد وحده ليس عملية.
-- **محرك المال**: كشف بعملة غير عملة البطاقة يُرفض؛ القسط يُربط تلقائيًا فقط بمزوّد وقسط واحد مطابق، وإلا يبقى للمراجعة مع اختيار القسط؛ دفعة استُعملت (حتى لاستحقاق محذوف) لا تغلق ثانيًا؛ `MoneyDraftRecheck` قراءة فقط.
-- **وارد المصاريف** على طريقة ماي دريم: ملخص «للمراجعة، N» ← اعتماد جماعي ← كشوف ← مسودات بإجراء رئيسي واحد (اعتمد كفئة مقترحة، أو «غيّر»)، التفاصيل مطوية، لا نافذة تلقائية عند الفتح (قرار المالك: عدّاد هادئ)، «ريال» بلا كود تُسأل عنها، تصنيف حديث بنقرة في «سجّل مصروفًا»، تنبيه تكرار محتمل.
-- **المذكرات**: مرفق غير متاح لا يُسقَط (بطاقة مع إعادة محاولة)، فيديو بمشغّل داخلي، ذكرى بصورة في أعلى الصفحة الرئيسية، إضافة صورة/صوت/نص لأي يوم قديم («أضف إلى يوم …»، ويظهر «أُضيف في …»)، المعرض الموحّد لصور اليوم محفوظ.
-- **السفر**: لا طلب إذن موقع تلقائيًا؛ حالات الموقع (لم يُسأل/مرفوض/يتحقق/وُجد/لا مدينة/فشل) وحداثة القراءة؛ مدخل «الموقع والسفر» يظهر متى لم يكن الهاتف في مدينته بقراءة سليمة، فيشرح لماذا لا يوجد سؤال.
-- **حماية البيانات**: `MediaCloudTier` لا يحذف ملفًا سليمًا؛ إعادة إرسال بعد التراجع لا تكرر؛ استيراد Day One يستأنف المرفقات الناقصة ويتراجع دون محو تعديلات المالك اللاحقة (سبعة ملاحظات مراجعة مستقلة صُلحت باختبارات تفشل أولًا).
-- **النسخ الاحتياطي**: `mediaLost`/`mediaCloudOnly` ظاهرة في الإعدادات.
-- الاختصارات `IngestBankMessage`/`LogExpense`: نجاح صامت.
-
-**Verified (أوامر فعلية، ١٤ ديسمبر).** `swift test`: MadarMoney ٣٣٢ في ٤٩ مجموعة، MadarCommands ٣٩٣ في ٥٥ (ثمانية تشغيلات متتالية لمجموعات DayOne بلا فشل بعد إصلاح الاختبار المتقلّب: كان يختار أول مدخل بترتيب غير مضمون)، MadarData ١٩٧ في ٣٠. اختبارات الواجهة (iPhone 17): MoneyMessagesUITests ٨ (٢ متخطّاة لبيانات المالك)، MoneyRulesUITests ١، MoneyExpenseUITests ٩، BahwLobbyUITests ٢٢، MoneyTravelUITests ٨، DiaryFront ٧، DiaryHomeToday ٧، DiaryHub ٣، DiaryPhotoVoice ٣، DiaryWindow ٢٢، DiaryDayOneImport ١ — صفر فشل. `verify-smoke.sh` نجح. `git diff --check` نظيف.
-- **اكتشاف**: فشل `MoneyExpenseUITests/testFirstExpenseAddsAccountAndKeepsTheDraft` سببه مدخل السفر الدائم في اللوبي (تقسيم الملفات أثبت ذلك؛ على HEAD النظيف ينجح). صار المدخل يختفي حين تكون القراءة سليمة داخل المدينة؛ السبب الدقيق لعدم قابلية النقر لم يُفسَّر بعد (أي عنصر دائم جديد في اللوبي قد يعيد المشكلة).
-
-**Differences left / Not verified.**
-- لم يُنفَّذ: تقدير/تقسيم تصدير PortableExport (٥١٢ ميغابايت)، ملاحظة واجهة لكشف بطاقة بعملة أجنبية بلا حساب مرتبط (يظهر سبب خاطئ)، «١ ٥٠٠ SAR» بفاصل مسافة، تغذية الصفحة الرئيسية بالأشهر وiPad، عارض صور+فيديو متصل، مفتاح `core.travelKm`، المصدر المكتشف مقابل المختار، عملة الرحلة QAR، اختبارات يوم الحد للسفر والرجوع عن `startTrip`، فصل OTP/إعلان، تراجع حذف/تجاهل مسودة، واجهة حل «نفس العملية؟»، تصحيح مبلغ مسودة، اختبار واجهة لمنتقي القسط.
-- لم تُشغَّل: PadLayoutUITests، `check-review-contracts.py`/`check-shipping-sources.py`، فحص بصري بلقطات للوارد والمذكرات، سيناريو شراء قطر أثناء تحرير مذكرة.
-
-**Next.** تنفيذ طلب المالك الثاني (الخطة ذات العشرين بندًا): بند ٠ أولًا (مرفقات Day One: مساعد التحقيق سلّم تقريرًا ومسوّدات في `scratchpad/h7-draft/` خارج المستودع، ينتظر GO)، ثم المذكرات، ثم المال، إلخ.
-
-**Model/effort.** claude-sonnet-5-5 (الرئيسي)، مساعدون ومراجعان مستقلان opus (المستوى غير ظاهر). **Usage.** ٥ ساعات ≈١٦٪، أسبوعي ≈٧٢٪ عند آخر قراءة.
-
-## Handover — تقرير المذكرات والمال والسفر — 2026-12-13 — Codex
-
-**Works now.** [تقرير التنفيذ لسونيت](plans/madar-sonnet-recovery.md) مع أسباب محتملة وأمثلة وخطة تحقق.
-**Verified.** Source links, demo 9 checks per width, core 69 passed, flows 19/23. See report for failing probes and pending rooms/pad results.
-**Differences left.** Recommendations only. No product changes.
-**Not verified.** No owner device or live automation. Read-only SMS sample reviewed locally.
-**Next.** Sonnet to reproduce with synthetic inputs and implement the agreed flows.
-**Model/effort.** Codex and two read-only helpers, model and effort not exposed.
-**Usage.** Remaining at final check, five hours 7%, weekly 85%.
-
-## Handover — جولة «سموث» (ضغطة واحدة) والتناقضات — 2026-12-11 — Claude
-
-**Works now.**
-- البناء ٩٨ (التصميم الختامي للمذكرات) أُرشف من نسخة نظيفة للتغييرات المحفوظة `1c22b125`، ورُفع للآيفون والماك («Upload succeeded» في `Artifacts/OWNER-TestFlight-98`). دُفع `main`.
-- تفاصيل هذه الجولة في صف ٢٠٢٦-١٢-١٠ «جولة سموث» في `docs/DECISIONS.md`. أبرزها:
-  - **العادات:** اسم العادة يسجّلها بضغطة. السلسلة والخرزات تفتح القصة (`habit-story-open-<id>`).
-  - **المال:**
-    - اختيار الفئة في قائمة الفرز يصنّف الحركة ويعتمدها معًا، وتظهر الفئة المعتادة للتاجر أولًا.
-    - الحذف بلا سؤال.
-    - زر «انقل» مثبّت فوق لوحة المفاتيح.
-    - سطور المظاريف في الرئيسية تفتح المظروف.
-  - **المذكرات:**
-    - زرا المايك والصورة في شريط اليوم.
-    - أسهم لليوم السابق والتالي.
-    - «العودة إلى اليوم» من البحث تخرج إلى صفحة اليوم.
-    - الهامش.
-  - **غيرها:**
-    - رسائل القفل صارت «غير جاهزة بعد».
-    - أقسام البهو.
-    - زر إضافة كتاب واحد.
-    - «آخر سنة» في سجل القرآن.
-    - أهداف لمس ٤٤ نقطة.
-
-**Verified.**
-- بناء التطبيق (iPhone 17، iOS 27.2) نجح بكل التغييرات.
-- الجولة الأولى: ١٤٦ اختبار واجهة في ١٥ مجموعة (`Artifacts/round-smooth-full-2221.xcresult`)، فشل منها ١٨.
-- أُصلح ما يخص هذه الجولة:
-  - اختبارات العادات تفتح القصة من زرها الجديد.
-  - قائمة الفرز رجعت لترتيبها الأصلي.
-  - زر حفظ التعديل رجع لمكانه.
-- الإعادة (`Artifacts/round-smooth-rerun-2333.xcresult`): ٧٧ اختبارًا، فشل منها ٦. نجحت كلها في HabitsUITests وHabitsOwnerTrial وBahwLobby وMoneyLog.
-- الستة الباقية تفشل كذلك على النسخة الأصلية `1c22b125` قبل الجولة (تشغيل منفصل: ٥ من ٥ فشلت)، فهي سابقة:
-  - `MoneyCardsUITests.testInterestEstimateUsesSelectedNumerals`
-  - `MoneyCashbackUITests.testJarMonthsSwitchAndRate`
-  - ثلاثة في `MoneyMessagesUITests`: المسودات لا تظهر من التركيبة أو عددها ٣ لا ٦
-  - اختبار التصنيف المحدّث: في الجولة الأولى غادرت المسودة القائمة بعد الإعادة كما يُتوقع، ثم فشل في الإعادة عند إيجاد المسودة نفسها، كبقية اختبارات تركيبة الرسائل.
-
-**Differences left.**
-- تركيبة `messages` في اختبارات المال غير مستقرة قبل هذه الجولة؛ تحتاج تشخيصًا مستقلًا.
-- لم يُختبر في الواجهة: زرا المايك والصورة في شريط اليوم، وأسهم اليوم السابق والتالي.
-
-**Not verified.**
-- لا لقطات (تغييرات تدفق ونص).
-- لا تجربة على جهاز المالك.
-
-**Next.**
-- تشخيص تركيبة `messages` واختبارَي البطاقات والاسترداد.
-- في الأفكار: «أتممته كاملًا» للمراجعة في القرآن يحتاج تغييرًا في المحرك.
-
-**Model/effort.** claude-opus-5-5، effort: not exposed. مساعدون (sonnet) فحصوا ونفّذوا في ملفات منفصلة، وراجعتُ كل تعديل وأعدتُ البناء والاختبار.
-
-**Usage.** الخمس ساعات: ٨٢٪ مستهلك. الأسبوعي: ٦٥٪ مستهلك.
-
-## Handover — تصميم ختامي للمذكرات (الأرشيف الثلاثي، كل السنين، الصورة الناقصة، حذف النيّة) — 2026-12-10 — Claude
-
-**Works now.**
-- الأرشيف: شريط «السنين / الخط / الصور» مع زر «الرسائل» بجانب العنوان. التبويب الأخير يُحفظ في `diary.archive.view`، وهي حالة عرض فقط.
-  - «السنين»: شرائح السنوات، ثم ١٢ شهرًا، ثم ورقة الشهر مع «كل شهور السنة».
-  - «الخط»: كل الأيام تحت عناوين سنين ثابتة، ومزلاج سنين على الحافة (`DiaryYearRail`).
-  - «الصور»: جدار مربعات مقسّم بالشهور، مع قفز للسنة.
-- البيت (اختيار المالك ١: الحالي محسّن):
-  - «في مثل هذا اليوم» في الأعلى بكل السنين: ثلاث سنوات ثم «كل السنين (ن)».
-  - بعده الأيام الماضية.
-  - بعده «التقويم» (`DiaryHomeMonthBrowser`) بأسهم لأي شهر وأي سنة. اسم الشهر يفتح الأرشيف عند ذلك الشهر.
-- صفحة اليوم:
-  - عنوان الفترة صار «بعد الظهر» ثم «الأذان ١١:٤٦ ص»، وعمود الأوقات تحته فارغ.
-  - القيد الذي فيه صورة بلا نص يعرض وقته على الصورة نفسها.
-- المرفق الناقص:
-  - النص صار «صورة لم تصل مع الاستيراد».
-  - زر «ابحث عنها في صورك» يعرض صور المكتبة في حدود ١٢ ساعة من وقت القيد، الأقرب أولًا.
-  - الاختيار يملأ الصف نفسه بالأمر `diary.fillMissingMedia` (١٢٨٠ نقطة، JPEG بجودة ٠٫٦٠) ويبقي مفتاح داي ون، فلا تتكرر الصورة عند استيراد جديد.
-  - الاستيراد السابق لم يُلمس.
-- النيّة:
-  - أُزيلت من كل واجهات المذكرات ومن الودجات والإشعارات والبحث والتصدير والإعدادات.
-  - `diary.wipeIntentions` يعمل مرة واحدة لكل جهاز، محروسًا بالمفتاح `sys.niyyaWipe.2026-12-10`: يحوّل كل صف `Niyya` إلى محذوف ويمسح كلماته. لا يرسل الأمر أصلًا إن لم يوجد ما يُمسح.
-  - النموذج باقٍ لأن مخطط CloudKit في Production لا يقبل حذفه.
-
-**Verified.**
-- `swift test`: MadarCore ٣٤٣ نجحت؛ MadarCommands ٣٦٢ نجحت، منها `DiaryMissingMediaFillTests` (٣) و`DiaryIntentionWipeTests`.
-- بناء التطبيق على iPhone 17 (iOS 27.2) نجح، وكذلك بناء `MadarMac`.
-- اختبارات الواجهة:
-  - الجولة الأولى: ٦٥ اختبارًا في ١١ مجموعة (`Artifacts/diary-redesign-2122.xcresult`)، فشل منها ٤.
-  - أُصلحت الأربعة:
-    - رسالة الصورة الناقصة.
-    - اليوم المستقبلي في التقويم صار أسفل الصفحة.
-    - أمر مسح النيّة الفارغ كان يعيد تحميل الغرف عند الإقلاع، فكسر اختبار فشل القراءة.
-    - زر «الرسائل» يبقى ظاهرًا وهو مختار.
-  - الإعادة على المجموعات المتأثرة (Front وToday وWindow وLetters): ٣١ من ٣١ نجحت (`Artifacts/diary-redesign-rerun-2146.xcresult`).
-- مراجعة مركّزة لمسح النيّة، لأنه يحذف بيانات: يمر مرة واحدة، ولا يلمس جداول أخرى، وتكراره لا يغيّر شيئًا.
-
-**Differences left.**
-- `DiaryHubUITests` لم تُعَد بعد تغيير زر «الرسائل» الأخير. اختبارات الرسائل التي تستخدمه نجحت.
-- `DayOneImportHandler.swift:461` ما زال يقرأ `Niyya`، وهذا غير ضار بعد المسح.
-
-**Not verified.**
-- لا لقطات جديدة غير لقطات الاختبارات.
-- لا تجربة على جهاز المالك لاقتراح الصور من مكتبته الحقيقية: في المحاكي لا توجد صور قريبة من التواريخ.
-
-**Next.**
-- رأي المالك في البيت والأرشيف على البناء ٩٨.
-
-**Model/effort.** claude-opus-5-5، effort: not exposed. وكيل مساعد أزال النيّة، ثم راجعتُ عمله وأعدتُ التحقق.
-
-**Usage.** not exposed.

@@ -51,8 +51,26 @@ import MadarInbox
         let style = try JSONDecoder().decode(MadarCore.JSONValue.self, from: JSONEncoder().encode(WidgetMakerStyle()))
         let valid: [String: MadarCore.JSONValue] = ["id": .string(UUID().uuidString), "name": .string("ودجتي"), "familyID": .string("medium"), "items": .array([.string("prayerNext")]), "style": style]
         #expect(DiaryEditorCommand.parse("widget.save", valid) != nil)
+        let selectedPerFamily = [
+            WidgetMakerStyle.familyScopedItem("small", WidgetMakerStyle.familyScopeMarker),
+            WidgetMakerStyle.familyScopedItem("small", "prayerNext"),
+            WidgetMakerStyle.familyScopedItem("medium", WidgetMakerStyle.familyScopeMarker),
+            WidgetMakerStyle.familyScopedItem("medium", WidgetMakerStyle.habitItem(id: UUID(), step: 3))
+        ]
+        #expect(DiaryEditorCommand.parse("widget.save", valid.merging(["items": .array(selectedPerFamily.map(MadarCore.JSONValue.string))]) { $1 }) != nil)
         for patch: [String: MadarCore.JSONValue] in [["items": .array([])], ["name": .string(" ")], ["items": .array([.string("unknown")])], ["items": .array([.string("prayerNext"), .string("prayerNext")])], ["familyID": .string("huge")]] {
             #expect(DiaryEditorCommand.parse("widget.save", valid.merging(patch) { $1 }) == nil)
+        }
+        let habitID = UUID()
+        for invalidItems in [
+            [WidgetMakerStyle.familyScopedItem("tiny", "prayerNext")],
+            [WidgetMakerStyle.familyScopedItem("small", "unknown")],
+            [WidgetMakerStyle.familyScopedItem("small", "prayerNext")],
+            [WidgetMakerStyle.familyScopedItem("small", WidgetMakerStyle.familyScopeMarker),
+             WidgetMakerStyle.familyScopedItem("small", WidgetMakerStyle.habitItem(id: habitID)),
+             WidgetMakerStyle.familyScopedItem("small", WidgetMakerStyle.habitItem(id: habitID, step: 3))]
+        ] {
+            #expect(DiaryEditorCommand.parse("widget.save", valid.merging(["items": .array(invalidItems.map(MadarCore.JSONValue.string))]) { $1 }) == nil)
         }
         #expect(CommandBus.appOnlyCommandNames.contains("widget.save"))
         #expect(CommandBus.appOnlyCommandNames.contains("widget.delete"))

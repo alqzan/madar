@@ -18,9 +18,13 @@ public struct WidgetCatalogSnapshot: Codable, Sendable, Equatable {
         public var preferredFrom: Date? = nil
         public var preferredUntil: Date? = nil
         public var habitID: UUID?
-        public init(id: String, title: String, value: String, detail: String = "", secondDate: String = "", glyph: String, route: String, share: Double? = nil, targetDate: Date? = nil, money: Bool = false, habitID: UUID? = nil) {
+        public var habitStep: Int?
+        public var habitStepTitle: String?
+        public var familyID: String? = nil
+        public init(id: String, title: String, value: String, detail: String = "", secondDate: String = "", glyph: String, route: String, share: Double? = nil, targetDate: Date? = nil, money: Bool = false, habitID: UUID? = nil, habitStep: Int? = nil, habitStepTitle: String? = nil, familyID: String? = nil) {
             self.id = id; self.title = title; self.value = value; self.detail = detail; self.secondDate = secondDate
             self.glyph = glyph; self.route = route; self.share = share; self.targetDate = targetDate; self.money = money; self.habitID = habitID
+            self.habitStep = habitStep; self.habitStepTitle = habitStepTitle; self.familyID = familyID
         }
     }
     public struct Config: Codable, Sendable, Equatable, Identifiable {
@@ -56,13 +60,14 @@ public struct WidgetCatalogSnapshot: Codable, Sendable, Equatable {
 
 extension WidgetCatalogSnapshot.Config {
     /// Timed suggestions move into focus only during their app-derived window; ties keep saved priority.
-    public func visibleRows(at date: Date, capacity: Int, smart: Bool) -> [WidgetCatalogSnapshot.Row] {
-        guard smart else { return Array(rows.prefix(max(0, capacity))) }
+    public func visibleRows(at date: Date, capacity: Int, smart: Bool, familyID: String? = nil) -> [WidgetCatalogSnapshot.Row] {
+        let familyRows = familyID.map { family in rows.filter { $0.familyID == nil || $0.familyID == family } } ?? rows
+        guard smart else { return Array(familyRows.prefix(max(0, capacity))) }
         func rank(_ row: WidgetCatalogSnapshot.Row) -> Int {
             if let start = row.preferredFrom, let end = row.preferredUntil, date >= start && date < end { return 0 }
             return row.targetDate.map { $0 > date ? 1 : 2 } ?? 2
         }
-        return Array(rows.enumerated().sorted { a, b in
+        return Array(familyRows.enumerated().sorted { a, b in
             let x = rank(a.element), y = rank(b.element)
             if x != y { return x < y }
             if x == 1, let x = a.element.targetDate, let y = b.element.targetDate, x != y { return x < y }

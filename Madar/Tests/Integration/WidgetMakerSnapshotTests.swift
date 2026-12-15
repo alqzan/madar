@@ -164,24 +164,23 @@ import MadarInbox
         policy.measure = "count"; policy.target = 2; policy.unit = "كوب"; context.insert(policy)
         try context.save()
 
-        var draft = WidgetMakerDraft(); draft.name = "مائي"; draft.items = ["habit:" + habit.id.uuidString]
+        var draft = WidgetMakerDraft(); draft.name = "مائي"; draft.items = [WidgetMakerStyle.habitItem(id: habit.id, step: 3)]
         try await app.saveWidget(draft)
         try app.publishSnapshotNow(at: now)
         let published = try XCTUnwrap(app.snapshotStore.read(WidgetCatalogSnapshot.valuesName, as: WidgetCatalogSnapshot.self, now: now))
         let publishedRow = try XCTUnwrap(published.payload.configs.first?.rows.first)
         XCTAssertEqual(publishedRow.habitID, habit.id)
+        XCTAssertEqual(publishedRow.habitStep, 3)
+        XCTAssertEqual(publishedRow.habitStepTitle, "٣ أكواب")
         XCTAssertEqual(try HabitRepository(context: ModelContext(container)).readings(at: now).first?.summary.current?.value, 0)
 
-        var chosenStep = try XCTUnwrap(app.snapshotStore.read(HabitShortcutSnapshot.name, as: HabitShortcutSnapshot.self, now: now))
+        let chosenStep = try XCTUnwrap(app.snapshotStore.read(HabitShortcutSnapshot.name, as: HabitShortcutSnapshot.self, now: now))
         let stepIndex = try XCTUnwrap(chosenStep.payload.items.firstIndex { $0.id == habit.id })
         XCTAssertEqual(chosenStep.payload.items[stepIndex].step, 1, "A count habit's current one-tap amount is the same single unit as its in-app action.")
-        chosenStep.payload.items[stepIndex].step = 3
-        chosenStep.payload.items[stepIndex].stepTitle = "+٣ أكواب"
-        try app.snapshotStore.write(chosenStep)
+        try WidgetCompleteHabitIntent.enqueue(habitID: habit.id, root: root, now: now, step: publishedRow.habitStep)
 
         let inbox = PendingInbox(directory: root.appending(path: "PendingInbox", directoryHint: .isDirectory))
-        try WidgetCompleteHabitIntent.enqueue(habitID: habit.id, root: root, now: now)
-        XCTAssertThrowsError(try WidgetCompleteHabitIntent.enqueue(habitID: habit.id, root: root, now: now.addingTimeInterval(1)),
+        XCTAssertThrowsError(try WidgetCompleteHabitIntent.enqueue(habitID: habit.id, root: root, now: now.addingTimeInterval(1), step: 3),
                              "A second tap before republishing must be rejected while the first command is pending.")
         let claimed = try XCTUnwrap(app.snapshotStore.read(WidgetCatalogSnapshot.valuesName, as: WidgetCatalogSnapshot.self, now: now.addingTimeInterval(2)))
         XCTAssertNil(claimed.payload.configs.first?.rows.first?.habitID, "The stale action is claimed, but the progress is not presented as applied.")
@@ -200,6 +199,81 @@ import MadarInbox
         XCTAssertTrue(refreshed.payload.configs.first?.rows.isEmpty == true, "An archived item must disappear from the next published widget snapshot.")
         let shortcuts = try XCTUnwrap(app.snapshotStore.read(HabitShortcutSnapshot.name, as: HabitShortcutSnapshot.self, now: app.prayerNow()))
         XCTAssertFalse(shortcuts.payload.items.contains { $0.id == habit.id })
+    }
+
+    func testWidgetMemoriesRequireOptInRespectHiddenDaysAndStayFamilySpecific() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "WidgetMemoryChoices-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let container = try MadarContainerFactory.makeLocal(at: root)
+        let app = try AppSession(container: container, groupDirectory: root)
+        app.authorizeProtectedData()
+        let today = AppBahwService(session: app).today, now = app.prayerNow()
+        let mediumDay = today.adding(days: -2), smallDay = today.adding(days: -4), hiddenDay = today.adding(days: -3)
+        let context = ModelContext(container)
+        for (day, text) in [(mediumDay, "ذكرى الحجم المتوسط"), (smallDay, "ذكرى الحجم الصغير"), (hiddenDay, "يوم مخفي")] {
+            let entry = Entry(); entry.dayKey = day.description; entry.text = text
+            entry.eventAt = day.date(in: app.activePlace.timeZone).addingTimeInterval(12 * 3600)
+            entry.tzID = app.activePlace.timeZoneID; entry.dayPolicy = "midnight@1"; context.insert(entry)
+        }
+        let hiddenPage = DayPage(); hiddenPage.dayKey = hiddenDay.description; hiddenPage.hiddenFromMemories = true; context.insert(hiddenPage)
+        try context.save()
+        try await app.applySettingsAndWait(["notes.widgetContent": .bool(false)])
+        var draft = WidgetMakerDraft(); draft.name = "ذكرياتي"; draft.familyID = "medium"
+        draft.setSelectedItems(["memory:" + mediumDay.description], for: "medium")
+        draft.setSelectedItems(["memory:" + smallDay.description], for: "small")
+        draft.setSelectedItems(["memory:" + hiddenDay.description], for: "large")
+        XCTAssertTrue(app.widgetMakerMemoryOptions().isEmpty, "The chooser stays empty until diary text is opted into widgets.")
+        XCTAssertTrue(app.widgetMakerRows(draft, at: now).isEmpty, "A saved day must not leak into a widget without consent.")
+
+        try await app.applySettingsAndWait(["notes.widgetContent": .bool(true)])
+        let options = app.widgetMakerMemoryOptions()
+        XCTAssertTrue(options.contains { $0.day == mediumDay })
+        XCTAssertTrue(options.contains { $0.day == smallDay })
+        XCTAssertFalse(options.contains { $0.day == hiddenDay }, "A day hidden from memories must not be selectable.")
+        try await app.saveWidget(draft)
+        let values = try XCTUnwrap(app.snapshotStore.read(WidgetCatalogSnapshot.valuesName, as: WidgetCatalogSnapshot.self, now: app.prayerNow()))
+        let config = try XCTUnwrap(values.payload.configs.first)
+        let small = try XCTUnwrap(config.visibleRows(at: now, capacity: 3, smart: false, familyID: "small").first)
+        let medium = try XCTUnwrap(config.visibleRows(at: now, capacity: 3, smart: false, familyID: "medium").first)
+        XCTAssertTrue(config.visibleRows(at: now, capacity: 3, smart: false, familyID: "large").isEmpty,
+                      "A selected day hidden from memories is filtered again at publication time.")
+        XCTAssertEqual(small.value, "ذكرى الحجم الصغير")
+        XCTAssertEqual(medium.value, "ذكرى الحجم المتوسط")
+        let smallDates = app.dateLabels(smallDay, first: app.diaryFirstCalendar)
+        XCTAssertEqual(small.detail, smallDates.primary); XCTAssertEqual(small.secondDate, smallDates.secondary)
+        let mediumDates = app.dateLabels(mediumDay, first: app.diaryFirstCalendar)
+        XCTAssertEqual(medium.detail, mediumDates.primary); XCTAssertEqual(medium.secondDate, mediumDates.secondary)
+        XCTAssertEqual(small.familyID, "small"); XCTAssertEqual(medium.familyID, "medium")
+
+        let visibleEntry = try XCTUnwrap(context.fetch(FetchDescriptor<Entry>(predicate: #Predicate { $0.text == "ذكرى الحجم المتوسط" })).first)
+        visibleEntry.deletedAt = now
+        try context.save()
+        try app.publishSnapshotNow(at: app.prayerNow())
+        let refreshed = try XCTUnwrap(app.snapshotStore.read(WidgetCatalogSnapshot.valuesName, as: WidgetCatalogSnapshot.self, now: app.prayerNow()))
+        XCTAssertFalse(refreshed.payload.configs.first?.rows.contains { $0.id.contains(mediumDay.description) } ?? false,
+                       "A deleted selected day disappears on the next app publication.")
+    }
+
+    func testWidgetMakerQuranResumeAndMihbaraPositionUseCurrentRoutes() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "WidgetMakerCurrentRoutes-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppSession(container: MadarContainerFactory.makeLocal(at: root), groupDirectory: root)
+        let now = app.prayerNow()
+        let quran = QuranWidgetSnapshot(coverage: "١٢٪", fraction: 0.12, nextTitle: "تابع جلستك", nextDetail: "موضع الورد", route: "madar://quran", done: 1, total: 3,
+                                        hifzToday: "", reviewToday: "", hifzWeek: "", reviewWeek: "", days: [])
+        XCTAssertEqual(quranWidgetDestination(quran).absoluteString, "madar://quran/session/wird")
+        var quranDraft = WidgetMakerDraft(); quranDraft.items = ["quranReview"]
+        let quranInputs = WidgetMakerInputs(quran: quran, rooms: [:], book: .init(), prayer: nil)
+        let quranRow = try XCTUnwrap(app.widgetMakerRows(quranDraft, at: now, readHabitReadings: { [] }, inputs: quranInputs).first)
+        XCTAssertEqual(quranRow.value, "تابع جلستك"); XCTAssertEqual(quranRow.route, "madar://quran/session/wird")
+
+        let bookID = UUID(), book = MihbaraSnapshot.BookSummary(id: bookID, title: "كتاب حالي", author: "", currentPage: 54, pages: 210)
+        var bookDraft = WidgetMakerDraft(); bookDraft.items = ["book"]
+        let bookInputs = WidgetMakerInputs(quran: nil, rooms: [:], book: .init(currentBook: book), prayer: nil)
+        let bookRow = try XCTUnwrap(app.widgetMakerRows(bookDraft, at: now, readHabitReadings: { [] }, inputs: bookInputs).first)
+        XCTAssertEqual(bookRow.title, "كتاب حالي")
+        XCTAssertEqual(bookRow.route, "madar://mihbara/book/" + bookID.uuidString)
+        XCTAssertTrue(bookRow.value.contains("٥٤")); XCTAssertTrue(bookRow.value.contains("٢١٠"))
     }
     func testHabitWidgetNowScopeHidesLaterAndTomorrowButKeepsFullDayCount() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "HabitWidgetScope-\(UUID())")
