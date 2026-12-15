@@ -187,6 +187,24 @@ import UIKit
         let defaultTapUnchanged = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "٢٠ من ٣٠"), object: row)
         XCTAssertEqual(XCTWaiter.wait(for: [defaultTapUnchanged], timeout: 10), .completed, row.label)
     }
+    func testLongPressQuickLogCanSaveTheEnteredAmountAsTheTapAmount() throws {
+        continueAfterFailure = false
+        let app = app("partialDuration"); open(app)
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "habit-row-", "قراءة هادئة،")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), app.debugDescription); reachRow(app, row)
+        let quick = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "habit-quick-")).firstMatch
+        XCTAssertTrue(quick.waitForExistence(timeout: 5), app.debugDescription)
+        quick.press(forDuration: 1)
+        app.buttons["habit-custom-quantity-menu"].tap()
+        let alert = app.alerts["سجّل مقدارًا مختلفًا"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5), app.debugDescription)
+        let amount = app.textFields.matching(NSPredicate(format: "placeholderValue == %@", "الكمية")).firstMatch
+        amount.tap(); amount.typeText("5")
+        alert.buttons.matching(identifier: "habit-custom-quantity-save-default").firstMatch.tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "٥ من ٣٠"), object: row)], timeout: 10), .completed, row.label)
+        quick.tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "١٠ من ٣٠"), object: row)], timeout: 10), .completed, row.label)
+    }
     func testRapidLobbyHabitTapsDoNotDoubleLogWhileSaving() throws {
         continueAfterFailure = false
         let app = app("lobbySix", habitWriteHoldMS: 1200)
