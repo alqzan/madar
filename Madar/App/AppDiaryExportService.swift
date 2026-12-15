@@ -47,6 +47,10 @@ struct DiaryExportPageBatch: Sendable {
     let pages: [DiaryExportPage]
     let liveKeys: Set<String>
     let visibility: DiaryAutoLineVisibility?
+    /// Photo references left out by the user's photos-off choice; IDs avoid counting a page photo twice.
+    let excludedPhotoIDs: Set<UUID>
+    /// Missing references in the selected year, including a standalone DayPage photo.
+    let missingMediaIDs: Set<UUID>
 }
 struct DiaryExportArtifact: Identifiable {
     let id=UUID()
@@ -182,8 +186,12 @@ extension AppDiaryService {
         let live = try visibility.map {
             try DiaryLineRenderer.liveWithoutMoney(days: liveKeys, visibility: $0, context: context)
         } ?? [:]
-        var mediaIDs = Set(entries.filter { selectedKeys.contains($0.dayKey) }.flatMap { $0.attachmentMediaIDs + ($0.mediaID.map { [$0] } ?? []) })
-        if options.photos { mediaIDs.formUnion(pages.filter { selectedKeys.contains($0.dayKey) }.compactMap(\.photoMediaID)) }
+        let pagePhotoIDs = Set(selectedKeys.compactMap { key in
+            pagesByDay[key]?.max { $0.updatedAt < $1.updatedAt }?.photoMediaID
+        })
+        let entryMediaIDs = Set(entries.filter { selectedKeys.contains($0.dayKey) }.flatMap { $0.attachmentMediaIDs + ($0.mediaID.map { [$0] } ?? []) })
+        var mediaIDs = entryMediaIDs
+        if options.photos { mediaIDs.formUnion(pagePhotoIDs) }
         // Fetch referenced media in bounded batches; unrelated photo bytes stay out of memory.
         var mediaByID: [UUID: Media] = [:]
         let ids = Array(mediaIDs)
@@ -194,6 +202,28 @@ extension AppDiaryService {
                 mediaByID[row.id] = row
             }
         }
+        var pagePhotoMetadata: [UUID: (kind: String, state: String)] = [:]
+        let unloadedPagePhotos = pagePhotoIDs.subtracting(mediaByID.keys)
+        if !unloadedPagePhotos.isEmpty {
+            var descriptor = FetchDescriptor<Media>(predicate: #Predicate {
+                unloadedPagePhotos.contains($0.id) && $0.deletedAt == nil && $0.mergedInto == nil
+            })
+            descriptor.propertiesToFetch = [\.id, \.kind, \.state]
+            for row in try context.fetch(descriptor) {
+                pagePhotoMetadata[row.id] = (row.kind, row.state)
+            }
+        }
+        var excludedPhotoIDs = Set<UUID>()
+        if !options.photos {
+            excludedPhotoIDs.formUnion(mediaByID.values.filter { $0.kind == "photo" && $0.state != "missing" }.map(\.id))
+            excludedPhotoIDs.formUnion(pagePhotoMetadata.compactMap { id, metadata in
+                metadata.kind == "photo" && metadata.state != "missing" ? id : nil
+            })
+        }
+        var missingMediaIDs = Set(mediaByID.values.filter { $0.state == "missing" }.map(\.id))
+        missingMediaIDs.formUnion(pagePhotoMetadata.compactMap { id, metadata in metadata.state == "missing" ? id : nil })
+        let foundMediaIDs = Set(mediaByID.keys).union(pagePhotoMetadata.keys)
+        missingMediaIDs.formUnion(entryMediaIDs.union(pagePhotoIDs).subtracting(foundMediaIDs))
         let exportPages = try dates.map { date -> DiaryExportPage in
             try Task.checkCancellation()
             let key = date.description, written = entriesByDay[key] ?? []
@@ -236,7 +266,8 @@ extension AppDiaryService {
             lines=lines.filter{!$0.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}
             return .init(day: date, title: configuration.bothDates(date), lines: lines, media: media)
         }
-        return .init(pages: exportPages, liveKeys: liveKeys, visibility: visibility)
+        return .init(pages: exportPages, liveKeys: liveKeys, visibility: visibility,
+                     excludedPhotoIDs: excludedPhotoIDs, missingMediaIDs: missingMediaIDs)
     }
 
     static func finishExportPages(_ batch: DiaryExportPageBatch, context: ModelContext) throws -> [DiaryExportPage] {

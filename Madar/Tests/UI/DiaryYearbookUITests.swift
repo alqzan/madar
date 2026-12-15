@@ -15,6 +15,25 @@ import XCTest
         XCTAssertTrue(app.otherElements["QLPreviewControllerView"].waitForExistence(timeout:10));capture(app,"M3-V11-pdf-L");app.navigationBars.buttons["تم"].tap()
         let photos=app.switches["diary-book-photos"];for _ in 0..<4 where !photos.isHittable{app.swipeDown()};photos.tap();XCTAssertFalse(read.exists)
     }
+    func testYearbookPrivacyAndMissingMediaPreflightAppearsBeforePrepare() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_DIARY_FIXTURE": "editor",
+                                 "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-15T15:00:00+03:00"]
+        app.launch()
+        XCTAssertTrue(app.diaryDoor("diary-days").waitForExistence(timeout: 25))
+        app.diaryDoor("diary-days").tap()
+        app.buttons["diary-hub-more"].tap()
+        app.buttons["diary-yearbook"].tap()
+
+        let days = app.staticTexts["diary-book-preflight-days"]
+        XCTAssertTrue(days.waitForExistence(timeout: 15), app.debugDescription)
+        for _ in 0..<5 where !days.isHittable { app.swipeUp() }
+        let prepare = app.buttons["diary-book-prepare"]
+        XCTAssertTrue(prepare.isHittable, app.debugDescription)
+        XCTAssertTrue(prepare.isEnabled, app.debugDescription)
+        capture(app, "OR-19-yearbook-preflight-L")
+    }
     func testYearbookFailedReloadDropsOldPagesAndCanRetry() throws {
         continueAfterFailure = false
         let app=XCUIApplication();app.launchEnvironment=["MADAR_UI_STORE_ID":UUID().uuidString,"MADAR_UI_DIARY_FIXTURE":"editor",

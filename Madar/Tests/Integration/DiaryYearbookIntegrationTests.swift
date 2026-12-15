@@ -12,19 +12,41 @@ import MadarData
         a.dayKey="2024-03-11";a.text="BOOK-FIRST";context.insert(a);b.dayKey="2024-04-11";b.text="BOOK-LAST";context.insert(b)
         note.targetDayKey=a.dayKey;note.writtenDayKey="2025-01-01";note.text="BOOK-MARGIN";context.insert(note)
         sealed.text="SEALED-BOOK-SECRET";context.insert(sealed)
+        let audio = Media()
+        audio.kind = "audio"; audio.contentType = "audio/mpeg"; audio.data = Data([4, 5, 6])
+        let missingAudio = Media()
+        missingAudio.kind = "audio"; missingAudio.contentType = "audio/mpeg"; missingAudio.state = "missing"
+        let orphanedMediaID = UUID()
+        a.attachmentMediaIDs = [audio.id, missingAudio.id, orphanedMediaID]
+        context.insert(audio); context.insert(missingAudio)
+        let entryPhoto = Media()
+        entryPhoto.kind = "photo"; entryPhoto.contentType = "image/jpeg"; entryPhoto.data = Data([7, 8, 9])
+        b.attachmentMediaIDs = [entryPhoto.id]
+        context.insert(entryPhoto)
         let photo = Media()
         photo.kind = "photo"; photo.data = Data([1, 2, 3]); context.insert(photo)
         let photoPage = DayPage()
         photoPage.dayKey = "2024-04-12"; photoPage.photoMediaID = photo.id; context.insert(photoPage)
+        let missingPhoto = Media()
+        missingPhoto.kind = "photo"; missingPhoto.contentType = "image/jpeg"; missingPhoto.state = "missing"
+        context.insert(missingPhoto)
+        let missingPhotoPage = DayPage()
+        missingPhotoPage.dayKey = "2024-04-13"; missingPhotoPage.photoMediaID = missingPhoto.id; context.insert(missingPhotoPage)
         try context.save()
         let firstPreview = try await service.yearbookPreview(.init())
         XCTAssertTrue(firstPreview.yearIndex.years.contains(2024))
-        let pages = try await service.yearbookPreview(.init(year: 2024), cachedYearIndex: firstPreview.yearIndex).pages
+        let fullPreview = try await service.yearbookPreview(.init(year: 2024), cachedYearIndex: firstPreview.yearIndex)
+        let pages = fullPreview.pages
         XCTAssertEqual(pages.map(\.day.description),["2024-03-11","2024-04-11","2024-04-12"]);XCTAssertTrue(pages.first?.lines.contains{$0.text=="BOOK-MARGIN"}==true)
         XCTAssertEqual(pages.last?.media.map(\.id), [photo.id])
-        let withoutPhotos = try await service.yearbookPreview(.init(year: 2024, margins: false, sources: false, photos: false)).pages
+        XCTAssertEqual(fullPreview.preflight,
+                       .init(dayCount: 3, photoCount: 2, excludedPhotoCount: 0, referencedAttachmentCount: 1, missingMediaCount: 3))
+        let privatePreview = try await service.yearbookPreview(.init(year: 2024, margins: false, sources: false, photos: false))
+        let withoutPhotos = privatePreview.pages
         XCTAssertEqual(withoutPhotos.map(\.day.description), ["2024-03-11", "2024-04-11"])
         XCTAssertFalse(withoutPhotos.flatMap(\.lines).contains{$0.kind=="margin"})
+        XCTAssertEqual(privatePreview.preflight,
+                       .init(dayCount: 2, photoCount: 0, excludedPhotoCount: 2, referencedAttachmentCount: 1, missingMediaCount: 3))
         let empty = try await service.yearbookPreview(.init(year: 2020))
         XCTAssertTrue(empty.pages.isEmpty)
         let seen = LockedFlags()

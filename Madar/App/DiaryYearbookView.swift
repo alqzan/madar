@@ -11,6 +11,7 @@ struct DiaryYearbookView:View {
     @State private var year:Int?
     @State private var yearIndex: DiaryYearbookYearIndex?
     @State private var loadedPages: [DiaryExportPage] = []
+    @State private var loadedPreflight: DiaryYearbookPreflight?
     @State private var loadedRequest: PreviewRequest?
     @State private var margins=true
     @State private var sources=true
@@ -42,6 +43,7 @@ struct DiaryYearbookView:View {
     }
     private var loading: Bool { request.authorized && loadedRequest != request && failure == nil }
     private var pages: [DiaryExportPage] { loadedRequest == request ? loadedPages : [] }
+    private var preflight: DiaryYearbookPreflight? { loadedRequest == request ? loadedPreflight : nil }
     private var years: [Int] { request.authorized ? yearIndex?.years ?? [] : [] }
     private var selectedYear: Int { year ?? years.first ?? GregorianDay.containing(.now, in: app.activePlace.timeZone).year }
     private var busy: Bool { preparation != nil }
@@ -73,6 +75,9 @@ struct DiaryYearbookView:View {
                         Toggle("الصور",isOn:$photos).accessibilityIdentifier("diary-book-photos");Divider().overlay(theme.line)
                         Toggle("فهرس في آخره",isOn:$includeIndex).accessibilityIdentifier("diary-book-index")
                     }.font(MadarTypography.body()).tint(theme.color("ghad")).padding(16).background(theme.surface,in:.rect(cornerRadius:18)).overlay{RoundedRectangle(cornerRadius:18).stroke(theme.line)}
+                    if let preflight {
+                        DiaryYearbookPreflightCard(summary: preflight, photosEnabled: photos, digits: service.digits)
+                    }
                     if let failure {Text(failure).font(DiaryType.label).accessibilityIdentifier("diary-book-error")}
                     // AU-95: a failed first read left «جهّز الكتاب» dim for good; read the years again.
                     if failure != nil, pages.isEmpty {Button {failure=nil;attempt+=1} label: { Text("أعِد المحاولة").font(DiaryType.label).frame(minHeight:44).contentShape(Rectangle()) }.accessibilityIdentifier("diary-book-retry")}
@@ -146,6 +151,7 @@ struct DiaryYearbookView:View {
         preview = false
         clear()
         loadedPages = []
+        loadedPreflight = nil
         loadedRequest = nil
         failure = nil
         guard selection.authorized else {
@@ -171,6 +177,7 @@ struct DiaryYearbookView:View {
                 return
             }
             loadedPages = result.pages
+            loadedPreflight = result.preflight
             loadedRequest = selection
         } catch {
             guard !Task.isCancelled, request == selection else { return }
@@ -199,5 +206,52 @@ struct DiaryYearbookView:View {
         preparation = nil
         if let artifact { try? FileManager.default.removeItem(at: artifact.url.deletingLastPathComponent()) }
         artifact = nil
+    }
+}
+
+private struct DiaryYearbookPreflightCard: View {
+    @Environment(\.roomTheme) private var theme
+    let summary: DiaryYearbookPreflight
+    let photosEnabled: Bool
+    let digits: MadarNumberFormatter
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("قبل تجهيز PDF", systemImage: "doc.text.magnifyingglass")
+                .font(DiaryType.label)
+            Text("أيام ستظهر في الكتاب: \(digits.string(summary.dayCount))")
+                .font(DiaryType.label)
+                .accessibilityIdentifier("diary-book-preflight-days")
+            if photosEnabled {
+                Label("صور ستظهر في الكتاب: \(digits.string(summary.photoCount))", systemImage: "photo")
+            } else if summary.excludedPhotoCount > 0 {
+                Label("صور استبعدتها من الكتاب: \(digits.string(summary.excludedPhotoCount))", systemImage: "eye.slash")
+            } else {
+                Label("الصور غير مشمولة حسب اختيارك", systemImage: "eye.slash")
+            }
+            if summary.referencedAttachmentCount > 0 {
+                Label("مرفقات ستظهر كسطر فقط: \(digits.string(summary.referencedAttachmentCount))", systemImage: "paperclip")
+                    .font(DiaryType.label)
+                Text("ملفاتها لا تُضمّن في PDF.")
+                    .font(DiaryType.label)
+                    .foregroundStyle(theme.color("ink3Text"))
+            }
+            if summary.missingMediaCount > 0 {
+                Label("وسائط ناقصة: \(digits.string(summary.missingMediaCount))", systemImage: "exclamationmark.triangle")
+                Text("لن تُضمّن ملفاتها في PDF.")
+                    .font(DiaryType.label)
+                    .foregroundStyle(theme.color("ink3Text"))
+            } else {
+                Label("لم نعثر على وسائط ناقصة", systemImage: "checkmark.circle")
+            }
+        }
+        .font(DiaryType.label)
+        .foregroundStyle(theme.ink)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(theme.surface, in: .rect(cornerRadius: 18))
+        .overlay { RoundedRectangle(cornerRadius: 18).stroke(theme.line) }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("diary-book-preflight")
     }
 }

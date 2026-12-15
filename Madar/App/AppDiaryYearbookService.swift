@@ -15,10 +15,18 @@ struct DiaryYearbookYearIndex: Sendable {
     let years: [Int]
 }
 
+struct DiaryYearbookPreflight: Equatable, Sendable {
+    let dayCount: Int
+    let photoCount: Int
+    let excludedPhotoCount: Int
+    let referencedAttachmentCount: Int
+    let missingMediaCount: Int
+}
+
 extension AppDiaryService {
     func yearbookPreview(
         _ options: DiaryExportOptions, cachedYearIndex: DiaryYearbookYearIndex? = nil
-    ) async throws -> (yearIndex: DiaryYearbookYearIndex, pages: [DiaryExportPage]) {
+    ) async throws -> (yearIndex: DiaryYearbookYearIndex, pages: [DiaryExportPage], preflight: DiaryYearbookPreflight) {
         try authorizeRead()
         let container = app.container, generation = app.storeGeneration
         let configuration = dayReadConfiguration, zone = app.activePlace.timeZone
@@ -32,7 +40,17 @@ extension AppDiaryService {
         try authorizeRead()
         guard app.storeGeneration == generation, app.container === container else { throw CancellationError() }
         let index = DiaryYearbookYearIndex(source: source, years: preview.years)
-        return (index, try Self.finishExportPages(preview.batch, context: ModelContext(container)))
+        let pages = try Self.finishExportPages(preview.batch, context: ModelContext(container))
+        let contents = DiaryExportContents(pages: pages, format: "pdf")
+        let missingIDs = preview.batch.missingMediaIDs.union(Set(pages.flatMap(\.media).filter { $0.kind == "missing" }.map(\.id)))
+        let preflight = DiaryYearbookPreflight(
+            dayCount: pages.count,
+            photoCount: contents.photoCount,
+            excludedPhotoCount: preview.batch.excludedPhotoIDs.count,
+            referencedAttachmentCount: contents.pdfReferencedAttachmentCount,
+            missingMediaCount: missingIDs.count
+        )
+        return (index, pages, preflight)
     }
 
     @concurrent private static func readYearbookPreview(
