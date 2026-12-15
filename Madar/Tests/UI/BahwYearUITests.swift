@@ -229,39 +229,30 @@ import XCTest
             "MADAR_UI_STORE_ID": UUID().uuidString,
             "MADAR_UI_DIARY_FIXTURE": "travel",
             "MADAR_UI_HABIT_FIXTURE": "empty",
+            "MADAR_UI_MONEY_FIXTURE": "empty",
             "MADAR_UI_NOW": "2026-10-25T12:00:00+03:00",
             "MADAR_UI_SIZE": "L",
             "MADAR_UI_THEME": "light"
         ]
         app.launch()
-        let lobby = app.buttons["tab-foundation"]
-        XCTAssertTrue(lobby.waitForExistence(timeout: 10), app.debugDescription)
-        lobby.tap()
-        let yearBlock = app.descendants(matching: .any)["bahw-block-year"].firstMatch
-        XCTAssertTrue(yearBlock.waitForExistence(timeout: 20), app.debugDescription)
-        for _ in 0..<6 where !yearBlock.isHittable { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(yearBlock.isHittable, app.debugDescription)
-        yearBlock.tap()
-        let hero = app.descendants(matching: .any)["bahw-year-hero"].firstMatch
-        XCTAssertTrue(hero.waitForExistence(timeout: 10), app.debugDescription)
-
-        let october = app.buttons["bahw-year-month-10"]
-        for _ in 0..<6 where !october.isHittable { app.swipeDown(velocity: .slow) }
-        if october.isHittable {
-            october.tap()
-        } else {
-            october.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let trip = openOctoberTripDetails(in: app)
+        let diaryActivity = app.staticTexts["bahw-trip-activity-diary"]
+        XCTAssertTrue(diaryActivity.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(diaryActivity.label.contains("مدخل واحد"), diaryActivity.label)
+        XCTAssertTrue(app.staticTexts["bahw-trip-activity-reading"].exists)
+        XCTAssertTrue(app.staticTexts["bahw-trip-activity-habits"].exists)
+        XCTAssertTrue(app.staticTexts["bahw-trip-activity-money-time"].exists)
+        XCTAssertTrue(app.staticTexts["bahw-trip-activity-money-linked"].exists)
+        for _ in 0..<3 where !diaryActivity.isHittable {
+            let scroll = app.scrollViews.firstMatch
+            scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.78))
+                .press(forDuration: 0.1, thenDragTo: scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.28)))
         }
-        XCTAssertTrue(app.staticTexts["bahw-month-detail-selected-month"].waitForExistence(timeout: 10), app.debugDescription)
-        let trip = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "bahw-month-item-trip-arrival-")).firstMatch
-        XCTAssertTrue(trip.waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertTrue(trip.label.contains("إسطنبول"), trip.label)
-        trip.tap()
-        XCTAssertTrue(app.buttons["bahw-trip-end"].waitForExistence(timeout: 10), app.debugDescription)
-        let title = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "رحلتك إلى")).firstMatch
-        XCTAssertTrue(title.waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertTrue(title.label.contains("إسطنبول"), title.label)
-        XCTAssertTrue(app.staticTexts["bahw-trip-map-title"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(diaryActivity.isHittable, app.debugDescription)
+        let activityShot = XCTAttachment(screenshot: app.screenshot())
+        activityShot.name = "OR-19-trip-activity-summary-L"
+        activityShot.lifetime = .keepAlways
+        add(activityShot)
         capture(app, "BAHW-month-trip-detail-L")
 
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.52))
@@ -273,6 +264,31 @@ import XCTest
         XCTAssertTrue(selectedMonth.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(selectedMonth.label.contains("أكتوبر"), selectedMonth.label)
         XCTAssertTrue(trip.waitForExistence(timeout: 8), app.debugDescription)
+        app.terminate()
+    }
+
+    func testTripActivitySummaryHidesMoneyWhenMoneyIsHidden() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = [
+            "MADAR_UI_STORE_ID": UUID().uuidString,
+            "MADAR_UI_DIARY_FIXTURE": "travel",
+            "MADAR_UI_HABIT_FIXTURE": "empty",
+            "MADAR_UI_MONEY_FIXTURE": "hidden",
+            "MADAR_UI_NOW": "2026-10-25T12:00:00+03:00",
+            "MADAR_UI_SIZE": "L",
+            "MADAR_UI_THEME": "light"
+        ]
+        app.launch()
+        _ = openOctoberTripDetails(in: app)
+        let diaryActivity = app.staticTexts["bahw-trip-activity-diary"]
+        XCTAssertTrue(diaryActivity.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertFalse(app.staticTexts["bahw-trip-activity-money-time"].exists, app.debugDescription)
+        XCTAssertFalse(app.staticTexts["bahw-trip-activity-money-linked"].exists, app.debugDescription)
+        let hiddenShot = XCTAttachment(screenshot: app.screenshot())
+        hiddenShot.name = "OR-19-trip-activity-money-hidden-L"
+        hiddenShot.lifetime = .keepAlways
+        add(hiddenShot)
         app.terminate()
     }
 
@@ -712,6 +728,38 @@ import XCTest
         if later.waitForExistence(timeout: 3) { later.tap(); XCTAssertTrue(later.waitForNonExistence(timeout: 5), app.debugDescription) }
     }
     private func capture(_ app: XCUIApplication, _ name: String) { guard ProcessInfo.processInfo.environment["MADAR_SHOT_DIR"] != nil else { return }; let a = XCTAttachment(screenshot: app.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a) }
+
+    private func openOctoberTripDetails(in app: XCUIApplication) -> XCUIElement {
+        let lobby = app.buttons["tab-foundation"]
+        XCTAssertTrue(lobby.waitForExistence(timeout: 10), app.debugDescription)
+        lobby.tap()
+        let yearBlock = app.descendants(matching: .any)["bahw-block-year"].firstMatch
+        XCTAssertTrue(yearBlock.waitForExistence(timeout: 20), app.debugDescription)
+        for _ in 0..<6 where !yearBlock.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(yearBlock.isHittable, app.debugDescription)
+        yearBlock.tap()
+        let hero = app.descendants(matching: .any)["bahw-year-hero"].firstMatch
+        XCTAssertTrue(hero.waitForExistence(timeout: 10), app.debugDescription)
+
+        let october = app.buttons["bahw-year-month-10"]
+        for _ in 0..<6 where !october.isHittable { app.swipeDown(velocity: .slow) }
+        if october.isHittable {
+            october.tap()
+        } else {
+            october.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        XCTAssertTrue(app.staticTexts["bahw-month-detail-selected-month"].waitForExistence(timeout: 10), app.debugDescription)
+        let trip = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "bahw-month-item-trip-arrival-")).firstMatch
+        XCTAssertTrue(trip.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(trip.label.contains("إسطنبول"), trip.label)
+        trip.tap()
+        XCTAssertTrue(app.buttons["bahw-trip-end"].waitForExistence(timeout: 10), app.debugDescription)
+        let title = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "رحلتك إلى")).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(title.label.contains("إسطنبول"), title.label)
+        XCTAssertTrue(app.staticTexts["bahw-trip-map-title"].waitForExistence(timeout: 10), app.debugDescription)
+        return trip
+    }
 }
 
 extension XCUIApplication {

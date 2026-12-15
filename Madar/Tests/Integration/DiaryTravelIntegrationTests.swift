@@ -32,6 +32,95 @@ import MadarData
         XCTAssertEqual(events.map(\.title), ["عدت من الدوحة"])
     }
 
+    func testTripDetailsSummarySeparatesJourneyActivityFromExplicitMoneyLinks() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "TripDetails-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let container = try MadarContainerFactory.makeLocal(at: root.appending(path: "Data"))
+        let context = ModelContext(container)
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let firstEnd = start.addingTimeInterval(6 * 3600)
+        let end = start.addingTimeInterval(12 * 3600)
+        let firstID = UUID(), secondID = UUID()
+
+        let first = Trip(); first.id = firstID; first.city = "إسطنبول"; first.country = "TR"
+        first.lat = 41.0082; first.lon = 28.9784; first.tzID = "Europe/Istanbul"; first.start = start; first.end = firstEnd
+        let second = Trip(); second.id = secondID; second.journeyID = firstID; second.city = "باريس"; second.country = "FR"
+        second.lat = 48.8566; second.lon = 2.3522; second.tzID = "Europe/Paris"; second.start = firstEnd; second.end = end
+        context.insert(first); context.insert(second)
+
+        func addEntry(at instant: Date, text: String = "سطر تجريبي", deleted: Bool = false, merged: Bool = false) {
+            let row = Entry(); row.eventAt = instant; row.text = text
+            if deleted { row.deletedAt = instant }
+            if merged { row.mergedInto = UUID() }
+            context.insert(row)
+        }
+        addEntry(at: start)
+        addEntry(at: start.addingTimeInterval(-1))
+        addEntry(at: end)
+        addEntry(at: start.addingTimeInterval(2 * 3600), deleted: true)
+        addEntry(at: start.addingTimeInterval(3 * 3600), merged: true)
+        let photo = Media(); photo.kind = "photo"; photo.contentType = "image/jpeg"; context.insert(photo)
+        let mediaOnlyEntry = Entry(); mediaOnlyEntry.eventAt = start.addingTimeInterval(4 * 3600); mediaOnlyEntry.text = ""
+        mediaOnlyEntry.attachmentMediaIDs = [photo.id]; context.insert(mediaOnlyEntry)
+
+        func addReading(at instant: Date, ending endDate: Date? = nil, deleted: Bool = false, merged: Bool = false) {
+            let row = ReadingSession(); row.start = instant; row.end = endDate
+            if deleted { row.deletedAt = instant }
+            if merged { row.mergedInto = UUID() }
+            context.insert(row)
+        }
+        addReading(at: start.addingTimeInterval(20), ending: end.addingTimeInterval(3600))
+        addReading(at: start.addingTimeInterval(-3600), ending: start.addingTimeInterval(3600))
+        addReading(at: end)
+        addReading(at: start.addingTimeInterval(30), deleted: true)
+        addReading(at: start.addingTimeInterval(40), merged: true)
+
+        func addHabit(at instant: Date, deleted: Bool = false, merged: Bool = false) {
+            let row = HabitLog(); row.eventAt = instant
+            if deleted { row.deletedAt = instant }
+            if merged { row.mergedInto = UUID() }
+            context.insert(row)
+        }
+        addHabit(at: start.addingTimeInterval(50))
+        addHabit(at: end)
+        addHabit(at: start.addingTimeInterval(60), deleted: true)
+        addHabit(at: start.addingTimeInterval(70), merged: true)
+
+        func addMoney(at instant: Date, tripID: UUID?, reviewState: String = "ok", deleted: Bool = false, merged: Bool = false) {
+            let row = MoneyTransaction(); row.eventAt = instant; row.tripID = tripID; row.reviewState = reviewState
+            if deleted { row.deletedAt = instant }
+            if merged { row.mergedInto = UUID() }
+            context.insert(row)
+        }
+        addMoney(at: start.addingTimeInterval(2 * 3600), tripID: firstID)
+        addMoney(at: start.addingTimeInterval(3 * 3600), tripID: nil)
+        addMoney(at: end, tripID: secondID)
+        addMoney(at: start.addingTimeInterval(-1), tripID: firstID)
+        addMoney(at: start.addingTimeInterval(4 * 3600), tripID: secondID, deleted: true)
+        addMoney(at: start.addingTimeInterval(5 * 3600), tripID: firstID, merged: true)
+        addMoney(at: start.addingTimeInterval(6 * 3600), tripID: secondID, reviewState: "needsLook")
+        addMoney(at: end.addingTimeInterval(1), tripID: firstID, reviewState: "possibleDuplicate")
+        try context.save()
+
+        let snapshot = try await Task.detached {
+            try BahwTripDetailsReader.read(container: container, selectedTripID: secondID, asOf: end, includeMoney: true)
+        }.value
+        XCTAssertEqual(snapshot.mapStops.count, 2)
+        XCTAssertEqual(snapshot.activity.diaryEntries, 2, "An attached media-only entry is still one diary entry.")
+        XCTAssertEqual(snapshot.activity.readingSessions, 1)
+        XCTAssertEqual(snapshot.activity.habitLogs, 1)
+        XCTAssertEqual(snapshot.activity.moneyTransactions, 2)
+        XCTAssertEqual(snapshot.activity.explicitlyLinkedMoneyTransactions, 3)
+        XCTAssertEqual(BahwTripActivityQuantity.label(101, one: "سطر واحد", two: "سطران", few: "أسطر", many: "سطرًا"), "١٠١ سطرًا")
+        XCTAssertEqual(BahwTripActivityQuantity.label(102, one: "سطر واحد", two: "سطران", few: "أسطر", many: "سطرًا"), "١٠٢ سطرًا")
+
+        let hiddenSnapshot = try await Task.detached {
+            try BahwTripDetailsReader.read(container: container, selectedTripID: secondID, asOf: end, includeMoney: false)
+        }.value
+        XCTAssertNil(hiddenSnapshot.activity.moneyTransactions)
+        XCTAssertNil(hiddenSnapshot.activity.explicitlyLinkedMoneyTransactions)
+    }
+
     // §10: a write inside [trip.start, trip.end) is stamped in the trip zone; at or after end it is home again.
     // The diary never creates or edits the Trip; it only reads it.
     func testTripZoneStampsWritesAndDiaryReadsTheSharedTrip() async throws {

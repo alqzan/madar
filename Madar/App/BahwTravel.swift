@@ -21,7 +21,7 @@ struct TravelFix: Equatable {
 
 typealias TravelLeg = (city: String, country: String, start: Date, end: Date?)
 
-struct BahwTripMapStop: Identifiable, Equatable {
+struct BahwTripMapStop: Identifiable, Equatable, Sendable {
     let id: UUID
     let name: String
     let latitude: Double
@@ -48,6 +48,103 @@ struct BahwTripMapStop: Identifiable, Equatable {
                   let center = CityCatalog.all.first(where: { $0.country == row.country && CityCatalog.fold($0.name) == CityCatalog.fold(city) }) else { return nil }
             return .init(id: row.id, name: TravelRule.locationLabel(city, country: row.country, among: labels), latitude: center.lat, longitude: center.lon)
         }
+    }
+}
+
+/// Counts only. Diary text, reading content, and transaction amounts never leave SwiftData for this summary.
+struct BahwTripActivitySummary: Equatable, Sendable {
+    let diaryEntries: Int
+    let readingSessions: Int
+    let habitLogs: Int
+    let moneyTransactions: Int?
+    let explicitlyLinkedMoneyTransactions: Int?
+}
+
+struct BahwTripDetailsSnapshot: Sendable {
+    let mapStops: [BahwTripMapStop]
+    let activity: BahwTripActivitySummary
+}
+
+enum BahwTripActivityQuantity {
+    static func label(_ count: Int, one: String, two: String, few: String, many: String) -> String {
+        if count == 0 { return "لا شيء" }
+        if count == 1 { return one }
+        if count == 2 { return two }
+        let number = MadarNumberFormatter().string(count)
+        if (3...10).contains(count) { return "\(number) \(few)" }
+        return "\(number) \(many)"
+    }
+}
+
+enum BahwTripDetailsReader {
+    /// Reads a journey window and its trusted city centers in one detached SwiftData context.
+    /// Explicit money links are counted separately from transactions that merely occurred in the window.
+    static func read(container: ModelContainer, selectedTripID: UUID, asOf: Date, includeMoney: Bool) throws -> BahwTripDetailsSnapshot {
+        try Task.checkCancellation()
+        let context = ModelContext(container)
+        let selectedDescriptor = FetchDescriptor<Trip>(predicate: #Predicate { $0.id == selectedTripID })
+        guard let selected = try context.fetch(selectedDescriptor).first,
+              selected.deletedAt == nil, selected.mergedInto == nil, !selected.dismissed,
+              selected.start != nil else { throw DataError.invalidValue("Trip details unavailable") }
+
+        let journeyID = selected.journeyID ?? selected.id
+        let journeyDescriptor = FetchDescriptor<Trip>(predicate: #Predicate { $0.id == journeyID || $0.journeyID == journeyID })
+        let legs = try context.fetch(journeyDescriptor)
+            .filter { $0.deletedAt == nil && $0.mergedInto == nil && !$0.dismissed && $0.start != nil }
+            .sorted { $0.start! < $1.start! }
+        try Task.checkCancellation()
+        guard let first = legs.first, let last = legs.last,
+              let start = first.start else { throw DataError.invalidValue("Trip details unavailable") }
+        let end = max(start, last.end ?? asOf)
+
+        let entryDescriptor = FetchDescriptor<Entry>(predicate: #Predicate {
+            $0.deletedAt == nil && $0.mergedInto == nil && $0.eventAt >= start && $0.eventAt < end
+        })
+        let readingDescriptor = FetchDescriptor<ReadingSession>(predicate: #Predicate {
+            $0.deletedAt == nil && $0.mergedInto == nil && $0.start >= start && $0.start < end
+        })
+        let habitDescriptor = FetchDescriptor<HabitLog>(predicate: #Predicate {
+            $0.deletedAt == nil && $0.mergedInto == nil && $0.eventAt >= start && $0.eventAt < end
+        })
+        let diaryEntries = try context.fetchCount(entryDescriptor)
+        try Task.checkCancellation()
+        let readingSessions = try context.fetchCount(readingDescriptor)
+        try Task.checkCancellation()
+        let habitLogs = try context.fetchCount(habitDescriptor)
+
+        let moneyTransactions: Int?
+        let explicitlyLinkedMoneyTransactions: Int?
+        if includeMoney {
+            let moneyDescriptor = FetchDescriptor<MoneyTransaction>(predicate: #Predicate {
+                $0.deletedAt == nil && $0.mergedInto == nil && $0.reviewState == "ok" && $0.eventAt >= start && $0.eventAt < end
+            })
+            moneyTransactions = try context.fetchCount(moneyDescriptor)
+            var linkedCount = 0
+            for legID in Set(legs.map(\.id)) {
+                try Task.checkCancellation()
+                var linkedDescriptor = FetchDescriptor<MoneyTransaction>(predicate: #Predicate { $0.tripID == legID })
+                linkedDescriptor.propertiesToFetch = [\.deletedAt, \.mergedInto, \.reviewState]
+                let linkedRows = try context.fetch(linkedDescriptor)
+                linkedCount += linkedRows.filter {
+                    $0.deletedAt == nil && $0.mergedInto == nil && $0.reviewState == "ok"
+                }.count
+            }
+            explicitlyLinkedMoneyTransactions = linkedCount
+        } else {
+            moneyTransactions = nil
+            explicitlyLinkedMoneyTransactions = nil
+        }
+
+        try Task.checkCancellation()
+        let stops = BahwTripMapStop.journeyStops(in: legs, containing: selectedTripID)
+        let activity = BahwTripActivitySummary(
+            diaryEntries: diaryEntries,
+            readingSessions: readingSessions,
+            habitLogs: habitLogs,
+            moneyTransactions: moneyTransactions,
+            explicitlyLinkedMoneyTransactions: explicitlyLinkedMoneyTransactions
+        )
+        return BahwTripDetailsSnapshot(mapStops: stops, activity: activity)
     }
 }
 
@@ -555,7 +652,15 @@ struct BahwTripSheet: View {
     let finished: () -> Void
     @Environment(\.roomTheme) private var theme
     @State private var choosingStop = false
-    @State private var mapStops: [BahwTripMapStop] = []
+    @State private var detailsSnapshot: BahwTripDetailsSnapshot?
+    @State private var detailsReadFailed = false
+    @State private var detailsRetry = 0
+
+    private var moneyHidden: Bool { session.bool("core.hideMoneyUntilTouch") }
+
+    private var detailsReadKey: String {
+        "\(trip.id.uuidString)-\(session.prayerRevision)-\(session.storeGeneration)-\(session.protectedDataAuthorized)-\(session.maintenanceInProgress)-\(moneyHidden)-\(detailsRetry)"
+    }
 
     private var nextStop: TravelFix? {
         TravelRule.nextStop(fix, from: trip, country: legs.last?.country ?? "", home: session.activePlace, thresholdKm: thresholdKm)
@@ -590,7 +695,11 @@ struct BahwTripSheet: View {
                     Text(TravelRule.itineraryLabel(legs)).font(MadarTypography.section()).foregroundStyle(theme.accent)
                         .accessibilityIdentifier("bahw-trip-legs")
                 }
-                if session.protectedDataAuthorized, !session.maintenanceInProgress, !mapStops.isEmpty {
+                if session.protectedDataAuthorized, !session.maintenanceInProgress {
+                    activitySection
+                }
+                if session.protectedDataAuthorized, !session.maintenanceInProgress,
+                   let mapStops = detailsSnapshot?.mapStops, !mapStops.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("محطات مدن الرحلة المسجّلة")
                             .font(MadarTypography.section())
@@ -656,22 +765,103 @@ struct BahwTripSheet: View {
             .padding(24)
         }
         .background(theme.background).foregroundStyle(theme.ink)
-        .task(id: "\(trip.id.uuidString)-\(session.prayerRevision)-\(session.protectedDataAuthorized)-\(session.maintenanceInProgress)") { loadMapStops() }
+        .task(id: detailsReadKey) { await loadTripDetails() }
     }
 
-    private func loadMapStops() {
-        mapStops = []
+    @ViewBuilder private var activitySection: some View {
+        if let activity = detailsSnapshot?.activity {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("نشاط الرحلة")
+                    .font(MadarTypography.section())
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("bahw-trip-activity")
+                Text("ما سُجّل خلال مدة الرحلة")
+                    .font(MadarTypography.caption())
+                    .foregroundStyle(theme.secondaryInk)
+                activityRow("المذكرات", count: activity.diaryEntries, one: "مدخل واحد", two: "مدخلان", few: "مداخل", many: "مدخلًا", id: "bahw-trip-activity-diary")
+                activityRow("جلسات بدأت خلال المدة", count: activity.readingSessions, one: "جلسة واحدة", two: "جلستان", few: "جلسات", many: "جلسة", id: "bahw-trip-activity-reading")
+                activityRow("العادات", count: activity.habitLogs, one: "تسجيل واحد", two: "تسجيلان", few: "تسجيلات", many: "تسجيلًا", id: "bahw-trip-activity-habits")
+                if !moneyHidden,
+                   let during = activity.moneyTransactions,
+                   let linked = activity.explicitlyLinkedMoneyTransactions {
+                    activityRow("المال خلال المدة", count: during, one: "حركة واحدة", two: "حركتان", few: "حركات", many: "حركة", id: "bahw-trip-activity-money-time")
+                    activityRow("مرتبط صراحةً بالرحلة", count: linked, one: "حركة واحدة", two: "حركتان", few: "حركات", many: "حركة", id: "bahw-trip-activity-money-linked")
+                    Text("العدّان مستقلان وقد يشملان الحركة نفسها؛ والربط الصريح يشمل ما وقع خارج المدة.")
+                        .font(MadarTypography.caption())
+                        .foregroundStyle(theme.secondaryInk)
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(theme.surface, in: .rect(cornerRadius: 20))
+        } else if detailsReadFailed {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("تعذّر تحميل نشاط الرحلة.")
+                    .font(MadarTypography.body())
+                    .accessibilityIdentifier("bahw-trip-activity-error")
+                Button("أعد المحاولة") { detailsRetry &+= 1 }
+                    .accessibilityIdentifier("bahw-trip-activity-retry")
+            }
+        } else {
+            ProgressView("يُقرأ نشاط الرحلة")
+                .font(MadarTypography.caption())
+                .accessibilityIdentifier("bahw-trip-activity-loading")
+        }
+    }
+
+    private func activityRow(
+        _ title: String,
+        count: Int,
+        one: String,
+        two: String,
+        few: String,
+        many: String,
+        id: String
+    ) -> some View {
+        let quantity = BahwTripActivityQuantity.label(count, one: one, two: two, few: few, many: many)
+        return Text("\(title): \(quantity)")
+            .font(MadarTypography.body())
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier(id)
+    }
+
+    private func loadTripDetails() async {
+        detailsSnapshot = nil
+        detailsReadFailed = false
         guard session.protectedDataAuthorized, !session.maintenanceInProgress else { return }
-        let context = ModelContext(session.container)
-        let tripID = trip.id
+        let container = session.container
+        let generation = session.storeGeneration
+        let revision = session.prayerRevision
+        let authorized = session.protectedDataAuthorized
+        let maintenance = session.maintenanceInProgress
+        let includeMoney = !moneyHidden
+        let selectedTripID = trip.id
+        let asOf = session.prayerNow()
+        let worker = Task.detached(priority: .utility) {
+            try BahwTripDetailsReader.read(container: container, selectedTripID: selectedTripID, asOf: asOf, includeMoney: includeMoney)
+        }
         do {
-            let selectedDescriptor = FetchDescriptor<Trip>(predicate: #Predicate { $0.id == tripID })
-            guard let selected = try context.fetch(selectedDescriptor).first else { mapStops = []; return }
-            let journeyID = selected.journeyID ?? selected.id
-            let journeyDescriptor = FetchDescriptor<Trip>(predicate: #Predicate { $0.id == journeyID || $0.journeyID == journeyID })
-            mapStops = BahwTripMapStop.journeyStops(in: try context.fetch(journeyDescriptor), containing: tripID)
+            let snapshot = try await withTaskCancellationHandler {
+                try await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
+            try Task.checkCancellation()
+            guard session.container === container,
+                  session.storeGeneration == generation,
+                  session.prayerRevision == revision,
+                  session.protectedDataAuthorized == authorized,
+                  session.maintenanceInProgress == maintenance,
+                  !session.maintenanceInProgress else { return }
+            detailsSnapshot = snapshot
         } catch {
-            mapStops = []
+            guard !Task.isCancelled,
+                  session.container === container,
+                  session.storeGeneration == generation,
+                  session.prayerRevision == revision,
+                  session.protectedDataAuthorized,
+                  !session.maintenanceInProgress else { return }
+            detailsReadFailed = true
         }
     }
 }
