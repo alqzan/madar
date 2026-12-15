@@ -15,18 +15,39 @@ esac
 BUNDLE=com.alqzan.madar2
 OUT=Artifacts/verify; mkdir -p "$OUT"
 STAMP=$(date +%Y%m%d-%H%M%S)
+SESSION_ID="${MADAR_SESSION_ID:-${CODEX_SESSION_ID:-${CODEX_THREAD_ID:-}}}"
+if [[ -n "$SESSION_ID" && "${MADAR_SESSION_LEASE:-}" != "$SESSION_ID" ]]; then
+  exec python3 scripts/session-cleanup.py hold --session "$SESSION_ID" -- \
+    env MADAR_SESSION_LEASE="$SESSION_ID" bash "$PWD/scripts/verify-smoke.sh" "$@"
+fi
+DERIVED=DerivedData
+if [[ -n "$SESSION_ID" ]]; then
+  DERIVED=$(python3 scripts/session-cleanup.py xcode-path --session "$SESSION_ID")
+  if [[ "${SKIP_BUILD:-0}" == "1" && ! -d "$DERIVED/Build/Products/Debug-iphonesimulator/Madar.app" ]]; then
+    echo "verify-smoke: no build exists in this session; run without SKIP_BUILD" >&2
+    exit 1
+  fi
+fi
 READY_TIMEOUT=${SMOKE_TIMEOUT-${SMOKE_WAIT-45}}
 if [[ ! "$READY_TIMEOUT" =~ ^[1-9][0-9]*$ ]]; then
   echo "verify-smoke: SMOKE_TIMEOUT must be a positive integer" >&2
   exit 2
 fi
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
-  xcodebuild -project Madar.xcodeproj -scheme Madar -destination "platform=iOS Simulator,id=$SIM" -derivedDataPath DerivedData \
-    CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES build > "$OUT/build-$STAMP.log" 2>&1 \
-    || { echo "verify-smoke: BUILD FAILED, see $OUT/build-$STAMP.log" >&2; grep -m10 "error:" "$OUT/build-$STAMP.log" >&2 || true; exit 1; }
+  BUILD_LOG="$OUT/build-$STAMP.log"
+  BUILD=(xcodebuild -project Madar.xcodeproj -scheme Madar -destination "platform=iOS Simulator,id=$SIM" \
+    CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES)
+  if [[ -n "$SESSION_ID" ]]; then
+    BUILD_LOG="$DERIVED/build-$STAMP.log"
+    BUILD=(python3 scripts/session-cleanup.py run --session "$SESSION_ID" -- "${BUILD[@]}" build)
+  else
+    BUILD+=( -derivedDataPath "$DERIVED" build )
+  fi
+  "${BUILD[@]}" > "$BUILD_LOG" 2>&1 \
+    || { echo "verify-smoke: BUILD FAILED, see $BUILD_LOG" >&2; grep -m10 "error:" "$BUILD_LOG" >&2 || true; exit 1; }
 fi
 xcrun simctl bootstatus "$SIM" -b > /dev/null
-xcrun simctl install "$SIM" DerivedData/Build/Products/Debug-iphonesimulator/Madar.app
+xcrun simctl install "$SIM" "$DERIVED/Build/Products/Debug-iphonesimulator/Madar.app"
 APP_DATA=$(xcrun simctl get_app_container "$SIM" "$BUNDLE" data)
 TOKEN=$(/usr/bin/uuidgen)
 MARKER="$APP_DATA/tmp/madar-smoke-ready-$TOKEN"
