@@ -15,6 +15,7 @@ struct MoneyAnalysisView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var period: MoneyAnalysisPeriod?
+    @State private var merchantName: String?
     @State private var offset = 0
     @State private var reading: MoneyAnalysisReading?
     @State private var empty = false
@@ -94,6 +95,9 @@ struct MoneyAnalysisView: View {
                 else { ProgressView().frame(maxWidth: .infinity, minHeight: 240) }
             }.padding(.horizontal, 16).padding(.bottom, 30).frame(maxWidth: 620).frame(maxWidth: .infinity)
         }.background(theme.background.ignoresSafeArea()).foregroundStyle(theme.ink).environment(\.roomTheme, theme).toolbarVisibility(.hidden, for: .navigationBar)
+            .sheet(isPresented: Binding(get: { merchantName != nil }, set: { if !$0 { merchantName = nil } })) {
+                if let merchantName { MoneyMerchantView(app: app, name: merchantName, visible: visible).environment(\.roomTheme, theme) }
+            }
             .sheet(isPresented: $aiComposerOpen, onDismiss: {
                 if scenePhase == .active {
                     Task { aiAvailability = await MadarAIAvailabilityChecker.check() }
@@ -488,7 +492,7 @@ struct MoneyAnalysisView: View {
             } else {
                 HStack(alignment: .bottom, spacing: 8) {
                     ForEach(Array(top.enumerated()), id: \.element.id) { index, m in
-                        VStack(spacing: 4) {
+                        Button { merchantName = m.name } label: { VStack(spacing: 4) {
                             Text(figure: amount(m.amountMinor)).font(.custom("thmanyahserifdisplay-Bold", size: 18, relativeTo: .body)).lineLimit(1).minimumScaleFactor(0.62)
                             UnevenRoundedRectangle(topLeadingRadius: 16, topTrailingRadius: 16)
                                 .fill(index == 0 ? theme.color("reserve") : theme.color("glass").mix(with: theme.color("reserve"), by: 0.18))
@@ -496,7 +500,7 @@ struct MoneyAnalysisView: View {
                                 .frame(height: visible ? 22 + 32 * CGFloat(m.amountMinor) / CGFloat(peak) : 36)
                             Text(m.name).font(.custom("thmanyahsans-Bold", size: 13, relativeTo: .caption)).lineLimit(1).minimumScaleFactor(0.85)
                             Text(visible ? service.times(m.count) : "•••").font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk).lineLimit(1)
-                        }.frame(maxWidth: .infinity).accessibilityElement(children: .combine).accessibilityIdentifier("money-analysis-merchant-" + m.name)
+                        }.frame(maxWidth: .infinity).contentShape(Rectangle()) }.buttonStyle(.madarPlain).accessibilityElement(children: .combine).accessibilityIdentifier("money-analysis-merchant-" + m.name)
                     }
                     ForEach(top.count..<5, id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
                 }

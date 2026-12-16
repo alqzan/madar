@@ -92,7 +92,15 @@ import XCTest
         let day = app.buttons["money-analysis-day-2026-10-08"]; XCTAssertTrue(day.exists); day.tap()
         XCTAssertTrue(app.descendants(matching: .any)["money-analysis-selected"].label.contains("أكتوبر"))
         app.swipeUp(velocity: .slow)
-        XCTAssertTrue(app.descendants(matching: .any)["money-analysis-merchant-بقالة الحي"].waitForExistence(timeout: 5))
+        let merchantRow = app.descendants(matching: .any)["money-analysis-merchant-بقالة الحي"]
+        XCTAssertTrue(merchantRow.waitForExistence(timeout: 5))
+        // Request B item 19: a merchant row opens the merchant's own page (net, count, first and last purchase); closing returns here.
+        merchantRow.tap()
+        XCTAssertTrue(app.staticTexts["money-merchant-net"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["money-merchant-net"].label.contains("صافي ما صرفته عنده"))
+        XCTAssertTrue(app.staticTexts["money-merchant-count"].exists)
+        app.buttons["money-merchant-close"].tap()
+        XCTAssertTrue(merchantRow.waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any)["money-analysis-projection"].exists)
         app.swipeUp(velocity: .slow); shot(app, "M5-V14-ana-1-s1-L")
         app.swipeDown(velocity: .fast)

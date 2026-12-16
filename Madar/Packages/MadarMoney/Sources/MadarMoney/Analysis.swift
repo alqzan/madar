@@ -1,3 +1,4 @@
+import Foundation
 /// «التحليل» (§7.5 «التقرير المخطوط»، M5-V14): comparisons derived from readings that already exist. Nothing here is stored.
 public enum AnalysisEngine {
     /// Signed whole-percent change from `previousMinor` to `currentMinor`, rounded half away from zero.
@@ -61,6 +62,48 @@ public enum AnalysisEngine {
         }
         return totals.filter { $0.value.amount > 0 }.map { MerchantTotal(name: $0.key, amountMinor: $0.value.amount, count: $0.value.count) }
             .sorted { $0.amountMinor == $1.amountMinor ? $0.name < $1.name : $0.amountMinor > $1.amountMinor }
+    }
+
+    /// One charge of one merchant over all time, for the merchant page.
+    public struct MerchantOperation: Equatable, Sendable {
+        public var merchant: String?
+        public var purchaseMerchant: String?
+        public var isLinkedRefund: Bool
+        public var chargeMinor: Int
+        public var at: Date
+        /// The movement's own day key, so the first and last purchase never depend on a clock instant shared with another row.
+        public var dayKey: String
+        public init(merchant: String?, purchaseMerchant: String? = nil, chargeMinor: Int, at: Date, dayKey: String = "", isLinkedRefund: Bool = false) {
+            self.merchant = merchant; self.purchaseMerchant = purchaseMerchant; self.chargeMinor = chargeMinor; self.at = at; self.dayKey = dayKey; self.isLinkedRefund = isLinkedRefund
+        }
+    }
+    public struct MerchantSummary: Equatable, Sendable {
+        public var netMinor: Int
+        /// Purchases (positive charges); a refund never adds an operation.
+        public var purchaseCount: Int
+        /// Net divided by the purchases, only while both are positive.
+        public var averageMinor: Int?
+        public var firstAt: Date?
+        public var lastAt: Date?
+        public var firstDayKey: String?
+        public var lastDayKey: String?
+    }
+    /// «كل عملياتك عند …»: the merchant's net (a linked refund nets under its purchase's merchant), purchase count, average and the
+    /// first and last purchase. Zero charges (outside the budget, cash counted at withdrawal, no home figure) are not operations here.
+    public static func merchantSummary(key: String, _ operations: [MerchantOperation]) -> MerchantSummary {
+        var net = 0, count = 0, first: Date?, last: Date?, firstKey: String?, lastKey: String?
+        for op in operations where op.chargeMinor != 0 {
+            guard let name = op.isLinkedRefund ? op.purchaseMerchant : op.merchant else { continue }
+            let own = MerchantKey.key(name).isEmpty ? name : MerchantKey.key(name)
+            guard own == key else { continue }
+            net += op.chargeMinor
+            if op.chargeMinor > 0 {
+                count += 1
+                if first == nil || op.at < first! { first = op.at; firstKey = op.dayKey }
+                if last == nil || op.at > last! { last = op.at; lastKey = op.dayKey }
+            }
+        }
+        return .init(netMinor: net, purchaseCount: count, averageMinor: net > 0 && count > 0 ? roundedDivision(net, by: count) : nil, firstAt: first, lastAt: last, firstDayKey: firstKey, lastDayKey: lastKey)
     }
 
     /// The part of a per-cycle category limit that falls on cycle days `fromDay...throughDay` (1-based, inclusive).

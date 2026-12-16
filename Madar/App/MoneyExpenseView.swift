@@ -84,8 +84,10 @@ struct MoneyExpenseView: View {
               let after = ExpenseEntry.categoryAfter(spentMinor: category.spentMinor, limitMinor: category.limitMinor,
                                                      chargeMinor: split.dailyMinor + split.envelopeMinor,
                                                      expenseDay: MadarCalendarDays.distance(from: cycle.startDay, to: day) + 1, elapsedDays: cycle.elapsedDays) else { return nil }
-        return after.spent > after.limit ? category.name + " تتجاوز حدّها بـ" + amount(after.spent - after.limit)
+        let line = after.spent > after.limit ? category.name + " تتجاوز حدّها بـ" + amount(after.spent - after.limit)
             : category.name + " بعدها " + amount(after.spent) + " من " + amount(after.limit)
+        // A foreign amount is priced by the trip rate until the bank's final deduction, so the line says so.
+        return foreign ? line + " تقريبًا" : line
     }
     private var duplicate: Bool {
         ExpenseEntry.isPossibleDuplicate(amountMinor: minor, currency: inputCurrency, merchant: merchant, at: date,

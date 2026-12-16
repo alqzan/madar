@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import MadarMoney
 
@@ -60,5 +61,50 @@ struct AnalysisTests {
         #expect(AnalysisEngine.roundedDivision(7, by: 3) == 2)
         #expect(AnalysisEngine.roundedDivision(-7, by: 3) == -2)
         #expect(AnalysisEngine.roundedDivision(0, by: 9) == 0)
+    }
+}
+
+/// Request B item 19: the merchant page's numbers, worked by hand from the rules (net of linked refunds, purchases counted, one merchant per key).
+struct MerchantSummaryTests {
+    let t0 = Date(timeIntervalSince1970: 1_000_000)
+    func op(_ merchant: String?, _ charge: Int, _ days: Int, refundOf purchase: String? = nil) -> AnalysisEngine.MerchantOperation {
+        .init(merchant: merchant, purchaseMerchant: purchase, chargeMinor: charge, at: t0.addingTimeInterval(TimeInterval(days * 86_400)), isLinkedRefund: purchase != nil)
+    }
+    @Test func aLinkedRefundNetsUnderItsPurchaseAndNeverAddsAnOperation() {
+        let key = MerchantKey.key("Amazon")
+        let ops = [op("Amazon", 10_000, 0), op("Amazon", 6_000, 5), op("PAYPAL", -4_000, 8, refundOf: "Amazon")]
+        let s = AnalysisEngine.merchantSummary(key: key, ops)
+        // 10000 + 6000 - 4000 = 12000 over 2 purchases: average 6000; first day 0, last day 5.
+        #expect(s.netMinor == 12_000); #expect(s.purchaseCount == 2); #expect(s.averageMinor == 6_000)
+        #expect(s.firstAt == t0); #expect(s.lastAt == t0.addingTimeInterval(5 * 86_400))
+        #expect(AnalysisEngine.merchantTotals([.init(merchant: "Amazon", purchaseMerchant: nil, chargeMinor: 10_000), .init(merchant: "Amazon", purchaseMerchant: nil, chargeMinor: 6_000),
+                                               .init(merchant: "PAYPAL", purchaseMerchant: "Amazon", chargeMinor: -4_000, isLinkedRefund: true)]).first?.amountMinor == 12_000)
+    }
+    @Test func zeroChargesAreNotOperationsAndAFullyRefundedMerchantHasNoAverage() {
+        let key = MerchantKey.key("Noon")
+        let zero = AnalysisEngine.merchantSummary(key: key, [op("Noon", 0, 1), op("Noon", 3_000, 2)])
+        #expect(zero.netMinor == 3_000 && zero.purchaseCount == 1 && zero.averageMinor == 3_000)
+        let refunded = AnalysisEngine.merchantSummary(key: key, [op("Noon", 10_000, 1), op("Noon", -10_000, 9, refundOf: "Noon")])
+        #expect(refunded.netMinor == 0 && refunded.purchaseCount == 1 && refunded.averageMinor == nil)
+        let none = AnalysisEngine.merchantSummary(key: key, [])
+        #expect(none.netMinor == 0 && none.purchaseCount == 0 && none.firstAt == nil)
+    }
+    @Test func aMerchantWithOnlyRefundsHasNoPurchasesNoAverageAndNoDates() {
+        let key = MerchantKey.key("Amazon")
+        let s = AnalysisEngine.merchantSummary(key: key, [op("PAYPAL", -4_000, 3, refundOf: "Amazon")])
+        #expect(s.netMinor == -4_000 && s.purchaseCount == 0 && s.averageMinor == nil && s.firstAt == nil && s.firstDayKey == nil)
+    }
+    @Test func firstAndLastPurchaseCarryTheirOwnDayKeys() {
+        let key = MerchantKey.key("Noon")
+        let early = AnalysisEngine.MerchantOperation(merchant: "Noon", chargeMinor: 100, at: t0, dayKey: "2026-10-01")
+        let late = AnalysisEngine.MerchantOperation(merchant: "Noon", chargeMinor: 200, at: t0.addingTimeInterval(86_400), dayKey: "2026-10-02")
+        let other = AnalysisEngine.MerchantOperation(merchant: "Costa", chargeMinor: 300, at: t0, dayKey: "2026-10-09")
+        let s = AnalysisEngine.merchantSummary(key: key, [late, other, early])
+        #expect(s.firstDayKey == "2026-10-01" && s.lastDayKey == "2026-10-02")
+    }
+    @Test func spellingVariantsOfOneMerchantShareOneKeyButDifferentMerchantsDoNot() {
+        let key = MerchantKey.key("Starbucks")
+        let s = AnalysisEngine.merchantSummary(key: key, [op("STARBUCKS", 2_500, 0), op("Starbucks", 1_500, 1), op("Costa", 9_000, 2)])
+        #expect(s.netMinor == 4_000 && s.purchaseCount == 2 && s.averageMinor == 2_000)
     }
 }
