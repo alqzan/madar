@@ -55,6 +55,7 @@ struct QuranHomeView: View {
     @State private var indexInitialItemID: String?
     @State private var indexRouteRequestID: UUID?
     @State private var showStrength = false
+    @State private var showTools = false
     @State private var showQiyam = false
     @State private var pendingQuranRoute: Route?
     @State private var pendingQuranRouteRequestID: UUID?
@@ -705,7 +706,9 @@ struct QuranHomeView: View {
                     tool("الفهرس", icon: "line.3.horizontal.decrease", id: "index") { showIndex = true }
                     tool("مراجعة حرة", icon: "arrow.left.arrow.right", id: "free") { showFree = true }
                     tool("منسوب الحفظ", icon: "chart.bar", id: "strength") { showStrength = true }
+                    tool("أدوات الحفظ", icon: "repeat", id: "memorization-tools") { showTools = true }
                 }
+                .fullScreenCover(isPresented: $showTools) { QuranMemorizationToolsView(service: service, close: { showTools = false }).environment(\.roomTheme, theme).environment(\.layoutDirection, .rightToLeft) }
                 if MadarPlatform.hasNotifications || MadarPlatform.hasHomeScreenWidgets {
                 Divider().overlay(theme.line)
                 Button { showOutside = true } label: { Label("التذكير والودجات", systemImage: "bell").font(bodyFont(14)).frame(maxWidth: .infinity, minHeight: 44) }.buttonStyle(.madarPlain).accessibilityIdentifier("quran-outside")

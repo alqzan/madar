@@ -384,6 +384,7 @@
 		6FFC56B22E8267EEE021839F /* RoomWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = B09F2FE58FC465DA15CF67AF /* RoomWidgets.swift */; };
 		706D8CAD058F6D998C20D78E /* DiaryAttachmentGapsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19AC21C0385E2E0BF0E04737 /* DiaryAttachmentGapsView.swift */; };
 		70716D3FA2A6D7E3768B6F3A /* DiaryLettersUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D6BDBE1B148E61E09296C50 /* DiaryLettersUITests.swift */; };
+		70CCD374CE530F185E550C0F /* QuranMemorizationToolsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D464D8AF07791760FD5C1BD6 /* QuranMemorizationToolsView.swift */; };
 		70E41C254E9A5BB06053E3BC /* MoneyObligationSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D4987B5D450117231586F8F /* MoneyObligationSheet.swift */; };
 		71B8B00B1219A71E49B33D40 /* RoomShellShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFC3B9D54EB920D159EC87C8 /* RoomShellShared.swift */; };
 		72A3BA6D3EEBEC5B9ABBDEF7 /* MoneyRulesUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0ADCA88400F37F2BE67A373A /* MoneyRulesUITests.swift */; };
@@ -405,6 +406,7 @@
 		763D90201DCB0C196BBADCA9 /* MoneyExpenseUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DF4691FD3CFAAA19265E89B /* MoneyExpenseUITests.swift */; };
 		76868B21913B386D8A613F3D /* Readium-BSD-3-Clause.txt in Resources */ = {isa = PBXBuildFile; fileRef = 254F1C2DCD1E4E39D9EFEC55 /* Readium-BSD-3-Clause.txt */; };
 		7695A82EBD832FF64F2CE46D /* AppDiarySearchService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C5F681423C9EE494E433E64 /* AppDiarySearchService.swift */; };
+		769F4B3931D644CF6CA28E7F /* QuranMemorizationToolsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D464D8AF07791760FD5C1BD6 /* QuranMemorizationToolsView.swift */; };
 		7788553FB3AD5B41C55F6333 /* MadarPlainButtonStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = E25EAD017CBA6A5433D9F7A0 /* MadarPlainButtonStyle.swift */; };
 		780BF4B292E379D348B7FB97 /* MoneyGoalUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1408B5D8D099411FD502A871 /* MoneyGoalUITests.swift */; };
 		78F3695639AC8F06DCD878F7 /* LockWidgetGallery.swift in Sources */ = {isa = PBXBuildFile; fileRef = B19809D08DBE59B8044905EC /* LockWidgetGallery.swift */; };
@@ -1340,6 +1342,7 @@
 		D39CF95FFB05857FA2AB9E4B /* MoneyObligationsModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyObligationsModels.swift; sourceTree = "<group>"; };
 		D3B2CC9EAC4D3F8E39E52351 /* DiaryLaunchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiaryLaunchView.swift; sourceTree = "<group>"; };
 		D3F6E4B2C320BA85D0C94586 /* AppInboxLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppInboxLifecycleTests.swift; sourceTree = "<group>"; };
+		D464D8AF07791760FD5C1BD6 /* QuranMemorizationToolsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuranMemorizationToolsView.swift; sourceTree = "<group>"; };
 		D469796404360B49B02BC5E1 /* DiaryYearbookIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiaryYearbookIntegrationTests.swift; sourceTree = "<group>"; };
 		D4881D4D4F799E9A19EB4E38 /* DiarySearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiarySearchView.swift; sourceTree = "<group>"; };
 		D5C165F5EF3C12DB85AE4E26 /* HabitsRoomAnalysis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HabitsRoomAnalysis.swift; sourceTree = "<group>"; };
@@ -1798,6 +1801,7 @@
 				03DE6A691DDAF38C2D4B00AA /* QuranHomeView.swift */,
 				E07F3CE68A98CD21F903FAC7 /* QuranIndexView.swift */,
 				D9A6C8348A8AC97D5CEB55B8 /* QuranJourneyView.swift */,
+				D464D8AF07791760FD5C1BD6 /* QuranMemorizationToolsView.swift */,
 				2DCCB2BFFBEAAD13447AAF65 /* QuranMushafView.swift */,
 				5893BD1AF0CBA0B89DC7FBE2 /* QuranOutsideView.swift */,
 				54CAED3F538D952FE59BBE34 /* QuranPageMap.swift */,
@@ -2953,6 +2957,7 @@
 				239A46D5F5EDF3B1BC9F37FE /* QuranHomeView.swift in Sources */,
 				32067085F43101ADFD906126 /* QuranIndexView.swift in Sources */,
 				D9109AA8E8D49A51510F944C /* QuranJourneyView.swift in Sources */,
+				70CCD374CE530F185E550C0F /* QuranMemorizationToolsView.swift in Sources */,
 				4C7A5BD446E3240AE7286F56 /* QuranMushafView.swift in Sources */,
 				E9B1C6593842B251C0D8A7D9 /* QuranOutsideView.swift in Sources */,
 				E409BB066B24ADFA1CDB38C8 /* QuranPageMap.swift in Sources */,
@@ -3238,6 +3243,7 @@
 				211E823EE865926858A063DD /* QuranHomeView.swift in Sources */,
 				351256E784C60D00BFDE590F /* QuranIndexView.swift in Sources */,
 				36966192279D1E8B91E6693F /* QuranJourneyView.swift in Sources */,
+				769F4B3931D644CF6CA28E7F /* QuranMemorizationToolsView.swift in Sources */,
 				4E5074808F6AD3A22973AD5F /* QuranMushafView.swift in Sources */,
 				0C4900EEE3FEE3C3BD29427A /* QuranOutsideView.swift in Sources */,
 				9873E1D9F4E418EE4960B31A /* QuranPageMap.swift in Sources */,
