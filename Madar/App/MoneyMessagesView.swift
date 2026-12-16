@@ -335,8 +335,8 @@ struct MoneyMessagesView: View {
         if !d.manualPurchaseMatches.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text(d.manualPurchaseMatches.count == 1
-                    ? "وجدنا حركة يدوية قريبة بالقيمة والوقت. هل رسالة البنك تخص الحركة نفسها؟"
-                    : "وجدنا أكثر من حركة يدوية بالقيمة والوقت. اختر الحركة التي تخصها، أو أبقهما منفصلتين.")
+                    ? "هل هذي نفس العملية؟ وجدنا حركة يدوية قريبة بالقيمة والوقت؛ اربطها إن كانت رسالة البنك عنها، أو أبقِهما منفصلتين."
+                    : "هل هذي نفس العملية؟ وجدنا أكثر من حركة يدوية بالقيمة والوقت؛ اختر التي تخصها، أو أبقِها منفصلة.")
                     .font(MadarTypography.fine()).foregroundStyle(theme.color("dueText"))
                     .accessibilityIdentifier("money-draft-manual-match-prompt")
                 if d.manualPurchaseArrivalUnknown {
@@ -352,7 +352,7 @@ struct MoneyMessagesView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(match.merchant).font(MadarTypography.caption())
                             Text(([match.payment, amount(match.amountMinor, currency: match.currency), service.time(match.at)]
-                                .compactMap { $0 }).joined(separator: " · "))
+                                .compactMap { $0 }).joined(separator: "، "))
                                 .font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
                                 .accessibilityIdentifier("money-draft-manual-match-detail")
                             if finalTotalConflict, let total = d.printedFinalHomeTotalMinor {
