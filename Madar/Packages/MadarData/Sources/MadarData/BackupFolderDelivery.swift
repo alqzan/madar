@@ -59,6 +59,20 @@ public enum BackupFolderDelivery {
         }.value
     }
 
+    /// Hidden problem fix: the folder (iCloud Drive) kept only the newest four automatic copies, so a problem noticed a week late had
+    /// nothing older to restore from. Besides the newest four, keep the newest copy of each of the last 8 weeks and 12 months.
+    static func historyToKeep(_ files: [BackupFolderFile], now: Date) -> Set<UUID> {
+        var calendar = Calendar(identifier: .gregorian); calendar.firstWeekday = 7; calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        var weeks: [Int: BackupFolderFile] = [:], months: [Int: BackupFolderFile] = [:]
+        for file in files.sorted(by: { $0.createdAt > $1.createdAt }) where file.createdAt <= now {
+            let c = calendar.dateComponents([.yearForWeekOfYear, .weekOfYear, .year, .month], from: file.createdAt)
+            let ageDays = now.timeIntervalSince(file.createdAt) / 86_400
+            if ageDays <= 8 * 7 { let key = (c.yearForWeekOfYear ?? 0) * 100 + (c.weekOfYear ?? 0); if weeks[key] == nil { weeks[key] = file } }
+            if ageDays <= 366 { let key = (c.year ?? 0) * 100 + (c.month ?? 0); if months[key] == nil { months[key] = file } }
+        }
+        return Set(weeks.values.map(\.id)).union(months.values.map(\.id))
+    }
+
     private static func copy(_ receipts: [BackupReceipt], from sourceDirectory: URL, to configuration: BackupFolderConfiguration,
                              now: Date, retaining sourceHash: String?) throws -> BackupFolderResult {
         var result = configuration, stale = false
@@ -114,8 +128,9 @@ public enum BackupFolderDelivery {
             guard let limit = group.first?.kind.retentionLimit, group.count >= limit else { return nil }
             return group.map(\.createdAt).min()
         }
+        let history = historyToKeep(Array(owned.values.filter { $0.kind == .automatic }), now: now)
         for file in owned.values where !active.contains(file.id) && file.sha256 != sourceHash {
-            guard let cutoff = cutoffs[file.kind], file.createdAt < cutoff else { continue }
+            guard let cutoff = cutoffs[file.kind], file.createdAt < cutoff, !history.contains(file.id) else { continue }
             guard file.name == (file.name as NSString).lastPathComponent, file.name.contains(file.id.uuidString), (file.name.hasSuffix(".madarbackup") || file.name.hasSuffix(".madarbackupset")) else { throw BackupFolderError.invalidSource }
             let target = directory.appendingPathComponent(file.name)
             if try !removeUnchanged(at: target, expectedHash: file.sha256) { preserved += 1; continue }

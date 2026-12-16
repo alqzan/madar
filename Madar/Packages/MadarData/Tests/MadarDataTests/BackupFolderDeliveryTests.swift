@@ -97,3 +97,16 @@ import Testing
     }
 
 }
+
+@MainActor struct BackupFolderHistoryTests {
+    @Test func foldersKeepOneCopyPerRecentWeekAndMonthBesideTheNewestFour() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func file(daysAgo: Double, kind: BackupKind = .automatic) -> BackupFolderFile {
+            .init(id: UUID(), name: "x", sha256: "h", kind: kind, createdAt: now.addingTimeInterval(-daysAgo * 86_400))
+        }
+        let weekOld = file(daysAgo: 20), weekOldTwin = file(daysAgo: 20.2), monthOld = file(daysAgo: 150), ancient = file(daysAgo: 500)
+        let kept = BackupFolderDelivery.historyToKeep([weekOld, weekOldTwin, monthOld, ancient], now: now)
+        #expect(kept.contains(weekOld.id)); #expect(!kept.contains(weekOldTwin.id))
+        #expect(kept.contains(monthOld.id)); #expect(!kept.contains(ancient.id))
+    }
+}
