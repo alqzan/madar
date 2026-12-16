@@ -211,6 +211,7 @@
 		3C3CE588D53678991AE203CC /* QuranOutsideUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EEE0730F258DD7FDBFB0D3F9 /* QuranOutsideUITests.swift */; };
 		3C5A1A29A4F397756A009480 /* MoneyFirstRunUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86391EE9C941ABCFD5B6E767 /* MoneyFirstRunUITests.swift */; };
 		3CAB0E9B971873259EA4177E /* MadarGlyph.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA770813B3F76287BD061E21 /* MadarGlyph.swift */; };
+		3CB3224FE0051E0E1273CA3B /* DiaryPhotoDaysSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B3806B0F58D9FDE1662FEE8 /* DiaryPhotoDaysSheet.swift */; };
 		3CF29B775FE0CAD302651545 /* Literata-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = 58338A7059FF0DC17500887D /* Literata-OFL.txt */; };
 		3D1FEECE7A30B82FD20138B8 /* MoneyHomeDrawings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47E52DEB27F0078CBF091965 /* MoneyHomeDrawings.swift */; };
 		3D888FE5A3942C6988669953 /* MadarChartScrubTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 914DD2CAED1F0800D1C67860 /* MadarChartScrubTests.swift */; };
@@ -309,6 +310,7 @@
 		5BC254C50E0B4D7FE0456509 /* MoneyObligationsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7912F00CA6119C09983E8D45 /* MoneyObligationsUITests.swift */; };
 		5BE021EC38405D9E94A08007 /* MoneyRulesModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E0B3D54575C130FA47C77B8 /* MoneyRulesModels.swift */; };
 		5C1028D914F2A2A4538FCA19 /* MoneyCategoriesModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE8952146085BA3ED30885ED /* MoneyCategoriesModels.swift */; };
+		5C3CD17F2A7CA40E70C82013 /* DiaryPhotoDaysSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B3806B0F58D9FDE1662FEE8 /* DiaryPhotoDaysSheet.swift */; };
 		5C3DFC389E7A07E6E3188E08 /* MoneyPhase3IntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3778D82F83A0477EE477632B /* MoneyPhase3IntegrationTests.swift */; };
 		5C435DBE587A0D50C21249FA /* MadarMoney in Frameworks */ = {isa = PBXBuildFile; productRef = 98B72BE88DA5741F56BC1E11 /* MadarMoney */; };
 		5C5C1F3F80E816D4C2D97CB4 /* MoneyBankInsightsModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA2097EB9A37F1C333C2E2F8 /* MoneyBankInsightsModels.swift */; };
@@ -947,6 +949,7 @@
 		19AC21C0385E2E0BF0E04737 /* DiaryAttachmentGapsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiaryAttachmentGapsView.swift; sourceTree = "<group>"; };
 		1A25447FB94716ACAAEB7433 /* thmanyahsans-Regular.otf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "thmanyahsans-Regular.otf"; sourceTree = "<group>"; };
 		1B351D7CF47341AB376DB1F0 /* MoneyAccountsModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyAccountsModels.swift; sourceTree = "<group>"; };
+		1B3806B0F58D9FDE1662FEE8 /* DiaryPhotoDaysSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiaryPhotoDaysSheet.swift; sourceTree = "<group>"; };
 		1C903CE9D436A9E7A19EEE2C /* ExportPrivacyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportPrivacyTests.swift; sourceTree = "<group>"; };
 		1CAA0A8469AFF0AC8B26D70F /* MoneyExpenseModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyExpenseModels.swift; sourceTree = "<group>"; };
 		1D2B7534A65CA14B25771639 /* PrayerNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrayerNotifications.swift; sourceTree = "<group>"; };
@@ -1618,6 +1621,7 @@
 				E43E5581BBA5DC4D260F8C8F /* DiaryMissingPhotoSuggestion.swift */,
 				8CB13CF1DECBD36DFF5E68C4 /* DiaryNightReview.swift */,
 				C7DEC0048B04AF62E8D5EDE5 /* DiaryPeriodHeadings.swift */,
+				1B3806B0F58D9FDE1662FEE8 /* DiaryPhotoDaysSheet.swift */,
 				5219589675789A4DFFDA07ED /* DiaryPhotoLibrary.swift */,
 				F865E438F6462CA7D68107FC /* DiaryPhotoPager.swift */,
 				55AEBE884B936AF7F8602754 /* DiaryPhotoViewer.swift */,
@@ -2778,6 +2782,7 @@
 				D3486C5B6BB9670EF4BDC08F /* DiaryMissingPhotoSuggestion.swift in Sources */,
 				F9B6BF35817844303F5EC0AC /* DiaryNightReview.swift in Sources */,
 				23D08BC2ED82BBF7297AE45C /* DiaryPeriodHeadings.swift in Sources */,
+				3CB3224FE0051E0E1273CA3B /* DiaryPhotoDaysSheet.swift in Sources */,
 				43B627B30D5AA9EC66CA490F /* DiaryPhotoLibrary.swift in Sources */,
 				B209190A54E5133B12BE39EF /* DiaryPhotoPager.swift in Sources */,
 				12346E55292384CAF610C4F2 /* DiaryPhotoViewer.swift in Sources */,
@@ -3051,6 +3056,7 @@
 				7D331D9BB604AB9AD2BBAB26 /* DiaryMissingPhotoSuggestion.swift in Sources */,
 				731F8DDB98058AC90477DB13 /* DiaryNightReview.swift in Sources */,
 				9BD69570B93FAA02801CED58 /* DiaryPeriodHeadings.swift in Sources */,
+				5C3CD17F2A7CA40E70C82013 /* DiaryPhotoDaysSheet.swift in Sources */,
 				9FC6B026A10D39B53B8CB17C /* DiaryPhotoLibrary.swift in Sources */,
 				DDA1140544E363FCEE04183C /* DiaryPhotoPager.swift in Sources */,
 				8E4A95F0F09D5DA303EE3194 /* DiaryPhotoViewer.swift in Sources */,
