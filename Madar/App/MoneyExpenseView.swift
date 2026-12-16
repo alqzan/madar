@@ -89,6 +89,13 @@ struct MoneyExpenseView: View {
         // A foreign amount is priced by the trip rate until the bank's final deduction, so the line says so.
         return foreign ? line + " تقريبًا" : line
     }
+    /// «يبقى في «السفر» ٣٠٠»: what the chosen envelope holds after this expense takes its part.
+    private var envelopeAfterLine: String? {
+        guard visible, split.envelopeMinor > 0, let id = envelopeID, let envelope = reading?.envelopes.first(where: { $0.id == id }) else { return nil }
+        let left = envelope.balanceMinor - split.envelopeMinor
+        let line = left >= 0 ? "يبقى في «" + envelope.name + "» " + amount(left) : "يتجاوز رصيد «" + envelope.name + "» بـ" + amount(-left)
+        return foreign ? line + " تقريبًا" : line
+    }
     private var duplicate: Bool {
         ExpenseEntry.isPossibleDuplicate(amountMinor: minor, currency: inputCurrency, merchant: merchant, at: date,
             recorded: (reading?.nearby ?? []).map { .init(amountMinor: $0.amountMinor, currency: $0.currency, merchant: $0.merchant, at: $0.at) })
@@ -150,6 +157,9 @@ struct MoneyExpenseView: View {
                             Text(figure: h.availableNowMinor >= 0 ? "يبقى لك الآن " + amount(h.availableNowMinor) : "تتجاوز الدورة بـ" + amount(-h.availableNowMinor))
                                 .font(MadarTypography.section()).foregroundStyle(theme.color(h.availableNowMinor >= 0 ? "surplusText" : "dueText")).contentTransition(.numericText()).accessibilityIdentifier("money-expense-after")
                             Text(figure: "اليوم: صرفت " + amount(h.todaySpentMinor) + " من " + amount(h.todayAllowanceMinor)).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
+                            if let line = envelopeAfterLine {
+                                Text(figure: line).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk).accessibilityIdentifier("money-expense-envelope-after")
+                            }
                             if let line = categoryAfterLine {
                                 Text(figure: line).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk).accessibilityIdentifier("money-expense-category-after")
                             }
