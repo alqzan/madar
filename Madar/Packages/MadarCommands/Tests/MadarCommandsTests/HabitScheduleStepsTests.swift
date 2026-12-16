@@ -43,6 +43,24 @@ import MadarData
         let byStart = Dictionary(uniqueKeysWithValues: reading.summary.periods.map { ($0.start.description, $0.target) })
         #expect(byStart["2026-10-16"] == 5 && byStart["2026-10-21"] == 5 && byStart["2026-10-22"] == 6 && byStart["2026-10-28"] == 6 && byStart["2026-10-29"] == 7)
     }
+    @Test func aLighterWeekLowersTheGoalForSevenDaysThenReturnsAndEndingItEarlyRestoresTheGoal() async throws {
+        let (container, bus, root) = try store(); defer { try? FileManager.default.removeItem(at: root) }
+        let habit = UUID(), original = pages("2026-10-01", 8)
+        _ = try await save(bus, habit, original)
+        let reading = try #require(try HabitRepository(context: ModelContext(container)).reading(id: habit, at: at(day("2026-10-15"))))
+        let offer = try #require(HabitCoaching.lighterWeek(current: original, summary: reading.summary, upcoming: reading.upcomingRules, today: day("2026-10-15"), breakAfter: 2))
+        let start = UUID()
+        #expect(try await save(bus, habit, offer.rule, steps: offer.steps, id: start).status == .applied)
+        let rows = try policies(container, habit)
+        #expect(rows.map(\.effectiveFrom) == ["2026-10-01", "2026-10-15", "2026-10-22"] && rows.map { $0.target ?? 0 } == [8, 4, 8])
+        // The past keeps its goal; the lighter days use the lighter goal; the original returns on the eighth day by itself.
+        #expect(try target(container, habit, on: day("2026-10-14")) == 8 && target(container, habit, on: day("2026-10-15")) == 4 && target(container, habit, on: day("2026-10-21")) == 4 && target(container, habit, on: day("2026-10-22")) == 8)
+        // Ending it early saves the original goal from today with no steps: the planned return is tombstoned, never duplicated.
+        var restored = original; restored.effectiveFrom = day("2026-10-15")
+        #expect(try await save(bus, habit, restored, id: UUID()).status == .applied)
+        #expect(try target(container, habit, on: day("2026-10-15")) == 8 && target(container, habit, on: day("2026-10-21")) == 8)
+        #expect(try policies(container, habit).filter { $0.deletedAt == nil }.map(\.effectiveFrom) == ["2026-10-01", "2026-10-15"])
+    }
     @Test func anEditTombstonesTheFutureStepsAndUndoRestoresThem() async throws {
         let (container, bus, root) = try store(); defer { try? FileManager.default.removeItem(at: root) }
         let habit = UUID(), base = pages("2026-10-15", 5)

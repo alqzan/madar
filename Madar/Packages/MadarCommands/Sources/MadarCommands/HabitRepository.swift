@@ -27,6 +27,9 @@ public struct HabitReading: Identifiable, Sendable {
     public var eventTimes: [Date] = []
     /// Every instant a log was made (up to 800, newest first): the hour chart of the habits room reads it.
     public var loggedAt: [Date] = []
+    /// Times of logs made at the moment they happened (a backfilled past day is stamped at noon and is left out): the sample
+    /// the reminder-time suggestion reads (newest first, up to 60).
+    public var liveTimes: [Date] = []
     /// The saved versions of the rule dated after today, oldest first: the steps of a growing goal or a Ramadan window.
     public var upcomingRules: [HabitRule] = []
     /// A habit you quit (owner, 17 Nov 2026, idea 10): never «open», never asked, logged only by an explicit slip.
@@ -260,6 +263,7 @@ public struct HabitRepository {
                                  latestRule: rules.max { $0.effectiveFrom < $1.effectiveFrom },
                                  eventTimes: habitEvents.filter { $0.delta > 0 }.map(\.eventAt).sorted(by: >).prefix(RoomReminders.learnedTimeSample).map { $0 },
                                  loggedAt: habitEvents.filter { $0.delta > 0 }.map(\.eventAt).sorted(by: >).prefix(800).map { $0 },
+                                 liveTimes: habitEvents.filter { $0.delta > 0 && abs($0.createdAt.timeIntervalSince($0.eventAt)) < 60 }.map(\.eventAt).sorted(by: >).prefix(60).map { $0 },
                                  upcomingRules: rules.filter { $0.effectiveFrom > today }.sorted { $0.effectiveFrom < $1.effectiveFrom }))
         }
         return result

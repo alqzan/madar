@@ -139,6 +139,7 @@
 		2708AC3A9EB6BCBE9075544D /* thmanyahseriftext-Regular.otf in Resources */ = {isa = PBXBuildFile; fileRef = 1F9E40A347AD27478E3FA224 /* thmanyahseriftext-Regular.otf */; };
 		2708B599D4DE94431189E7AA /* BackupSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30548ADF1D2BBABB66489408 /* BackupSettingsView.swift */; };
 		275BBBA8D5A9450AC4D4610E /* QuranOutsideIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7148BAF2176DECBB5553CABC /* QuranOutsideIntegrationTests.swift */; };
+		2781242710FB5FC39F8B0E82 /* HabitCoachingCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2574E0886F13CC4240100E34 /* HabitCoachingCards.swift */; };
 		27F623AAB7F59532AEF93282 /* QuranTafsirLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1211FC88133B747FB9340458 /* QuranTafsirLibrary.swift */; };
 		27F9B28F1DCD7AA8303CD58F /* WidgetMakerUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0B38841267CB0E01EBC2842 /* WidgetMakerUITests.swift */; };
 		284A59731BC08E0C332D2231 /* AccessibilitySizeUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30AAC8A16BCC3CF8FB0D33AC /* AccessibilitySizeUITests.swift */; };
@@ -804,6 +805,7 @@
 		F72BB9B2847883C386771A10 /* AppBahwUpcomingSources.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE908EBEB3C343C5429D0D35 /* AppBahwUpcomingSources.swift */; };
 		F787AD41340294E2F4115039 /* RoomWidgetContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = D68371656FE87541BA053103 /* RoomWidgetContent.swift */; };
 		F7BF086C160186E6B96A59EE /* DiaryLettersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52CE82B02CEE5AA23B683060 /* DiaryLettersView.swift */; };
+		F82215764241D267909CCAA2 /* HabitCoachingCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2574E0886F13CC4240100E34 /* HabitCoachingCards.swift */; };
 		F84D525E813550D298F3BA1F /* MadarCommands in Frameworks */ = {isa = PBXBuildFile; productRef = 33781F34CD5C1A71FC795FC2 /* MadarCommands */; };
 		F91942D3E0D1926A8C0D642F /* MihbaraQuoteCardSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E36D536EB0E0A89852F2AA6 /* MihbaraQuoteCardSheet.swift */; };
 		F98A4A5B02A74E80E39B0A92 /* RoomNotificationContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33571E9B4ECAFDDF1D66AE44 /* RoomNotificationContent.swift */; };
@@ -965,6 +967,7 @@
 		249A748FAA0C40882A8F1B35 /* CustomizeSearchUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomizeSearchUITests.swift; sourceTree = "<group>"; };
 		254F1C2DCD1E4E39D9EFEC55 /* Readium-BSD-3-Clause.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Readium-BSD-3-Clause.txt"; sourceTree = "<group>"; };
 		2564AF9C513786C475618420 /* DateLabelsIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DateLabelsIntegrationTests.swift; sourceTree = "<group>"; };
+		2574E0886F13CC4240100E34 /* HabitCoachingCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HabitCoachingCards.swift; sourceTree = "<group>"; };
 		25C24B34019B6C51AD62E9A4 /* MadarMoney */ = {isa = PBXFileReference; lastKnownFileType = folder; name = MadarMoney; path = Packages/MadarMoney; sourceTree = SOURCE_ROOT; };
 		25C92B7A356AA41F0E88F770 /* OpenQuickRoomIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenQuickRoomIntent.swift; sourceTree = "<group>"; };
 		2636A9CF6EBF35CBD01FAFA8 /* DiaryLineCorrectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiaryLineCorrectionTests.swift; sourceTree = "<group>"; };
@@ -1625,6 +1628,7 @@
 				48E43B1113B23E0C3CB98D51 /* DiaryYearbookView.swift */,
 				86377C72BA91AAD12F0EFD41 /* FirstRunView.swift */,
 				F7C4E870846C8F0F11086BEB /* FoundationHome.swift */,
+				2574E0886F13CC4240100E34 /* HabitCoachingCards.swift */,
 				F89AA4241E4160ECC76C8C67 /* HabitDetailView.swift */,
 				B14655A10844A4E39B5CA232 /* HabitEditorView.swift */,
 				BCC3742CED8746688EB29C55 /* HabitFixture.swift */,
@@ -2781,6 +2785,7 @@
 				3E0ACB8B60B996D22EFF5595 /* DiaryYearbookView.swift in Sources */,
 				1D9BF01EE4F25CCF98B89B36 /* FirstRunView.swift in Sources */,
 				8B0491B1EF06343586EC4A63 /* FoundationHome.swift in Sources */,
+				2781242710FB5FC39F8B0E82 /* HabitCoachingCards.swift in Sources */,
 				6E2742908E3773788C749371 /* HabitDetailView.swift in Sources */,
 				CD2B57B4A8563DEFB1CE1DED /* HabitEditorView.swift in Sources */,
 				A478BE5F2EE9A6539537DA48 /* HabitFixture.swift in Sources */,
@@ -3052,6 +3057,7 @@
 				D54A04C289C8A41C4DF864F3 /* DiaryYearbookView.swift in Sources */,
 				6C30416A0287E6C5B89852E7 /* FirstRunView.swift in Sources */,
 				BA161EEACE65443924885A48 /* FoundationHome.swift in Sources */,
+				F82215764241D267909CCAA2 /* HabitCoachingCards.swift in Sources */,
 				9005C48F81C76338273892BA /* HabitDetailView.swift in Sources */,
 				DFDA8087C51694F5D63368E4 /* HabitEditorView.swift in Sources */,
 				66357671931A19C264BEBF44 /* HabitFixture.swift in Sources */,

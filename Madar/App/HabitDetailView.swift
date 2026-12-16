@@ -45,6 +45,7 @@ struct HabitDetailView:View {
                 if reading.quitting { quitHero }
                 else if let current=reading.summary.current { hero(current) }
                 if !reading.quitting { nextStep }
+                if !reading.quitting { HabitCoachingCards(session:session,reading:reading,refresh:refresh) }
                 actions
                 if !reading.quitting, let current=reading.summary.current { history(current) }
                 Text("الحذف يحفظ سجلك؛ تستعيد العادة من «عادات محذوفة».").font(HabitType.fine()).foregroundStyle(theme.secondaryInk)
