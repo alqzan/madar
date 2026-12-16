@@ -2050,8 +2050,15 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
             if fresh.statedHomeIsFinal {
                 guard let finalHomeMinor = fresh.statedHomeMinor,
                       FX.sameCurrency(bankRow.homeCurrency, home), FX.sameCurrency(manual.homeCurrency, home),
-                      bankRow.rateSource == "message", bankRow.homeAmountMinor == finalHomeMinor,
-                      manual.homeAmountMinor == finalHomeMinor else { throw MoneyCommandError.amountDisputed }
+                      bankRow.rateSource == "message", bankRow.homeAmountMinor == finalHomeMinor else { throw MoneyCommandError.amountDisputed }
+                if manual.homeAmountMinor != finalHomeMinor {
+                    // Owner, 15 Dec 2026 (بند ١٠): a foreign purchase whose home figure is only an estimate (a trip or entered rate) is
+                    // settled by the bank's final deduction on the SAME movement: no second movement, no double count, undoable.
+                    guard !FX.sameCurrency(manual.currency, home), FX.sameCurrency(manual.currency, bankRow.currency),
+                          manual.amountMinor == bankRow.amountMinor, manual.rateSource == "trip" || manual.rateSource == "manual"
+                    else { throw MoneyCommandError.amountDisputed }
+                    try settleEstimate(manual, finalHome: finalHomeMinor, rateAtTime: bankRow.rateAtTime, context: context, now: now, writer: writer)
+                }
             }
             manual.messageID = message.id
             try touch(manual, now, writer)
@@ -2065,6 +2072,32 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
             try touch(message, now, writer)
         default:
             throw MoneyCommandError.invalidReference
+        }
+    }
+    /// Settles an estimated foreign movement with the bank's final home figure. The budget split follows the new figure exactly like an
+    /// amount edit does, and the same exclusions as a trip reprice keep it away from anything already closed, planned or refunded.
+    private static func settleEstimate(_ manual: MoneyTransaction, finalHome: Int, rateAtTime: String?, context: ModelContext, now: Date, writer: String) throws {
+        let cycles = try context.fetch(FetchDescriptor<Cycle>()).filter { $0.deletedAt == nil && $0.mergedInto == nil }
+        let plans = try context.fetch(FetchDescriptor<EnvelopePlan>()).filter { $0.deletedAt == nil && $0.mergedInto == nil }
+        let statements = try context.fetch(FetchDescriptor<Statement>()).filter { $0.deletedAt == nil && $0.mergedInto == nil }
+        let manualID: UUID? = manual.id
+        let refunds = try context.fetch(FetchDescriptor<MoneyTransaction>(predicate: #Predicate { $0.relatedTransactionID == manualID }))
+            .filter { $0.deletedAt == nil && $0.mergedInto == nil }
+        guard manual.obligationID == nil, ["expense", "fee"].contains(manual.kind), refunds.isEmpty,
+              !plans.contains(where: { $0.id == manual.id }),
+              !cycles.contains(where: { $0.id == manual.cycleID && $0.closedAt != nil }),
+              !statements.contains(where: { $0.cardID != nil && $0.cardID == manual.cardID && $0.closeDate >= manual.eventAt }),
+              finalHome > 0, finalHome <= 9_007_199_254_740_991 else { throw MoneyCommandError.amountDisputed }
+        let spends = try context.fetch(FetchDescriptor<Allocation>(predicate: #Predicate { $0.transactionID == manualID }))
+            .filter { live($0) && $0.kind == "spend" }.sorted { $0.idempotencyKey < $1.idempotencyKey }
+        guard spends.allSatisfy({ $0.amountMinor <= 0 }), spends.isEmpty || spends.reduce(0, { $0 - $1.amountMinor }) == manual.homeAmountMinor
+        else { throw MoneyCommandError.invalidSplit }
+        manual.homeAmountMinor = finalHome; manual.rateSource = "message"; manual.rateAtTime = rateAtTime
+        if !spends.isEmpty {
+            let charge = try MoneyRepository(context: context).effect(of: manual).budgetChargeMinor
+            guard charge > 0 else { throw MoneyCommandError.invalidSplit }
+            let parts = AllocationEngine.distribute(charge, weights: spends.map { max(0, -$0.amountMinor) })
+            for (allocation, part) in zip(spends, parts) where allocation.amountMinor != -part { allocation.amountMinor = -part; try touch(allocation, now, writer) }
         }
     }
     private static func manualDuplicateCandidates(for bankRow: MoneyTransaction, message: BankMessage, merchant: String,

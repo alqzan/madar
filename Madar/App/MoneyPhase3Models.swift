@@ -59,6 +59,8 @@ struct MoneyChargeLines: Equatable, Sendable {
     var rates: [MoneyRepository.TransactionCharges.RateLine] = []
     /// The home figure is the amount the bank's own message stated (no rate of Madar's made it).
     var homeStatedByBank = false
+    /// Owner, 15 Dec 2026 (بند ١٠): the home figure came from a trip or entered rate, so it stays an estimate until the bank's final deduction settles it.
+    var homeIsEstimate = false
     var hasCharges: Bool { feeMinor > 0 || vatMinor > 0 || foreignFeeMinor > 0 }
     var isEmpty: Bool { !hasCharges && !isForeign }
 }
@@ -70,7 +72,8 @@ struct MoneyChargeLines: Equatable, Sendable {
         return .init(feeMinor: item.charges.feeMinor, vatMinor: item.charges.vatMinor, foreignFeeMinor: item.charges.foreignFeeMinor,
                      chargeCurrency: item.chargeCurrency, isForeign: item.isForeign, originalAmountMinor: item.originalAmountMinor,
                      originalCurrency: item.originalCurrency, rates: item.rateLines,
-                     homeStatedByBank: item.isForeign && item.rateSource == "message")
+                     homeStatedByBank: item.isForeign && item.rateSource == "message",
+                     homeIsEstimate: item.isForeign && (item.rateSource == "trip" || item.rateSource == "manual"))
     }
 }
 

@@ -517,7 +517,9 @@ import MadarInbox
         try RecordValidator.validate(RecordBridge.all(undone))
     }
 
-    @Test func manualPurchaseCannotBeLinkedWhenItsHomeAmountConflictsWithThePrintedFinalTotal() async throws {
+    /// Owner, 15 Dec 2026 (بند ١٠): the estimate (20 USD at the entered 3.75 = 75.00 SAR) is settled by the bank's final deduction
+    /// (77.00 SAR) on the same movement; a second movement or a double count never appears, and undo restores the estimate.
+    @Test func foreignEstimateIsSettledByThePrintedFinalTotalOnTheSameMovement() async throws {
         let f = try MoneyFixture(); defer { f.clean() }; try await f.setup()
         let text = "شراء مدى Apple Pay\nبطاقة *3333\n20 USD\nTotal amount debited: 77 SAR\nلدى: مقهى الميناء\n2026-10-16 10:20"
         let eventAt = try #require(BankMessageParser.parse(text, timeZone: TimeZone(identifier: "Asia/Riyadh")!).eventAt)
@@ -526,25 +528,64 @@ import MadarInbox
         manual.amountMinor = 2_000; manual.homeAmountMinor = 7_500; manual.rateAtTime = "3.75"; manual.rateSource = "manual"
         manual.currency = "USD"; manual.homeCurrency = "SAR"; manual.merchant = "مقهى الميناء"
         manual.cardID = f.debit; manual.fromAccountID = f.bank
-        manual.eventAt = eventAt; manual.dayKey = "2026-10-16"; manual.createdAt = f.now.addingTimeInterval(-60); c.insert(manual); try c.save()
+        manual.eventAt = eventAt; manual.dayKey = "2026-10-16"; manual.createdAt = f.now.addingTimeInterval(-60); c.insert(manual)
+        // A confirmed manual expense already has its daily budget split: the estimate 75.00 is charged to the day.
+        let spend = Allocation(); spend.transactionID = manual.id; spend.target = "daily"; spend.amountMinor = -7_500; spend.kind = "spend"; spend.idempotencyKey = "estimate-spend"
+        c.insert(spend); try c.save()
         #expect(try await f.ingest(text).status == .applied)
         let read = ModelContext(f.container)
         let message = try #require(read.fetch(FetchDescriptor<BankMessage>()).first)
         let bankRow = try #require(read.fetch(FetchDescriptor<MoneyTransaction>()).first { $0.messageID == message.id })
         #expect(bankRow.reviewState == "possibleDuplicate" && bankRow.homeAmountMinor == 7_700)
+        func charged(_ context: ModelContext) throws -> Int {
+            try context.fetch(FetchDescriptor<Allocation>()).filter { $0.transactionID == manual.id && $0.deletedAt == nil && $0.kind == "spend" }.reduce(0) { $0 + $1.amountMinor }
+        }
 
+        let resolve = UUID()
         let payload: [String: MadarCore.JSONValue] = ["id": .string(bankRow.id.uuidString), "choice": .string("link"),
             "manualID": .string(manual.id.uuidString), "candidateIDs": .array([.string(manual.id.uuidString)])]
-        let rejected = try await f.run("money.resolveManualDuplicate", payload)
-        #expect(rejected.status == .rejected && rejected.reason == "amountDisputed")
-        let stillOpen = ModelContext(f.container)
-        #expect(try stillOpen.fetch(FetchDescriptor<MoneyTransaction>()).first { $0.id == manual.id }?.homeAmountMinor == 7_500)
-        #expect(try stillOpen.fetch(FetchDescriptor<MoneyTransaction>()).first { $0.id == bankRow.id }?.deletedAt == nil)
-        #expect(try stillOpen.fetch(FetchDescriptor<BankMessage>()).first { $0.id == message.id }?.status == "possibleDuplicate")
+        #expect(try await f.run("money.resolveManualDuplicate", payload, id: resolve).status == .applied)
+        let settled = ModelContext(f.container)
+        let live = try settled.fetch(FetchDescriptor<MoneyTransaction>()).filter { $0.deletedAt == nil }
+        let row = try #require(live.first { $0.id == manual.id })
+        #expect(row.homeAmountMinor == 7_700 && row.rateSource == "message" && row.messageID == message.id)
+        // One movement only: the draft is gone, so the day holds 77.00 SAR, not 75.00 + 77.00 and not 75.00.
+        #expect(live.filter { $0.merchant == "مقهى الميناء" }.map(\.homeAmountMinor) == [7_700])
+        // The budget split follows the settled figure: the day is charged 77.00, not 75.00 (Opus review, 16 Dec).
+        #expect(try charged(settled) == -7_700)
+
+        #expect(try await f.run("system.undo", ["undoToken": .string(resolve.uuidString)]).status == .applied)
+        let undone = ModelContext(f.container)
+        let restored = try #require(undone.fetch(FetchDescriptor<MoneyTransaction>()).first { $0.id == manual.id })
+        #expect(restored.homeAmountMinor == 7_500 && restored.rateSource == "manual" && restored.messageID == nil)
+        #expect(try charged(undone) == -7_500)
+        #expect(try undone.fetch(FetchDescriptor<MoneyTransaction>()).first { $0.id == bankRow.id }?.deletedAt == nil)
 
         var separate = payload; separate["choice"] = .string("separate"); separate.removeValue(forKey: "manualID")
         #expect(try await f.run("money.resolveManualDuplicate", separate).status == .applied)
         #expect(try ModelContext(f.container).fetch(FetchDescriptor<BankMessage>()).first { $0.id == message.id }?.status == "separate")
+    }
+
+    /// A foreign purchase whose home figure carries no trip or entered rate (so it is not a marked estimate) is still refused: 75.00 stays 75.00.
+    @Test func foreignManualWithoutAnEstimateRateCannotBeSettledByTheFinalTotal() async throws {
+        let f = try MoneyFixture(); defer { f.clean() }; try await f.setup()
+        let text = "شراء مدى Apple Pay\nبطاقة *3333\n20 USD\nTotal amount debited: 77 SAR\nلدى: مقهى الميناء\n2026-10-16 10:20"
+        let eventAt = try #require(BankMessageParser.parse(text, timeZone: TimeZone(identifier: "Asia/Riyadh")!).eventAt)
+        let c = ModelContext(f.container), manual = MoneyTransaction()
+        manual.source = "manual"; manual.kind = "expense"; manual.reviewState = "ok"; manual.method = "card"
+        manual.amountMinor = 2_000; manual.homeAmountMinor = 7_500; manual.rateAtTime = nil; manual.rateSource = nil
+        manual.currency = "USD"; manual.homeCurrency = "SAR"; manual.merchant = "مقهى الميناء"
+        manual.cardID = f.debit; manual.fromAccountID = f.bank
+        manual.eventAt = eventAt; manual.dayKey = "2026-10-16"; manual.createdAt = f.now.addingTimeInterval(-60); c.insert(manual); try c.save()
+        #expect(try await f.ingest(text).status == .applied)
+        let read = ModelContext(f.container)
+        let message = try #require(read.fetch(FetchDescriptor<BankMessage>()).first)
+        let bankRow = try #require(read.fetch(FetchDescriptor<MoneyTransaction>()).first { $0.messageID == message.id })
+        let payload: [String: MadarCore.JSONValue] = ["id": .string(bankRow.id.uuidString), "choice": .string("link"),
+            "manualID": .string(manual.id.uuidString), "candidateIDs": .array([.string(manual.id.uuidString)])]
+        let result = try await f.run("money.resolveManualDuplicate", payload)
+        #expect(result.status == .rejected && result.reason == "amountDisputed")
+        #expect(try ModelContext(f.container).fetch(FetchDescriptor<MoneyTransaction>()).first { $0.id == manual.id }?.homeAmountMinor == 7_500)
     }
 
     @Test func manualLocalPurchaseCannotHideASeparatePrintedFinalCharge() async throws {

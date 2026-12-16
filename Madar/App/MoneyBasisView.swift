@@ -232,6 +232,7 @@ struct MoneyChargeLinesView: View {
             if c.isForeign {
                 row("المبلغ الأصلي", service.amount(c.originalAmountMinor, currency: c.originalCurrency, full: true) + " " + service.currencyName(c.originalCurrency), "original")
                 if c.homeStatedByBank { row("المقابل", "كما ذكره البنك", "home-stated") }
+                if c.homeIsEstimate { row("المقابل", "تقديري حتى يصل الخصم النهائي", "home-estimate") }
                 ForEach(Array(c.rates.enumerated()), id: \.offset) { index, line in
                     let title = switch line.kind { case .trip: "سعر الرحلة"; case .entered: "السعر الذي أدخلته"; case .used: "سعر الصرف"; case .bank: "سعر البنك" }
                     row(title, service.digits.localized(line.rate).replacingOccurrences(of: ".", with: service.digits.style == .hindi ? "٫" : "."), index == 0 ? "rate" : "rate-bank")
