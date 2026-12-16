@@ -12,6 +12,7 @@ let package = Package(
             .copy("Resources/Quran1439"),
             .copy("Resources/Mushaf1405"),
             .copy("Resources/QuranResourceManifest.json"),
+            .copy("Resources/mutashabihat.json"),
             .copy("Resources/QuranTafsirResourceManifest.json"),
             .copy("Resources/QuranWirdReferenceExcerpts.json"),
             .copy("Resources/tafsir"),

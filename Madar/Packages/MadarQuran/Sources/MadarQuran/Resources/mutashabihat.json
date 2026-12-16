@@ -1,0 +1,47 @@
+{
+ "groups": [
+  {
+   "id": "seed-1",
+   "refs": [
+    {
+     "surah": 2,
+     "ayah": 35
+    },
+    {
+     "surah": 7,
+     "ayah": 19
+    }
+   ]
+  },
+  {
+   "id": "seed-2",
+   "refs": [
+    {
+     "surah": 2,
+     "ayah": 58
+    },
+    {
+     "surah": 7,
+     "ayah": 161
+    }
+   ]
+  },
+  {
+   "id": "seed-3",
+   "refs": [
+    {
+     "surah": 2,
+     "ayah": 49
+    },
+    {
+     "surah": 7,
+     "ayah": 141
+    },
+    {
+     "surah": 14,
+     "ayah": 6
+    }
+   ]
+  }
+ ]
+}
