@@ -26,6 +26,7 @@ struct DiaryHubView: View {
     @State private var railYear: Int?
     @State private var reader: GregorianDay?
     @State private var readerPhotoID: String?
+    @State private var wallPhoto: WallPhotoStart?
     @State private var returnToRoomAfterReaderDismiss = false
     @State private var travelDays: Set<GregorianDay> = []
     @State private var searchOpen = false
@@ -578,7 +579,17 @@ struct DiaryHubView: View {
         UserDefaults.standard.set(DiarySurprise.remembering(day, in: recent).map(\.description), forKey: key)
         readerPhotoID = nil; reader = day
     }
+    @ViewBuilder private func wallViewer(_ start: WallPhotoStart) -> some View {
+        DiaryPhotoViewer(app: app, day: start.day, load: {
+            guard let page = try? await service.dayOffMain(start.day) else { return [] }
+            return DiaryViewerItem.items(from: page)
+        }, openDay: { wallPhoto = nil; readerPhotoID = start.id; reader = start.day }, selection: start.id)
+        .environment(\.roomTheme, theme)
+    }
     private func photoWall(_ archive: DiaryArchiveSnapshot, proxy: ScrollViewProxy) -> some View {
+        photoWallBody(archive, proxy: proxy).fullScreenCover(item: $wallPhoto) { wallViewer($0) }
+    }
+    private func photoWallBody(_ archive: DiaryArchiveSnapshot, proxy: ScrollViewProxy) -> some View {
         let days = archive.days.filter { !$0.photoIDs.isEmpty && $0.day <= archive.today }.sorted { $0.day > $1.day }
         var groups: [(key: String, year: Int, month: Int, items: [(day: GregorianDay, id: UUID)])] = []
         for day in days {
@@ -609,7 +620,7 @@ struct DiaryHubView: View {
                     Section {
                         LazyVGrid(columns: columns, spacing: 3) {
                             ForEach(group.items, id: \.id) { item in
-                                Button { readerPhotoID = item.id.uuidString; reader = item.day } label: {
+                                Button { wallPhoto = .init(id: item.id.uuidString, day: item.day) } label: {
                                     Color.clear.aspectRatio(1, contentMode: .fit).overlay {
                                         DiaryArchiveThumbnail(service: service, id: item.id, maxPixel: 240, placeholderHeight: 0, fallback: AnyView(theme.surface)) { photo in
                                             photo.resizable().scaledToFill()
@@ -765,3 +776,5 @@ private struct DiaryYearRail: View {
         }
     }
 }
+
+struct WallPhotoStart: Identifiable { let id: String; let day: GregorianDay }

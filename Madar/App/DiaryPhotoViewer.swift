@@ -24,6 +24,8 @@ struct DiaryPhotoViewer: View {
     @Bindable var app: AppSession
     let day: GregorianDay
     let load: () async -> [DiaryViewerItem]
+    /// Set by the photo wall: «افتح يومها» closes the viewer and opens the photo's day page.
+    var openDay: (() -> Void)? = nil
     @State var selection: String
     @Environment(\.dismiss) private var dismiss
     @Environment(\.roomTheme) private var theme
@@ -108,6 +110,10 @@ struct DiaryPhotoViewer: View {
                 Image(systemName: "xmark").font(.system(size: 17, weight: .semibold)).frame(width: 44, height: 44).contentShape(Rectangle())
             }.buttonStyle(.madarPlain).disabled(saving).foregroundStyle(theme.ink).accessibilityLabel("أغلق الصور").accessibilityIdentifier("diary-photo-viewer-close")
             Spacer()
+            if let openDay {
+                Button { openDay() } label: { Text("افتح يومها").font(DiaryType.label).padding(.horizontal, 14).frame(minHeight: 44) }
+                    .buttonStyle(.madarPlain).disabled(saving).foregroundStyle(theme.ink).accessibilityIdentifier("diary-photo-viewer-open-day")
+            }
             if let index = items.firstIndex(where: { $0.id == selection }), items.count > 1 {
                 Text(service.digits.string(index + 1) + " من " + service.digits.string(items.count))
                     .font(DiaryType.label).foregroundStyle(theme.color("ink3Text")).accessibilityIdentifier("diary-photo-viewer-count")
@@ -273,5 +279,22 @@ private struct DiaryZoomablePhoto: View {
         let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
                                         kCGImageSourceThumbnailMaxPixelSize: 2_400]
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map { UIImage(cgImage: $0) }
+    }
+}
+
+extension DiaryViewerItem {
+    /// The photos of a loaded day page, in line order with the cover first when it is not already a line's photo.
+    static func items(from page: DiaryDisplayDay) -> [DiaryViewerItem] {
+        var items: [DiaryViewerItem] = []
+        let mediaByEntry = Dictionary(grouping: page.media, by: \.entryID)
+        for line in page.lines {
+            for media in mediaByEntry[line.id] ?? [] where media.kind == "photo" {
+                items.append(.init(id: media.id.uuidString, mediaID: media.id, assetID: media.assetID, lineID: line.id, comment: line.text, data: media.data))
+            }
+        }
+        if let cover = page.photoID, let photo = page.photos.first(where: { $0.id == cover }), !items.contains(where: { $0.mediaID == cover }) {
+            items.insert(.init(id: cover.uuidString, mediaID: cover, comment: "", data: photo.data), at: 0)
+        }
+        return items
     }
 }
