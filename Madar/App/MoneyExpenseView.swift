@@ -77,6 +77,16 @@ struct MoneyExpenseView: View {
         return ExpenseEntry.headlineAfter(elapsedDays: cycle.elapsedDays, cycle.input, dailySpentMinor: cycle.spent,
             expenseDay: MadarCalendarDays.distance(from: cycle.startDay, to: day) + 1, dailyChargeMinor: split.dailyMinor)
     }
+    /// «مطاعم بعدها ٣٤٠ من ٥٠٠»: only for a chosen category that has a limit, a known home amount and a day inside the cycle.
+    private var categoryAfterLine: String? {
+        guard visible, let cycle = reading?.cycle, let day = expenseDay, let id = categoryID,
+              let category = reading?.categories.first(where: { $0.id == id }),
+              let after = ExpenseEntry.categoryAfter(spentMinor: category.spentMinor, limitMinor: category.limitMinor,
+                                                     chargeMinor: split.dailyMinor + split.envelopeMinor,
+                                                     expenseDay: MadarCalendarDays.distance(from: cycle.startDay, to: day) + 1, elapsedDays: cycle.elapsedDays) else { return nil }
+        return after.spent > after.limit ? category.name + " تتجاوز حدّها بـ" + amount(after.spent - after.limit)
+            : category.name + " بعدها " + amount(after.spent) + " من " + amount(after.limit)
+    }
     private var duplicate: Bool {
         ExpenseEntry.isPossibleDuplicate(amountMinor: minor, currency: inputCurrency, merchant: merchant, at: date,
             recorded: (reading?.nearby ?? []).map { .init(amountMinor: $0.amountMinor, currency: $0.currency, merchant: $0.merchant, at: $0.at) })
@@ -138,6 +148,9 @@ struct MoneyExpenseView: View {
                             Text(figure: h.availableNowMinor >= 0 ? "يبقى لك الآن " + amount(h.availableNowMinor) : "تتجاوز الدورة بـ" + amount(-h.availableNowMinor))
                                 .font(MadarTypography.section()).foregroundStyle(theme.color(h.availableNowMinor >= 0 ? "surplusText" : "dueText")).contentTransition(.numericText()).accessibilityIdentifier("money-expense-after")
                             Text(figure: "اليوم: صرفت " + amount(h.todaySpentMinor) + " من " + amount(h.todayAllowanceMinor)).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk)
+                            if let line = categoryAfterLine {
+                                Text(figure: line).font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk).accessibilityIdentifier("money-expense-category-after")
+                            }
                         }.padding(.top, 4)
                     }
                 } else if let failure { Text(failure); Button("أعِد المحاولة", action: load) }

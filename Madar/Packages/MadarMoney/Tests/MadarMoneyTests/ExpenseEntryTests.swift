@@ -12,6 +12,19 @@ struct ExpenseEntryTests {
         #expect(MoneyAmountInput.minor("٤٢٫٠١٥", exponent: 2) == nil)
         #expect(MoneyAmountInput.minor("-٤٢", exponent: 2) == nil)
     }
+    @Test func categoryAfterAddsTheWholeChargeInsideTheCycleOnly() {
+        // Category 30000 of 50000: a 4000 charge today gives 34000 of 50000.
+        let after = ExpenseEntry.categoryAfter(spentMinor: 30_000, limitMinor: 50_000, chargeMinor: 4_000, expenseDay: 3, elapsedDays: 3)
+        #expect(after?.spent == 34_000); #expect(after?.limit == 50_000)
+        // A charge past the limit still reports the figures; the screen words the overshoot (34000 over 30000 by 4000).
+        #expect(ExpenseEntry.categoryAfter(spentMinor: 30_000, limitMinor: 30_000, chargeMinor: 4_000, expenseDay: 1, elapsedDays: 3)?.spent == 34_000)
+        // A day outside the elapsed days, a zero charge, no limit and an unknown spend all show nothing.
+        #expect(ExpenseEntry.categoryAfter(spentMinor: 30_000, limitMinor: 50_000, chargeMinor: 4_000, expenseDay: 0, elapsedDays: 3) == nil)
+        #expect(ExpenseEntry.categoryAfter(spentMinor: 30_000, limitMinor: 50_000, chargeMinor: 4_000, expenseDay: 4, elapsedDays: 3) == nil)
+        #expect(ExpenseEntry.categoryAfter(spentMinor: 30_000, limitMinor: 50_000, chargeMinor: 0, expenseDay: 3, elapsedDays: 3) == nil)
+        #expect(ExpenseEntry.categoryAfter(spentMinor: 30_000, limitMinor: nil, chargeMinor: 4_000, expenseDay: 3, elapsedDays: 3) == nil)
+        #expect(ExpenseEntry.categoryAfter(spentMinor: nil, limitMinor: 50_000, chargeMinor: 4_000, expenseDay: 3, elapsedDays: 3) == nil)
+    }
     @Test func splitPutsTheEnvelopeFloorFirstAndTheRemainderOnTheDaily() {
         // 42.00 at 25%: 4200 × 25 ÷ 100 = 1050 from the envelope, 3150 from «يومك».
         #expect(ExpenseEntry.split(chargeMinor: 4_200, share: .quarter) == .init(dailyMinor: 3_150, envelopeMinor: 1_050))

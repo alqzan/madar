@@ -52,6 +52,14 @@ public enum ExpenseEntry {
         return CycleEngine.headline(elapsedDays: elapsedDays, input, dailySpentMinor: spent)
     }
 
+    /// A category's spending after this expense, for the preview line «مطاعم بعدها ٣٤٠ من ٥٠٠». The category counts every part of the charge
+    /// (the daily part and the envelope part). A movement dated outside the elapsed days of the cycle, a zero charge or a category with no
+    /// limit changes nothing, so nothing is shown. Nothing here saves anything.
+    public static func categoryAfter(spentMinor: Int?, limitMinor: Int?, chargeMinor: Int, expenseDay: Int, elapsedDays: Int) -> (spent: Int, limit: Int)? {
+        guard let spentMinor, let limitMinor, limitMinor > 0, chargeMinor > 0, expenseDay >= 1, expenseDay <= elapsedDays else { return nil }
+        return (spentMinor + chargeMinor, limitMinor)
+    }
+
     /// The amount as a part of «يومك» the user can picture («نحو ربع يومك», «نحو يوميتين»), never a multiplier.
     public enum DailyPart: Equatable, Sendable {
         case lessThanTenth
