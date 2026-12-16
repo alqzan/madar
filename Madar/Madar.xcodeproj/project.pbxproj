@@ -683,6 +683,7 @@
 		D4427180CF7E563DD2809A57 /* LegacyMoveNativeWinsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 472B1CBA95C9D6F4CB205E81 /* LegacyMoveNativeWinsTests.swift */; };
 		D466485221A55441E51FAA55 /* AppQuranService+Strength.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE46D844F82E2405427C712B /* AppQuranService+Strength.swift */; };
 		D4A0B4E49EC4CB566878F959 /* WidgetCompleteHabitIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97085FB537D64B1257AA9245 /* WidgetCompleteHabitIntent.swift */; };
+		D4D890C149E8CD610162940D /* DiarySurpriseUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87FA5F7459C0A5E89DEAA150 /* DiarySurpriseUITests.swift */; };
 		D54A04C289C8A41C4DF864F3 /* DiaryYearbookView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48E43B1113B23E0C3CB98D51 /* DiaryYearbookView.swift */; };
 		D5516684ED088E95C281DC15 /* QuranHifzCoachView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71D1A5F2A06F98A46CEC4BD2 /* QuranHifzCoachView.swift */; };
 		D56655E2F2BD1FEBDE0D0B42 /* scan-order-poc.epub in Resources */ = {isa = PBXBuildFile; fileRef = B6B644CCC83C35ABDC3339CE /* scan-order-poc.epub */; };
@@ -1182,6 +1183,7 @@
 		86391EE9C941ABCFD5B6E767 /* MoneyFirstRunUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyFirstRunUITests.swift; sourceTree = "<group>"; };
 		863A4A54342817F175DA4371 /* MadarSync */ = {isa = PBXFileReference; lastKnownFileType = folder; name = MadarSync; path = Packages/MadarSync; sourceTree = SOURCE_ROOT; };
 		87D4D84AF94A6F66CBAD1384 /* MihbaraReadingGoalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MihbaraReadingGoalTests.swift; sourceTree = "<group>"; };
+		87FA5F7459C0A5E89DEAA150 /* DiarySurpriseUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiarySurpriseUITests.swift; sourceTree = "<group>"; };
 		896679F4C7AE5B3F333F22E9 /* BahwPrayerIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BahwPrayerIntegrationTests.swift; sourceTree = "<group>"; };
 		89C8E86EDA3FB4DE9A3DF56C /* MacDiaryBridges.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacDiaryBridges.swift; sourceTree = "<group>"; };
 		8CB13CF1DECBD36DFF5E68C4 /* DiaryNightReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiaryNightReview.swift; sourceTree = "<group>"; };
@@ -1874,6 +1876,7 @@
 				44088D7E6E23BF60ABB5E70C /* DiaryRootUITests.swift */,
 				DA46B4CDAC5516908264FB88 /* DiarySearchUITests.swift */,
 				62A1A46778A8E38A5339986E /* DiarySeasonUITests.swift */,
+				87FA5F7459C0A5E89DEAA150 /* DiarySurpriseUITests.swift */,
 				477A34F749ABE12188697A4D /* DiaryTestSupport.swift */,
 				3F2989DAFF327646B3C614EA /* DiaryTodayUITests.swift */,
 				67132767D78828B97D501C09 /* DiaryTravelUITests.swift */,
@@ -2620,6 +2623,7 @@
 				93D2B5455FDCF5A770091D3B /* DiaryRootUITests.swift in Sources */,
 				738F3EBC7827BEBEE7E0F7F4 /* DiarySearchUITests.swift in Sources */,
 				5896B12F88D3C188ABF089B8 /* DiarySeasonUITests.swift in Sources */,
+				D4D890C149E8CD610162940D /* DiarySurpriseUITests.swift in Sources */,
 				CB041883E2AE41499279ACEC /* DiaryTestSupport.swift in Sources */,
 				D5ECFF4CA89A7D774FE1B8DA /* DiaryTodayUITests.swift in Sources */,
 				548F846F3DE652F3786F3710 /* DiaryTravelUITests.swift in Sources */,

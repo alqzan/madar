@@ -137,6 +137,7 @@ struct DiaryHubView: View {
                         // Shown once here, not under every tab (nothing to bind into a yearbook or export until a day is written).
                         ToolbarItem(placement: .topBarTrailing) {
                             Menu {
+                                Button { surpriseMe() } label: { Label("فاجئني بيوم", systemImage: "shuffle") }.accessibilityIdentifier("diary-surprise")
                                 Button { bookOpen = true } label: { Label("كتاب السنة", systemImage: "book.closed") }.accessibilityIdentifier("diary-yearbook")
                                 Button { exportOpen = true } label: { Label("تصدير المذكرات", systemImage: "square.and.arrow.up") }.accessibilityIdentifier("diary-export")
                             } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("المزيد").accessibilityIdentifier("diary-hub-more")
@@ -556,6 +557,16 @@ struct DiaryHubView: View {
     }
 
     /// «الصور»: every photo as a square, grouped by month, newest first; a tap opens its day.
+    /// «فاجئني»: a saved day to reread, not one shown among the last ten. Nothing is added or changed; the day opens like any other.
+    private func surpriseMe() {
+        guard let archive else { return }
+        let key = "diary.surprise.recent"
+        let recent = (UserDefaults.standard.stringArray(forKey: key) ?? []).compactMap { try? GregorianDay($0) }
+        let saved = archive.days.filter(\.hasSavedContent).map(\.day)
+        guard let day = DiarySurprise.pick(days: saved, recent: recent, today: archive.today, roll: Double.random(in: 0..<1)) else { return }
+        UserDefaults.standard.set(DiarySurprise.remembering(day, in: recent).map(\.description), forKey: key)
+        readerPhotoID = nil; reader = day
+    }
     private func photoWall(_ archive: DiaryArchiveSnapshot, proxy: ScrollViewProxy) -> some View {
         let days = archive.days.filter { !$0.photoIDs.isEmpty && $0.day <= archive.today }.sorted { $0.day > $1.day }
         var groups: [(key: String, year: Int, month: Int, items: [(day: GregorianDay, id: UUID)])] = []
