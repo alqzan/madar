@@ -205,6 +205,36 @@ import UIKit
         quick.tap()
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "١٠ من ٣٠"), object: row)], timeout: 10), .completed, row.label)
     }
+    func testDurationHabitTimerStartsPausesResumesAndCanBeDiscarded() throws {
+        continueAfterFailure = false
+        let app = app("partialDuration"); open(app)
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "habit-row-", "قراءة هادئة،")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), app.debugDescription); reachRow(app, row)
+        let quick = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "habit-quick-")).firstMatch
+        XCTAssertTrue(quick.waitForExistence(timeout: 5), app.debugDescription)
+        quick.press(forDuration: 1)
+        let labelBefore = row.label
+        let start = app.buttons["habit-timer-start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5), app.debugDescription)
+        start.tap()
+        XCTAssertTrue(app.staticTexts["habit-timer-elapsed"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(quick.exists, "the + gives way to the timer while one runs")
+        let toggle = app.buttons["habit-timer-toggle"]
+        XCTAssertEqual(toggle.label, "أوقف المؤقت")
+        toggle.tap()
+        XCTAssertEqual(app.buttons["habit-timer-toggle"].label, "تابع المؤقت")
+        app.buttons["habit-timer-toggle"].tap()
+        XCTAssertEqual(app.buttons["habit-timer-toggle"].label, "أوقف المؤقت")
+        app.buttons["habit-timer-toggle"].press(forDuration: 1)
+        let discard = app.buttons["habit-timer-discard"]
+        XCTAssertTrue(discard.waitForExistence(timeout: 5), app.debugDescription)
+        discard.tap()
+        let confirm = app.buttons["ألغِه بلا تسجيل"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), app.debugDescription)
+        confirm.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "habit-quick-")).firstMatch.waitForExistence(timeout: 5), "discarding returns the +")
+        XCTAssertEqual(row.label, labelBefore, "nothing was logged")
+    }
     func testRapidLobbyHabitTapsDoNotDoubleLogWhileSaving() throws {
         continueAfterFailure = false
         let app = app("lobbySix", habitWriteHoldMS: 1200)

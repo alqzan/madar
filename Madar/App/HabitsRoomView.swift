@@ -16,6 +16,17 @@ extension HabitPeriodResult {
     }
 }
 
+extension HabitTimers {
+    private static let key = "habit.timers.v1"
+    /// Running timers live in a device-local preference (start time + banked seconds), so they survive closing the app.
+    static func stored() -> HabitTimers {
+        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(HabitTimers.self, from: $0) } ?? HabitTimers()
+    }
+    func persist() {
+        if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: Self.key) }
+    }
+}
+
 extension HabitFrequency {
     var arabic: String { switch self { case .daily: "يومية"; case .interval: "كل عدة أيام"; case .weekly: "أسبوعية"; case .monthly: "شهرية"; case .yearly: "سنوية" } }
 }
@@ -74,6 +85,11 @@ struct HabitsRoomView: View {
     @State private var liveHealth: [UUID:Int] = [:]
     @State private var detail: HabitReading?
     @State private var quickQuantityHabit: HabitReading?
+    /// Optional duration timers (Request B item 14): stored start/banked times in a device-local preference, never a background counter.
+    @State private var timers = HabitTimers.stored()
+    /// A timer left running for hours asks before logging all of it.
+    @State private var overlongTimer: HabitReading?
+    @State private var discardingTimer: HabitReading?
     @State private var quickQuantityText = ""
     @State private var editor: HabitEditorIdentity?
     @State private var pendingBahwRootRequestID: UUID?
@@ -179,6 +195,15 @@ struct HabitsRoomView: View {
                 try? await Task.sleep(for: .seconds(60))
             }
         }
+        .confirmationDialog("المؤقت يعدّ وقتًا طويلًا", isPresented: Binding(get: { overlongTimer != nil }, set: { if !$0 { overlongTimer = nil } }), titleVisibility: .visible) {
+            Button("سجّل كل المدة") { if let row = overlongTimer { overlongTimer = nil; finishTimer(row, confirmedLong: true) } }
+            Button("ألغِ المؤقت بلا تسجيل", role: .destructive) { if let row = overlongTimer { overlongTimer = nil; timers.discard(row.id); timers.persist() } }
+            Button("أبقِه جاريًا", role: .cancel) { overlongTimer = nil }
+        } message: { Text("تجاوز المؤقت ثلاث ساعات. ربما نسيت إنهاءه؛ هل تسجّل كل هذه المدة؟") }
+        .confirmationDialog("ألغِ المؤقت؟", isPresented: Binding(get: { discardingTimer != nil }, set: { if !$0 { discardingTimer = nil } }), titleVisibility: .visible) {
+            Button("ألغِه بلا تسجيل", role: .destructive) { if let row = discardingTimer { discardingTimer = nil; timers.discard(row.id); timers.persist() } }
+            Button("أبقِه", role: .cancel) { discardingTimer = nil }
+        } message: { Text("تضيع المدة التي عدّها ولا تُسجَّل.") }
         .confirmationDialog("حذف العادة وسجلها؟",isPresented:Binding(get:{deletingArchived != nil},set:{if !$0{deletingArchived=nil}}),titleVisibility:.visible) {
             Button("احذف",role:.destructive) {if let row=deletingArchived{perform("habit.deleteArchived",["id":.string(row.id.uuidString)])};deletingArchived=nil}
             Button("إلغاء",role:.cancel){deletingArchived=nil}
@@ -533,7 +558,7 @@ struct HabitsRoomView: View {
     /// What one tap on the row logs (owner, 10 Dec 2026: one tap, no detour): a once-habit not yet done finishes, a count adds one,
     /// a duration adds a quarter hour. Nothing for a done once-habit, a room-read, frozen, Health or quit habit: those open their story.
     private func quickDelta(_ row: HabitReading) -> Int? {
-        guard row.source == nil, !row.paused, let p = row.summary.current, p.target > 0, p.rule.measure != .abstain, p.rule.measure != .health else { return nil }
+        guard row.source == nil, !row.paused, timers[habit: row.id] == nil, let p = row.summary.current, p.target > 0, p.rule.measure != .abstain, p.rule.measure != .health else { return nil }
         if p.rule.measure == .once { return p.met ? nil : 1 }
         if p.met { return nil }
         return tapAmount(row)
@@ -594,7 +619,9 @@ struct HabitsRoomView: View {
     }
     /// Count and duration habits log from a «+»; a once-habit logs from its ring.
     @ViewBuilder private func trailing(_ row:HabitReading)->some View {
-        if row.source == nil, !row.paused, let p=row.summary.current, p.target > 0, p.rule.measure != .once, p.rule.measure != .abstain {
+        if row.source == nil, !row.paused, row.summary.current?.rule.measure == .duration, let timer = timers[habit: row.id] {
+            timerControls(row, timer)
+        } else if row.source == nil, !row.paused, let p=row.summary.current, p.target > 0, p.rule.measure != .once, p.rule.measure != .abstain {
             Button { complete(row, delta: tapAmount(row)) } label: {
                 Image(systemName:"plus").font(.system(size:16,weight:.semibold)).foregroundStyle(p.met ? theme.accent : theme.onAccent).frame(width:38,height:38).background(p.met ? theme.accentFill.opacity(0.14) : theme.accentFill,in:.circle)
                     .frame(width:44,height:44).contentShape(.circle)
@@ -606,9 +633,77 @@ struct HabitsRoomView: View {
                     Button { beginCustomQuickQuantity(row) } label: { Label("سجّل مقدارًا مختلفًا", systemImage: "number") }
                         .accessibilityIdentifier("habit-custom-quantity-menu")
                 }
+                if p.rule.measure == .duration {
+                    Button { startTimer(row) } label: { Label("ابدأ مؤقتًا", systemImage: "timer") }
+                        .accessibilityIdentifier("habit-timer-start")
+                }
             }
             .accessibilityAction(named: Text("سجّل مقدارًا مختلفًا")) { beginCustomQuickQuantity(row) }
         }
+    }
+    /// A running (or paused) timer replaces the «+»: the time so far, pause/resume, and «أنهِ» that logs the minutes once.
+    @ViewBuilder private func timerControls(_ row: HabitReading, _ timer: HabitTimer) -> some View {
+        HStack(spacing: 6) {
+            if timer.isRunning {
+                TimelineView(.periodic(from: .now, by: 1)) { context in timerFigure(timer.elapsed(at: context.date), running: true) }
+            } else {
+                timerFigure(timer.elapsed(at: Date()), running: false)
+            }
+            Button { toggleTimer(row, timer) } label: {
+                Image(systemName: timer.isRunning ? "pause.fill" : "play.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(theme.accent)
+                    .frame(width: 44, height: 44).contentShape(.circle)
+            }.buttonStyle(.madarPlain).disabled(completionInFlight.contains(row.id))
+                .accessibilityLabel(timer.isRunning ? "أوقف المؤقت" : "تابع المؤقت").accessibilityIdentifier("habit-timer-toggle")
+            Button { finishTimer(row, confirmedLong: false) } label: {
+                Image(systemName: "checkmark").font(.system(size: 14, weight: .bold)).foregroundStyle(theme.onAccent)
+                    .frame(width: 34, height: 34).background(theme.accentFill, in: .circle).frame(width: 44, height: 44).contentShape(.circle)
+            }.buttonStyle(.madarPlain).disabled(completionInFlight.contains(row.id))
+                .accessibilityLabel("أنهِ المؤقت وسجّل مدته").accessibilityIdentifier("habit-timer-finish")
+        }
+        .contextMenu {
+            Button(role: .destructive) { discardingTimer = row } label: { Label("ألغِ المؤقت بلا تسجيل", systemImage: "xmark") }
+                .accessibilityIdentifier("habit-timer-discard")
+        }
+        .accessibilityAction(named: Text("ألغِ المؤقت بلا تسجيل")) { discardingTimer = row }
+    }
+    private func timerFigure(_ elapsed: TimeInterval, running: Bool) -> some View {
+        let seconds = Int(elapsed)
+        let text = seconds >= 3_600 ? String(format: "%d:%02d:%02d", seconds / 3_600, seconds % 3_600 / 60, seconds % 60) : String(format: "%d:%02d", seconds / 60, seconds % 60)
+        return Text(figure: text).font(HabitType.fine()).monospacedDigit().foregroundStyle(running ? theme.accent : theme.secondaryInk)
+            .accessibilityIdentifier("habit-timer-elapsed")
+    }
+    private func startTimer(_ row: HabitReading) {
+        guard let period = row.summary.current else { return }
+        if timers.start(row.id, periodKey: period.key, dayKey: AppBahwService(session: session).today.description, now: Date()) { timers.persist() }
+    }
+    private func toggleTimer(_ row: HabitReading, _ timer: HabitTimer) {
+        if timer.isRunning { timers.pause(row.id, now: Date()) } else { timers.resume(row.id, now: Date()) }
+        timers.persist()
+    }
+    /// One press logs the timed minutes to the day the timer began on; the timer is removed first so a second press logs nothing,
+    /// and it is put back untouched if the log fails, so timed minutes are never lost to a refusal.
+    private func finishTimer(_ row: HabitReading, confirmedLong: Bool) {
+        guard !completionInFlight.contains(row.id), let timer = timers[habit: row.id] else { return }
+        if !confirmedLong, timer.minutesToLog(at: Date()) > 180 { overlongTimer = row; return }
+        guard let done = timers.finish(row.id, now: Date()) else { timers.persist(); return }   // under ten seconds: nothing to log
+        timers.persist()
+        let today = AppBahwService(session: session).today.description
+        var payload: [String: MadarCore.JSONValue] = ["id": .string(row.id.uuidString), "delta": .number(Double(done.minutes))]
+        if done.periodKey == row.summary.current?.key { payload["periodKey"] = .string(done.periodKey) }
+        else if done.dayKey != today { payload["day"] = .string(done.dayKey) }
+        completionInFlight.insert(row.id); loggedThisVisit.insert(row.id); loggedPulse &+= 1
+        Task {
+            defer { completionInFlight.remove(row.id); reload() }
+            do { try await session.executeDiaryCommand("habit.complete", payload: payload) }
+            catch { timers.restore(row.id, done.timer); timers.persist(); session.errorMessage = madarUserMessage(error) }
+        }
+    }
+    /// Timers of habits that are no longer live custom duration habits (archived, frozen, deleted, changed measure) are dropped.
+    private func pruneTimers() {
+        let valid = Set(readings.filter { !$0.archived && !$0.paused && $0.source == nil && $0.summary.current?.rule.measure == .duration }.map(\.id))
+        let before = timers
+        timers.prune(keeping: valid)
+        if timers != before { timers.persist() }
     }
     private func quickLogLabel(_ name:String,_ measure:HabitMeasure,amount:Int)->String {
         switch measure {
@@ -645,6 +740,7 @@ struct HabitsRoomView: View {
             if loaded && fresh.count > readings.count && !reduceMotion { addedPulse &+= 1 }
             if loaded && !reduceMotion { withAnimation(.smooth(duration: 0.45)) { readings = fresh } } else { readings = fresh }
             loaded = true
+            pruneTimers()
             if let selected = detail, let updated = selected.refreshed(in: fresh) { detail = updated }
             if let id = session.habitRouteID {
                 if let row = fresh.first(where: { $0.id == id }) {
