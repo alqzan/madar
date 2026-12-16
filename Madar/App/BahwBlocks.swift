@@ -158,7 +158,7 @@ struct BahwBlockView: View {
             Task {
                 defer { completionInFlight.remove(row.id) }
                 do {
-                    let payload = period.completionPayload(for: row.id, delta: period.rule.measure == .duration ? 15 : 1)
+                    let payload = period.completionPayload(for: row.id, delta: HabitTapAmount.amount(id: row.id, rule: period.rule))
                     try await service.session.executeDiaryCommand("habit.complete", payload: payload)
                 } catch {
                     try? service.session.reload(domains: .habits)

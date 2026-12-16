@@ -536,6 +536,7 @@
 		A291B8B4F32E305DED0ADBF3 /* MihbaraQuoteSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5D7CB8E188B67FECE53EFEC /* MihbaraQuoteSearch.swift */; };
 		A2DDB78E4B7498CD651D360F /* DiaryMarginUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42DA4C49434D107B02E1810F /* DiaryMarginUITests.swift */; };
 		A317972461951D017A640FA5 /* DiaryLaunchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3B2CC9EAC4D3F8E39E52351 /* DiaryLaunchView.swift */; };
+		A36EAA319778D4D6411410F2 /* HabitTapAmount.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8FB3918A9DEB4042B26B33C /* HabitTapAmount.swift */; };
 		A4449F78D3AF004852413A17 /* MoneyReconcileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D61EF73C792AC67AE1D74FE3 /* MoneyReconcileView.swift */; };
 		A44A6C744C7BCFAA082D426D /* BahwYearUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B031AA8A32A509374B4BC38 /* BahwYearUITests.swift */; };
 		A4638F219B5DCA2708BAA04C /* MoneyCardsModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = C653D2280D01272C25CFEC95 /* MoneyCardsModels.swift */; };
@@ -691,6 +692,7 @@
 		D682AC830FBED06C52B419EF /* MihbaraWordCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 635E7A519D751F47C21AD628 /* MihbaraWordCard.swift */; };
 		D6BD856D83C601655A732BA4 /* MoneyFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63A5DC2FA7D87C7F52AC36F7 /* MoneyFixture.swift */; };
 		D6C6076A5861C3F83D574FA1 /* MoneyFundingProjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09E57E33A65967B0D21B4094 /* MoneyFundingProjection.swift */; };
+		D6DEF8CA9269BE39A212F9D6 /* HabitTapAmount.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8FB3918A9DEB4042B26B33C /* HabitTapAmount.swift */; };
 		D6E9021FF34A9148836244D4 /* MoneyAccountsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FF3A5ABCDDB3153D93E2D90 /* MoneyAccountsView.swift */; };
 		D74E4C19B6B9ED7AC8C905D3 /* MoneyZakatEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29178AB5956D38D4E991BEBA /* MoneyZakatEditor.swift */; };
 		D7F4933BFD2B814A36E2727E /* MadarDesign in Frameworks */ = {isa = PBXBuildFile; productRef = B5FB77226E86F15CB6F4C448 /* MadarDesign */; };
@@ -1266,6 +1268,7 @@
 		B824AE40F77475D638431FF6 /* MoneyEnvelopesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyEnvelopesView.swift; sourceTree = "<group>"; };
 		B8265DEB75EC6FB6E7BBCA1D /* MoneyCategoriesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyCategoriesView.swift; sourceTree = "<group>"; };
 		B88DFA36E47D7EE680483D42 /* ScreenReach.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenReach.swift; sourceTree = "<group>"; };
+		B8FB3918A9DEB4042B26B33C /* HabitTapAmount.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HabitTapAmount.swift; sourceTree = "<group>"; };
 		B91224D2ACB382FDF05CB706 /* MihbaraQuotationScriptTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MihbaraQuotationScriptTests.swift; sourceTree = "<group>"; };
 		B9CCE045BAC0B101E4D7B737 /* HabitRhythmBands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HabitRhythmBands.swift; sourceTree = "<group>"; };
 		B9E990D756DE3A7FBCDAE0CD /* MoneyPhase3UITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyPhase3UITests.swift; sourceTree = "<group>"; };
@@ -1638,6 +1641,7 @@
 				43015F2877F12AC88306D1A6 /* HabitSinceView.swift */,
 				D5C165F5EF3C12DB85AE4E26 /* HabitsRoomAnalysis.swift */,
 				CB82916E9FBF916E1E159EB6 /* HabitsRoomView.swift */,
+				B8FB3918A9DEB4042B26B33C /* HabitTapAmount.swift */,
 				22667A11D78A7887B0C70B39 /* Info.plist */,
 				CEA39CA993576726C8C55B8E /* LegacyHabitTrial.swift */,
 				A58FA264ED8942BB5E8FC8FF /* LegacyMoneyTrial.swift */,
@@ -2793,6 +2797,7 @@
 				AC561FF4B03A3F97788A62A0 /* HabitOrbitView.swift in Sources */,
 				BFE0E3017058CB5DBA53E67A /* HabitRhythmBands.swift in Sources */,
 				7FF4BF4CDE6F71C4E0AB0224 /* HabitSinceView.swift in Sources */,
+				A36EAA319778D4D6411410F2 /* HabitTapAmount.swift in Sources */,
 				339BCF0BD7B1AED885A3694A /* HabitsRoomAnalysis.swift in Sources */,
 				02BC37B833BB20024F297F64 /* HabitsRoomView.swift in Sources */,
 				937446F28A8EF3787E49C266 /* LegacyHabitTrial.swift in Sources */,
@@ -3065,6 +3070,7 @@
 				4D409F17A934DEE32E3291A1 /* HabitOrbitView.swift in Sources */,
 				04660B832A00D65310A93F43 /* HabitRhythmBands.swift in Sources */,
 				ABF497AC4D28430574F9E872 /* HabitSinceView.swift in Sources */,
+				D6DEF8CA9269BE39A212F9D6 /* HabitTapAmount.swift in Sources */,
 				AB808B73A753EEFE958D91E2 /* HabitsRoomAnalysis.swift in Sources */,
 				FD7CC805380567C14C4980D7 /* HabitsRoomView.swift in Sources */,
 				2BEF82B5E313A4A4FE1E70F7 /* LegacyHabitTrial.swift in Sources */,

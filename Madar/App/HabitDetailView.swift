@@ -133,8 +133,8 @@ struct HabitDetailView:View {
         } else if !reading.paused && current.target > 0 && !reading.quitting {
             let doneOnce = current.met && current.rule.measure == .once
             // A once-a-period habit done in its period needs no greyed «تمّت»: the ring and the state line already say it (AU-35).
-            if !doneOnce { Button { perform("habit.complete",current.completionPayload(for:reading.id,delta:current.rule.measure == .duration ? 15 : 1)) } label: {
-                filled(current.rule.measure == .duration ? "أضف "+digits.string(15)+" دقيقة" : current.rule.measure == .count ? "أضف "+habitOneMore(current.rule.unit) : doneOnce ? "تمّت" : "أتممتها").opacity(doneOnce ? 0.55 : 1)
+            if !doneOnce { Button { perform("habit.complete",current.completionPayload(for:reading.id,delta:HabitTapAmount.amount(id:reading.id,rule:current.rule))) } label: {
+                filled(current.rule.measure == .duration ? "أضف "+digits.string(HabitTapAmount.amount(id:reading.id,rule:current.rule))+" دقيقة" : current.rule.measure == .count ? (HabitTapAmount.amount(id:reading.id,rule:current.rule) > 1 ? "أضف "+habitUnitCount(HabitTapAmount.amount(id:reading.id,rule:current.rule),current.rule.unit ?? "",digits) : "أضف "+habitOneMore(current.rule.unit)) : doneOnce ? "تمّت" : "أتممتها").opacity(doneOnce ? 0.55 : 1)
             }.buttonStyle(.madarPlain).disabled(busy || doneOnce).accessibilityIdentifier("habit-complete") }
             if current.rule.measure != .health, let start = reading.summary.periods.first?.start, start < AppBahwService(session:session).today { Button { pastDayDraftPresented = true; pastDay = true } label: { outline(Label("فعلتها في يوم سابق",systemImage:"calendar.badge.clock")) }.buttonStyle(.madarPlain).accessibilityIdentifier("habit-past-day") }
             if let minimum=current.rule.minimum,current.value<minimum { Button { perform("habit.complete",current.completionPayload(for:reading.id,delta:minimum-current.value)) } label: { outline(Text("سجّل أقلّ القليل: "+habitUnitCount(minimum,current.rule.unit,digits))) }.buttonStyle(.madarPlain).disabled(busy).accessibilityIdentifier("habit-minimum") }

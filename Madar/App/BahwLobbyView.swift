@@ -691,7 +691,7 @@ private struct BahwSuggestionsView: View {
               let period = row.summary.current, period.target > 0,
               period.rule.measure != .abstain, period.rule.measure != .health,
               !period.met else { return nil }
-        return (row, period.rule.measure == .duration ? 15 : 1)
+        return (row, HabitTapAmount.amount(id: row.id, rule: period.rule))
     }
     private func quickLogLabel(_ row: MadarCommands.HabitReading, delta: Int) -> String {
         guard let period = row.summary.current else { return "سجّل " + row.name }

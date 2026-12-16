@@ -91,7 +91,7 @@ extension AppSession {
                 guard reading?.searchLogPeriod != nil else { errorMessage = "لا يمكن تسجيل هذه العادة الآن."; return true }
             }
             do {
-                let delta = current.rule.measure == .duration ? 15 : 1
+                let delta = HabitTapAmount.amount(id: habitID, rule: current.rule)
                 var payload: [String: MadarCore.JSONValue] = ["id": .string(habitID.uuidString), "delta": .number(Double(delta))]
                 if let periodKey { payload["periodKey"] = .string(periodKey) }
                 try await executeDiaryCommand("habit.complete", payload: payload, id: id)

@@ -566,13 +566,10 @@ struct HabitsRoomView: View {
     /// Owner-chosen amount for this habit's one-tap log (a device-local preference, not data); 1 unit or 15 minutes until chosen.
     /// The key carries the measure and unit, so a saved «٣٠ صفحة» is never read as 30 minutes after the habit changes.
     private func tapAmountKey(_ row: HabitReading) -> String {
-        let rule = row.summary.current?.rule
-        return "habit.tapAmount.\(row.id.uuidString).\(String(describing: rule?.measure)).\(rule?.unit ?? "")"
+        HabitTapAmount.key(id: row.id, rule: row.summary.current?.rule)
     }
     private func tapAmount(_ row: HabitReading) -> Int {
-        let saved = UserDefaults.standard.integer(forKey: tapAmountKey(row))
-        if (1...100_000).contains(saved) { return saved }
-        return row.summary.current?.rule.measure == .duration ? 15 : 1
+        HabitTapAmount.amount(id: row.id, rule: row.summary.current?.rule)
     }
     private func canCustomizeQuickQuantity(_ row: HabitReading) -> Bool {
         guard row.source == nil, !row.paused, !row.quitting, !completionInFlight.contains(row.id),
