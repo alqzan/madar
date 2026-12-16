@@ -233,13 +233,25 @@ public enum NotificationArbiter {
     }
     /// Quiet runs from `fromMinutes` on one evening until midnight, or on into the next morning's Fajr or sunrise.
     /// After midnight, the end is that civil day's Fajr or sunrise; a day with no prayer times keeps the old midnight end.
+    private static let smallHoursLimit = 4 * 60 // a start before 04:00 is a window that begins after midnight
     public static func quietWindowContains(_ date: Date, timeZone: TimeZone, fromMinutes: Int, until: QuietEnd, prayerDays: [PrayerDay]) -> Bool {
         var calendar = Calendar(identifier: .gregorian); calendar.timeZone = timeZone
         let parts = calendar.dateComponents([.hour, .minute], from: date)
         guard let hour = parts.hour, let minute = parts.minute else { return true }
         let current = hour * 60 + minute
-        if current >= fromMinutes { return true }
         let civil = GregorianDay.containing(date, in: timeZone)
+        // A window that starts after midnight (a night owl's 00:30 or 02:00) ends the same morning. Without this,
+        // `current >= fromMinutes` was true for the whole rest of the day and silenced it.
+        if fromMinutes < smallHoursLimit {
+            var endMinutes = 6 * 60
+            if until != .midnight, let day = prayerDays.first(where: { $0.day == civil }) {
+                let end = until == .fajr ? day.fajr : day.sunrise
+                let endParts = calendar.dateComponents([.hour, .minute], from: end)
+                endMinutes = (endParts.hour ?? 0) * 60 + (endParts.minute ?? 0)
+            }
+            return current >= fromMinutes && current < max(endMinutes, fromMinutes + 1)
+        }
+        if current >= fromMinutes { return true }
         guard until != .midnight, let day = prayerDays.first(where: { $0.day == civil }) else { return false }
         let end = until == .fajr ? day.fajr : day.sunrise
         // The morning part only: before this day's end, and only in the small hours before the evening start.

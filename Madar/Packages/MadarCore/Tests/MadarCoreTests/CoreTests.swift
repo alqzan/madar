@@ -507,6 +507,21 @@ func quietEndChoice() throws {
         policy: .init(quietFromMinutes: from, quietUntil: .midnight)).droppedIDs.contains("night"))
 }
 
+@Test("Hidden problem: quiet hours that start after midnight do not silence the whole day")
+func quietStartingAfterMidnightEndsThatMorning() throws {
+    let day = try #require(PrayerTimesEngine.calculate(day: GregorianDay("2026-10-09"), place: .riyadh))
+    func quiet(_ at: Date, _ end: QuietEnd) -> Bool {
+        NotificationArbiter.quietWindowContains(at, timeZone: zone, fromMinutes: 60, until: end, prayerDays: [day])
+    }
+    #expect(!quiet(try instant(hour: 0, minute: 30), .fajr))
+    #expect(quiet(try instant(hour: 2), .fajr))
+    #expect(!quiet(try instant(hour: 12), .fajr))
+    #expect(!quiet(try instant(hour: 22), .fajr))
+    #expect(!quiet(try instant(hour: 12), .midnight))
+    #expect(quiet(try instant(hour: 3), .midnight))
+    #expect(!quiet(try instant(hour: 12), .sunrise))
+}
+
 @Test("A daylight-saving day still digests before quiet begins")
 func quietCutoffFollowsTheWallClock() throws {
     // London springs forward at 01:00 on 29 March 2026 (after Ramadan): 22:00 on that day is 21 elapsed hours after midnight, not 22.
