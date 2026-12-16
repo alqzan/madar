@@ -7,7 +7,13 @@ import MadarDesign
 // lifecycle and are not part of the Mac app yet, so no Mac screen schedules one. This stand-in keeps the session's types complete;
 // it is never created or attached on the Mac, so the session runs its writes directly (as it does whenever no coordinator is attached).
 
+/// Same outcomes as the iPhone coordinator's; the Mac never schedules, so it always answers `.unavailable`.
+enum BahwSuggestionReminderOutcome: Equatable {
+    case scheduled(Date), remindersOff, permissionDenied, digestOnly, quietHours, dailyBudget, noLongerRelevant, unavailable
+}
+
 @MainActor final class PrayerNotificationCoordinator {
+    func scheduleBahwSuggestionReminder(snoozeKey: String) async throws -> BahwSuggestionReminderOutcome { .unavailable }
     // The same category identifiers as the iOS coordinator, so a room reminder built by shared code names the same category.
     static let habitCategoryID = "habits.reminder"
     static let wirdCategoryID = "quran.wird"

@@ -46,6 +46,10 @@ private struct MadarSceneContent: View {
             .toggleStyle(MadarInkToggleStyle())
             .task { if session == nil && startupError == nil && ProcessInfo.processInfo.environment["MADAR_UI_GALLERY"] != "1" { await runtime.load() } }
             .onChange(of: scenePhase) { _, phase in
+                // A launch while the phone was still locked (prewarm, a widget or Shortcut waking the process) can fail to open the
+                // store and leave the recovery screen up until a manual retry — it looked like Madar had locked itself.
+                // Each return to the foreground tries again on its own; «ابدأ بمخزن جديد» is never taken automatically.
+                if phase == .active, session == nil, startupError != nil { Task { await runtime.load() } }
                 guard let session else { return }
                 guard phase == .active else { return }
                 Task {
