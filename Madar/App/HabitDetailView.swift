@@ -55,12 +55,21 @@ struct HabitDetailView:View {
         .task { onTrip = (try? PrayerRepository(context:ModelContext(session.container)).activeTrip(at:session.prayerNow())) != nil }
     }
     /// The period at a glance: its arch filling with progress, what is left, and the one action that moves it.
+    /// Owner, 17 Dec 2026: a lapsed streak is met with a welcome, never «انكسرت». Shown only once the user has had a real run before.
+    private func welcomeBackLine(_ current:HabitPeriodResult)->String? {
+        guard reading.summary.streak <= 1, reading.summary.consecutiveMisses == 0 || current.met else { return nil }
+        var best = 0, run = 0
+        for period in reading.summary.periods.dropLast() { if period.met { run += 1; best = max(best, run) } else if period.outcome != .excluded { run = 0 } }
+        guard best >= 3 else { return nil }
+        return "مرحبًا بعودتك. أطول سلسلة لك "+habitPeriodCount(best,current.rule.frequency,digits)+"."
+    }
     private func hero(_ current:HabitPeriodResult)->some View {
         VStack(alignment:.leading,spacing:14) {
             HStack(alignment:.center,spacing:16) {
                 VStack(alignment:.leading,spacing:6) {
                     Text(current.target == 0 ? "سجلك محفوظ" : habitProgressText(current.rule.measure == .once ? min(current.value,current.target) : current.value,current.target,current.rule.unit,digits)).font(HabitType.cardTitle()).accessibilityIdentifier("habit-progress")
                     if let state = stateLine(current) { Text(state).font(HabitType.section()).foregroundStyle(theme.accent) }
+                    if let welcome = welcomeBackLine(current) { Text(welcome).font(HabitType.caption()).foregroundStyle(theme.secondaryInk).accessibilityIdentifier("habit-welcome-back") }
                     if reading.summary.streak > 1 || reading.summary.atRisk { HabitFlame(count:reading.summary.streak,frequency:current.rule.frequency,digits:digits,met:current.met,atRisk:reading.summary.atRisk && !current.met).scaleEffect(1.25,anchor:.leading) }
                 }
                 Spacer(minLength:0)
