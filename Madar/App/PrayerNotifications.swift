@@ -1,4 +1,5 @@
 @preconcurrency import ActivityKit
+import BackgroundTasks
 import Foundation
 import MadarCore
 import MadarCommands
@@ -807,10 +808,33 @@ final class MadarApplicationDelegate: NSObject, UIApplicationDelegate, UNUserNot
     func application(_ application: UIApplication, willFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         runtime.backgroundBackups = backgroundBackups
         backgroundBackups.register()
+        registerPrayerRefresh()
         prayerNotifications.install(delegate: self)
         NumberFieldSelection.install()
         return true
     }
+
+    /// Hidden problem 27: reminders planned for one city drift when the phone travels and Madar is not opened. The system wakes the app now
+    /// and then; each wake plans the reminders again for where the phone is (through the same sanctity guard and budget as any refresh).
+    static let refreshIdentifier = "com.alqzan.madar2.refresh"
+    private func registerPrayerRefresh() {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.refreshIdentifier, using: .main) { [weak self] task in
+            guard let self else { task.setTaskCompleted(success: false); return }
+            self.scheduleNextPrayerRefresh()
+            let work = Task { @MainActor in
+                await self.runtime.load()
+                self.runtime.session?.requestPrayerNotificationRefresh()
+                task.setTaskCompleted(success: self.runtime.session != nil)
+            }
+            task.expirationHandler = { work.cancel() }
+        }
+    }
+    func scheduleNextPrayerRefresh() {
+        let request = BGAppRefreshTaskRequest(identifier: Self.refreshIdentifier)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: 6 * 3600)
+        try? BGTaskScheduler.shared.submit(request)
+    }
+    func applicationDidEnterBackground(_ application: UIApplication) { scheduleNextPrayerRefresh() }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                             withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {

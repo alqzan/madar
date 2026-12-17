@@ -14,7 +14,7 @@ settings:
     DEVELOPMENT_TEAM: V8YZL4R65K
     CODE_SIGN_STYLE: Automatic
     MARKETING_VERSION: '0.1.0'
-    CURRENT_PROJECT_VERSION: '107'
+    CURRENT_PROJECT_VERSION: '108'
     GENERATE_INFOPLIST_FILE: true
 packages:
   MadarCore:
@@ -97,7 +97,7 @@ targets:
         NSPhotoLibraryUsageDescription: يعرض مدار صور يومك من تطبيق الصور لتضيف منها ما تشاء، ويحفظ رابطها ونسخة صغيرة منها فقط.
         NSSpeechRecognitionUsageDescription: حوّل التسجيل الذي تختاره إلى نص. لا يُرسل الصوت إلى Apple دون موافقتك داخل مدار.
         NSSupportsLiveActivities: true
-        BGTaskSchedulerPermittedIdentifiers: [com.alqzan.madar2.backup]
+        BGTaskSchedulerPermittedIdentifiers: [com.alqzan.madar2.backup, com.alqzan.madar2.refresh]
         # Owner, 29 Nov 2026: weekly backups land in the app's iCloud Drive folder («مدار» in Files), no folder to choose.
         NSUbiquitousContainers:
           iCloud.com.alqzan.madar2:
@@ -110,7 +110,7 @@ targets:
             UTTypeConformsTo: [com.apple.package]
             UTTypeTagSpecification:
               public.filename-extension: [madarbackupset]
-        UIBackgroundModes: [processing, audio, remote-notification]
+        UIBackgroundModes: [processing, fetch, audio, remote-notification]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         "UISupportedInterfaceOrientations~ipad": [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         MadarCloudKitContainer: $(MADAR_CLOUDKIT_CONTAINER)

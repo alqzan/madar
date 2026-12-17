@@ -1545,7 +1545,7 @@ final class AppSession {
             try? snapshotStore.remove(WidgetCatalogSnapshot.valuesName)
             return
         }
-        let snapshot = SnapshotEnvelope(name: "foundation", generatedAt: instant, validUntil: instant.addingTimeInterval(3600), dayKey: key.dayKey, tzID: place.timeZoneID, privacy: SnapshotPrivacy(), payload: FoundationSnapshot(firstCalendar: string("core.firstCalendar"), numerals: string("core.numerals")))
+        let snapshot = SnapshotEnvelope(name: "foundation", generatedAt: instant, validUntil: instant.addingTimeInterval(12 * 3600), dayKey: key.dayKey, tzID: place.timeZoneID, privacy: SnapshotPrivacy(), payload: FoundationSnapshot(firstCalendar: string("core.firstCalendar"), numerals: string("core.numerals")))
         try snapshotStore.write(snapshot)
         let rooms = roomWidgetPayloads(locked: false, at: instant, readHabitReadings: sharedHabitReadings, moneyPayload: moneyPayload)
         let book = mihbaraWidgetSnapshot(locked: false, at: instant)
