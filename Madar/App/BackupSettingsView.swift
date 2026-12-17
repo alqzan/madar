@@ -137,7 +137,7 @@ struct BackupSettingsView: View {
             try FileManager.default.createDirectory(at: copy, withIntermediateDirectories: true)
             let target = copy.appending(path: url.lastPathComponent)
             try FileManager.default.copyItem(at: url, to: target)
-            confirming = BackupUIFile(id: target.lastPathComponent, url: target, createdAt: Date(), exactTime: false, inICloud: false)
+            restore(BackupUIFile(id: target.lastPathComponent, url: target, createdAt: Date(), exactTime: false, inICloud: false))
         } catch { errorMessage = "تعذّر قراءة الملف. " + madarUserMessage(error) }
     }
     private var content: some View {
@@ -161,20 +161,12 @@ struct BackupSettingsView: View {
                             .frame(maxWidth: .infinity, minHeight: 52).foregroundStyle(theme.ink).background(theme.surface, in: .capsule)
                             .overlay { Capsule().stroke(theme.line) }
                     }.buttonStyle(.madarPlain).disabled(progress != nil).accessibilityIdentifier("backup-restore")
-                    // Owner order, 17 Dec: a manual copy out of the app and back in, with no iCloud in between.
-                    if let latestFile {
-                        ShareLink(item: latestFile) {
-                            Label("شارك آخر نسخة", systemImage: "square.and.arrow.up").font(MadarTypography.section())
-                                .frame(maxWidth: .infinity, minHeight: 52).foregroundStyle(theme.ink).background(theme.surface, in: .capsule)
-                                .overlay { Capsule().stroke(theme.line) }
-                        }.accessibilityIdentifier("backup-share-latest")
-                    }
-                    Button { importing = true } label: {
-                        Label("استعد من ملف", systemImage: "doc.badge.arrow.up").font(MadarTypography.section())
-                            .frame(maxWidth: .infinity, minHeight: 52).foregroundStyle(theme.ink).background(theme.surface, in: .capsule)
-                            .overlay { Capsule().stroke(theme.line) }
-                    }.buttonStyle(.madarPlain).disabled(progress != nil).accessibilityIdentifier("backup-import-file")
                 }
+                Menu {
+                    Button { importing = true } label: { Label("استعد من ملف", systemImage: "doc.badge.arrow.up") }.disabled(progress != nil)
+                } label: {
+                    Label("المزيد", systemImage: "ellipsis.circle").font(MadarTypography.section()).frame(maxWidth: .infinity, minHeight: 44)
+                }.accessibilityIdentifier("backup-more")
                 keySection
                 if let progress {
                     HStack(spacing: 10) {
@@ -263,6 +255,10 @@ struct BackupSettingsView: View {
                 if let books = status?.excludedBooks, !books.isEmpty {
                     Text(books.count == 1 ? "ملف كتاب كبير لم يدخل النسخة؛ يُعاد تنزيله من مصدره." : "ملفات كتب كبيرة (" + counted(books.count, "كتاب", "كتابان", "كتب", "كتابًا") + ") لم تدخل النسخة؛ تُعاد من مصدرها.")
                         .font(MadarTypography.fine()).foregroundStyle(theme.secondaryInk).fixedSize(horizontal: false, vertical: true)
+                }
+                if let latestFile {
+                    ShareLink(item: latestFile) { Label("شارك آخر نسخة", systemImage: "square.and.arrow.up").font(MadarTypography.caption()) }
+                        .frame(minHeight: 44).accessibilityIdentifier("backup-share-latest")
                 }
             }
             Spacer(minLength: 0)

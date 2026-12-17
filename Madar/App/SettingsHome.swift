@@ -90,6 +90,10 @@ struct SettingsHome: View {
                     link("الإشعارات", "تذكيرات الغرف وأوقات الصمت", "bell.badge") { sectionsPage("الإشعارات", ["الإشعارات"]) }
                 }
                 link("صحة مدار", "حالة النسخ والطلبات الواردة وحجم بياناتك", "heart.text.square") { MadarHealthView(session: session) }
+                // Owner order, 17 Dec: a note button. The system share sheet picks the destination; no address is built into the app.
+                ShareLink(item: "ملاحظة على مدار (الإصدار " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") + "، البناء " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") + "):\n") {
+                    Label("أرسل ملاحظة", systemImage: "square.and.pencil").frame(minHeight: 44)
+                }.accessibilityIdentifier("settings-send-note")
                 link("الخصوصية والبحث", "ظهور عناوين الكتب في بحث الجهاز", "lock") { privacyPage }
                 if let backup = session.backupService {
                     link("النسخ والاستعادة", "احفظ بياناتك أو استعدها", "externaldrive") {

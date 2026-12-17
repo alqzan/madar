@@ -624,6 +624,11 @@ struct QuranHomeView: View {
                 .buttonStyle(.madarPlain)
                 .accessibilityLabel((paper ? "موضع الورد، " : "مراجع الورد، ") + step.detail)
                 .accessibilityIdentifier("quran-step-reference-" + step.id)
+                // Owner order, 17 Dec: the memorization tools one tap from the wird itself.
+                Button { showTools = true } label: {
+                    Label("أدوات الحفظ", systemImage: "repeat").font(bodyFont(11, bold: true)).padding(.horizontal, 10).frame(minHeight: 44)
+                        .foregroundStyle(theme.color("hifzText")).background(theme.color("hifzTint"), in: Capsule())
+                }.buttonStyle(.madarPlain).accessibilityIdentifier("quran-step-tools-" + step.id)
             }
             }.padding(.horizontal, step.id == next?.id ? 10 : 0).padding(.vertical, step.id == next?.id ? 6 : 0)
                 .overlay { if step.id == next?.id { RoundedRectangle(cornerRadius: 24).stroke(color.opacity(0.65), lineWidth: 1).allowsHitTesting(false) } }

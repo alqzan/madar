@@ -14,10 +14,9 @@ struct QuranMemorizationToolsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 QuranScreenHeader(title: "أدوات الحفظ", close: close)
-                Picker("", selection: $tab) { Text("ملخّص").tag(2); Text("التكرار").tag(0); Text("المتشابهات").tag(1); Text("التالية").tag(3); Text("الخطط").tag(4) }.pickerStyle(.segmented)
+                Picker("", selection: $tab) { Text("ملخّص").tag(2); Text("التسميع").tag(0); Text("التالية").tag(3); Text("الخطط").tag(4) }.pickerStyle(.segmented)
                 switch tab {
-                case 0: RepeatLockPanel(digits: service.numerals)
-                case 1: MutashabihatQuizPanel()
+                case 0: RepeatLockPanel(digits: service.numerals); MutashabihatQuizPanel()
                 case 3: NextAyahQuizPanel()
                 case 4: ReadyPlansPanel(digits: service.numerals)
                 default: ToolsOverviewPanel(service: service)
@@ -52,7 +51,7 @@ private struct RepeatLockPanel: View {
                     }
                     Button("افتح القفل يدويًا") { state.unlockByHand(); save() }.font(quranFont(13)).frame(minHeight: 44).accessibilityIdentifier("quran-repeat-hand")
                 }
-                Button("ابدأ من جديد") { state.reset(); save() }.font(quranFont(13)).foregroundStyle(theme.secondaryInk).frame(minHeight: 44)
+                if state.sightCount > 0 || state.stage == .heart || state.unlocked { Button("ابدأ من جديد") { state.reset(); save() }.font(quranFont(13)).foregroundStyle(theme.secondaryInk).frame(minHeight: 44) }
             }
         }
     }
@@ -128,7 +127,7 @@ private struct ToolsOverviewPanel: View {
                     QuranPaperCard {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("تنبيه: " + service.numerals.string(overview.overdue.count) + " صفحة مضى على مراجعتها أسبوع أو أكثر").font(quranFont(15, bold: true)).foregroundStyle(theme.color("dueText"))
-                            Text(overview.overdue.prefix(8).map { "ص " + service.numerals.string($0) }.joined(separator: "، ")).font(quranFont(13))
+                            Text(overview.overdue.prefix(7).map { "ص " + service.numerals.string($0) }.joined(separator: "، ")).font(quranFont(13))
                         }
                     }.accessibilityIdentifier("quran-tools-overdue")
                 }
@@ -151,7 +150,7 @@ private struct ToolsOverviewPanel: View {
                         }
                     }
                 }
-                Toggle("يوم سماح أسبوعي", isOn: $grace).font(quranFont(14)).onChange(of: grace) { load() }
+                if !hideStreak { Toggle("يوم سماح أسبوعي", isOn: $grace).font(quranFont(14)).onChange(of: grace) { load() } }
                 Toggle("أخفِ السلسلة", isOn: $hideStreak).font(quranFont(14))
             } else if failed {
                 QuranPaperCard { Text("تعذّر قراءة بيانات الورد.").font(quranFont(14)) }
@@ -171,7 +170,7 @@ private struct ReadyPlansPanel: View {
     @Environment(\.roomTheme) private var theme
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("خطط جاهزة: اختر ما يناسبك ثم اضبط خطتك من «خطّتك»").font(quranFont(13)).foregroundStyle(theme.secondaryInk)
+            Text("خطط جاهزة: اختر ما يناسبك ثم اضبطها من «خطّتك»").font(quranFont(13)).foregroundStyle(theme.secondaryInk)
             ForEach(QuranReadyPlan.all) { plan in
                 QuranPaperCard {
                     HStack {
