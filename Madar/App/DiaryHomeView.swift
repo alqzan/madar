@@ -438,6 +438,8 @@ struct DiaryHomeView: View {
                     // «استكمال المرفقات», never as a warning on every memory.
                     MadarDateLabel(app.dateLabels(page.day, first: app.diaryFirstCalendar), primaryFont: DiaryType.label, secondaryFont: MadarTypography.fine())
                         .foregroundStyle(theme.color("ink3Text"))
+                    // «منذ ذاك اليوم» (owner, 17 Dec 2026): what changed since that day, from the metrics the owner chose in «خصّص».
+                    if !hidden("sinceThatDay") { DiarySinceRows(service: service, day: page.day) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 if let data = page.photo, !typeSize.isAccessibilitySize, !(isHero && heroMedia(page) != nil) {
                     DiaryDataThumbnail(data: data, maxPixel: 240) { image in
@@ -613,5 +615,21 @@ struct DiaryHomeView: View {
             snapshot = nil; lookback = nil
             failure = madarUserMessage(error)
         }
+    }
+}
+
+
+/// The «since that day» lines under a memory: each chosen metric as «في صدرك: ٣ ← ٥ أوجه». Nothing shows when no metric has a reading.
+private struct DiarySinceRows: View {
+    let service: AppDiaryService
+    let day: GregorianDay
+    @Environment(\.roomTheme) private var theme
+    @State private var rows: [(String, String)] = []
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                Text(row.0 + ": " + row.1).font(DiaryType.label).foregroundStyle(theme.color("ink3Text")).multilineTextAlignment(.leading)
+            }
+        }.task(id: day) { rows = ((try? service.comparisons(since: day)) ?? []).filter { !$0.1.hasPrefix("لم يكن") && !$0.1.hasPrefix("لا تسجيل") } }
     }
 }
