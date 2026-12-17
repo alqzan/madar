@@ -299,6 +299,7 @@
 		57829D21E0C9C13CCBBE1934 /* AppSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D5244CCC79BF2B66C486F51 /* AppSession.swift */; };
 		57C016ECD5F24182A0FED3F9 /* DiaryVoiceController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AE413B952BDD91C8CFEB30A /* DiaryVoiceController.swift */; };
 		57C684791BD8B9518495D38F /* MadarSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A890AC359D2D3E6F85CA318C /* MadarSearchView.swift */; };
+		57E93F9ED4C80793192FF553 /* AppQuranService+Overview.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA00F0AB44FF836EB1F23761 /* AppQuranService+Overview.swift */; };
 		580859DBA08E39F40830B01F /* MoneyTravelModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = E859FF2B9191FF06009B2D69 /* MoneyTravelModels.swift */; };
 		5874033ED335D70244BBE36D /* AppQuranService+Outside.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8ED79E1BF1FE7815F8AD5BE /* AppQuranService+Outside.swift */; };
 		5896B12F88D3C188ABF089B8 /* DiarySeasonUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62A1A46778A8E38A5339986E /* DiarySeasonUITests.swift */; };
@@ -639,6 +640,7 @@
 		C1B3EC7F682D34C4E382458A /* MihbaraReadingGoalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87D4D84AF94A6F66CBAD1384 /* MihbaraReadingGoalTests.swift */; };
 		C20B8A68AAC36AF5A91101E6 /* Literata-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = 58338A7059FF0DC17500887D /* Literata-OFL.txt */; };
 		C2838D05BF9653A2F162C231 /* LaunchAppearanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BB241AD7E579D99264DA8ED /* LaunchAppearanceTests.swift */; };
+		C2B37395FF67E4EAB126F4C7 /* AppQuranService+Overview.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA00F0AB44FF836EB1F23761 /* AppQuranService+Overview.swift */; };
 		C2D9DDD5179C52BC7BCC8FCB /* QuranCoverageHadithSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46608ED938A8063F29071DDC /* QuranCoverageHadithSheet.swift */; };
 		C2F5FA9E4311C1D1A8C04E5B /* MoneyOwnerTrialUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C7A076695904E8109A22623 /* MoneyOwnerTrialUITests.swift */; };
 		C31CBACA57AF34A8B80AB681 /* MihbaraHomeIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 092A021D5BC8018E0BEEF6F1 /* MihbaraHomeIntegrationTests.swift */; };
@@ -1357,6 +1359,7 @@
 		D8ED79E1BF1FE7815F8AD5BE /* AppQuranService+Outside.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppQuranService+Outside.swift"; sourceTree = "<group>"; };
 		D93A03D5DB18C1DF8E50DB8F /* MihbaraMarginNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MihbaraMarginNotes.swift; sourceTree = "<group>"; };
 		D9A6C8348A8AC97D5CEB55B8 /* QuranJourneyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuranJourneyView.swift; sourceTree = "<group>"; };
+		DA00F0AB44FF836EB1F23761 /* AppQuranService+Overview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppQuranService+Overview.swift"; sourceTree = "<group>"; };
 		DA46B4CDAC5516908264FB88 /* DiarySearchUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiarySearchUITests.swift; sourceTree = "<group>"; };
 		DAC8A5CF9E0567F731272433 /* MoneyMessagesModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyMessagesModels.swift; sourceTree = "<group>"; };
 		DBE5C27BA15849E4C802EBAC /* MoneyTravelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyTravelView.swift; sourceTree = "<group>"; };
@@ -1587,6 +1590,7 @@
 				6315081179D81A3DD8BF942A /* AppQuranService+Index.swift */,
 				E1778D1A629B46A993E5E049 /* AppQuranService+Journey.swift */,
 				D8ED79E1BF1FE7815F8AD5BE /* AppQuranService+Outside.swift */,
+				DA00F0AB44FF836EB1F23761 /* AppQuranService+Overview.swift */,
 				837D9262A4DAB2682DCD37ED /* AppQuranService+Plan.swift */,
 				65E4E79D7D71F6C863BFFA03 /* AppQuranService+Qiyam.swift */,
 				BD37167C8A2CCDCFFFDDDA94 /* AppQuranService+Sessions.swift */,
@@ -2751,6 +2755,7 @@
 				083B42086248D5B73C68AE3B /* AppQuranService+Index.swift in Sources */,
 				C463800586AB008DE597377F /* AppQuranService+Journey.swift in Sources */,
 				5874033ED335D70244BBE36D /* AppQuranService+Outside.swift in Sources */,
+				57E93F9ED4C80793192FF553 /* AppQuranService+Overview.swift in Sources */,
 				FA383FEFB95DC6E363C1BD7E /* AppQuranService+Plan.swift in Sources */,
 				10E989C733CF0BD664884E19 /* AppQuranService+Qiyam.swift in Sources */,
 				402DD8F4237BA908BB0D3D28 /* AppQuranService+Sessions.swift in Sources */,
@@ -3027,6 +3032,7 @@
 				A5649FF04B9320113B940A6C /* AppQuranService+Index.swift in Sources */,
 				F06811C94AFAB53F8E8F8A3D /* AppQuranService+Journey.swift in Sources */,
 				D19C52DC969FBE7ADF6AFF8C /* AppQuranService+Outside.swift in Sources */,
+				C2B37395FF67E4EAB126F4C7 /* AppQuranService+Overview.swift in Sources */,
 				930A880FE05492EA00341004 /* AppQuranService+Plan.swift in Sources */,
 				A0D9A31CE8D0BAAC37474B40 /* AppQuranService+Qiyam.swift in Sources */,
 				CC016523289DC8ED355808DD /* AppQuranService+Sessions.swift in Sources */,
