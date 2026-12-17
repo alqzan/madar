@@ -634,13 +634,22 @@ struct DiaryDayReadConfiguration: Sendable {
         }
         return changed
     }
+    /// Hidden problem 28: a DateFormatter costs far more to build than to use; one per (format, locale, zone) is kept and reused.
+    private static let formatterLock = NSLock()
+    nonisolated(unsafe) private static var formatters: [String: DateFormatter] = [:]
+    private static func formatter(_ format: String, locale: String, zone: TimeZone, gregorian: Bool) -> DateFormatter {
+        formatterLock.lock(); defer { formatterLock.unlock() }
+        let key = format + "|" + locale + "|" + zone.identifier + (gregorian ? "|g" : "")
+        if let cached = formatters[key] { return cached }
+        let f = DateFormatter(); f.locale = Locale(identifier: locale); if gregorian { f.calendar = Calendar(identifier: .gregorian) }
+        f.timeZone = zone; f.dateFormat = format; formatters[key] = f; return f
+    }
     func time(_ at: Date, zone: String? = nil) -> String {
-        let formatter = DateFormatter(); formatter.locale = Locale(identifier: app.string("core.numerals") == "western" ? "ar_SA@numbers=latn" : "ar_SA@numbers=arab")
-        formatter.timeZone = zone.flatMap(TimeZone.init(identifier:)) ?? app.activePlace.timeZone; formatter.dateFormat = "h:mm a"; return formatter.string(from: at)
+        Self.formatter("h:mm a", locale: app.string("core.numerals") == "western" ? "ar_SA@numbers=latn" : "ar_SA@numbers=arab",
+                       zone: zone.flatMap(TimeZone.init(identifier:)) ?? app.activePlace.timeZone, gregorian: false).string(from: at)
     }
     func weekday(_ day: GregorianDay) -> String {
-        let f = DateFormatter(); f.locale = Locale(identifier: "ar_SA"); f.calendar = Calendar(identifier: .gregorian)
-        f.timeZone = app.activePlace.timeZone; f.dateFormat = "EEEE"; return f.string(from: day.date(in: app.activePlace.timeZone))
+        Self.formatter("EEEE", locale: "ar_SA", zone: app.activePlace.timeZone, gregorian: true).string(from: day.date(in: app.activePlace.timeZone))
     }
     func comparisons(since day: GregorianDay) throws -> [(String, String)] {
         try authorizeRead()
