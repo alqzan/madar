@@ -195,3 +195,31 @@ import MadarMoney
         #expect(row.eventAt == ISO8601DateFormatter().date(from: "2026-10-16T14:30:00+03:00"))
     }
 }
+
+/// Hidden problem 3: confirming a draft dated before the salary charges the current open cycle, never the closed one.
+@MainActor struct DraftBeforeSalaryTests {
+    @Test func aDraftFromAClosedCycleIsChargedToTheCurrentCycle() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "DraftClosed-\(UUID())"); defer { try? FileManager.default.removeItem(at: root) }
+        let container = try MadarContainerFactory.makeLocal(at: root)
+        let bus = CommandBus(adapter: DurableCommandAdapter(container: container, lockDirectory: root, transactionClock: { $0 }))
+        let now = ISO8601DateFormatter().date(from: "2026-10-17T12:00:00+03:00")!
+        let c = ModelContext(container); _ = try SettingsStore(context: c).stage(["core.dayStart": .string("midnight")])
+        let old = Cycle(), current = Cycle()
+        old.start = now.addingTimeInterval(-40*86400); old.end = now.addingTimeInterval(-10*86400); old.expectedEnd = old.end; old.closedAt = old.end; old.dailyAllowanceMinor = 40000
+        current.start = now.addingTimeInterval(-10*86400); current.expectedEnd = now.addingTimeInterval(20*86400); current.dailyAllowanceMinor = 40000
+        c.insert(old); c.insert(current)
+        for (cycle, day) in [(old, "2026-09-07"), (current, "2026-10-07")] { let p = CyclePolicy(); p.cycleID = cycle.id; p.effectiveFromDayKey = day; p.allowanceMinor = 40000; p.dailyRateMinor = 40000; c.insert(p) }
+        let envelope = Envelope(); envelope.role = "reserve"; envelope.name = "الاحتياطي"; c.insert(envelope)
+        let fund = Allocation(); fund.target = "reserve"; fund.amountMinor = 500_000; fund.kind = "fund"; fund.idempotencyKey = "fixture"; c.insert(fund)
+        let account = Account(); account.balanceMinor = 2_000_000; account.balanceAt = now.addingTimeInterval(-60*86400); account.bank = "Bank"; account.last4 = "5512"; account.senderIDs = ["Bank"]; c.insert(account)
+        let draft = MoneyTransaction(); draft.kind = "expense"; draft.currency = "SAR"; draft.homeCurrency = "SAR"; draft.amountMinor = 5000; draft.homeAmountMinor = 5000
+        draft.reviewState = "needsLook"; draft.source = "manual"; draft.eventAt = now.addingTimeInterval(-20*86400); draft.dayKey = "2026-09-27"; draft.method = "transfer"; draft.fromAccountID = account.id
+        c.insert(draft); try c.save()
+        let out = try await bus.execute(.init(commandID: UUID(), name: "money.confirmTransaction", payload: .object(["id": .string(draft.id.uuidString)]), issuedAt: now), now: now)
+        #expect(out.status == .applied, "\(out)")
+        let fresh = ModelContext(container)
+        let row = try #require(try fresh.fetch(FetchDescriptor<MoneyTransaction>()).first { $0.id == draft.id })
+        #expect(row.reviewState == "ok"); #expect(row.cycleID == current.id)
+        #expect(try fresh.fetch(FetchDescriptor<Allocation>()).filter { $0.transactionID == draft.id && $0.cycleID != nil }.allSatisfy { $0.cycleID == current.id })
+    }
+}

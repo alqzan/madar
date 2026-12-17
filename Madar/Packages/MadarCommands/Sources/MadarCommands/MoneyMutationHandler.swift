@@ -1385,7 +1385,7 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
                 original: (source.amountMinor, source.homeAmountMinor, source.currency, source.rateAtTime),
                 priorRefundsMinor: used, priorRefundsHomeMinor: usedHome, statedHomeMinor: statedHome, home: row.homeCurrency)
             if statedHome == nil { row.rateAtTime = source.rateAtTime; row.rateSource = source.rateSource }; row.tripID = source.tripID
-            row.cycleID = source.cycleID // F06: a refund belongs to the original budget day.
+            row.cycleID = try openCycleID(source.cycleID, context, now) // F06: a refund belongs to the original budget day; hidden problem 3: a closed cycle is never reopened.
             row.ignoredFromBudget = source.ignoredFromBudget
             row.categoryID = source.categoryID
         } else {
@@ -1400,7 +1400,9 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
                 } else { throw MoneyCommandError.missingRate }
             }
             if row.rateSource != "message" { row.homeAmountMinor = try FX.homeAmount(amountMinor: row.amountMinor, currency: row.currency, rate: row.rateAtTime ?? "1", home: row.homeCurrency) }
-            row.cycleID = try MoneyCycleMembership(context: context).cycleID(for: row.dayKey)
+            // Hidden problem 3: a draft dated before the salary belongs to a cycle already closed. The movement keeps its true day, but
+            // its budget charge is an adjustment line on the current open cycle (the edit path refuses a closed cycle the same way).
+            row.cycleID = try openCycleID(MoneyCycleMembership(context: context).cycleID(for: row.dayKey), context, now)
         }
         guard row.homeAmountMinor > 0 && row.homeAmountMinor <= 9_007_199_254_740_991 else { throw MoneyCommandError.invalidAmount }
         let effect = try MoneyRepository(context: context).effect(of: row)
@@ -1976,6 +1978,13 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
             let total = try sum(allocations.filter { $0.targetID == row.id || ($0.targetID == nil && $0.target == row.role && ["reserve", "surplus"].contains(row.role)) }.map(\.amountMinor))
             if row.balanceMinor != total { row.balanceMinor = total; try touch(row, now, writer) }
         }
+    }
+    /// The cycle a charge may land on: the given one while it is open, otherwise the newest open cycle that has started.
+    private static func openCycleID(_ id: UUID?, _ context: ModelContext, _ now: Date) throws -> UUID? {
+        guard let id else { return nil }
+        let cycles = try context.fetch(FetchDescriptor<Cycle>()).filter { live($0) }
+        guard let cycle = cycles.first(where: { $0.id == id }), cycle.closedAt != nil else { return id }
+        return cycles.filter { $0.closedAt == nil && $0.start <= now }.max { $0.start < $1.start }?.id
     }
     private static func stampDay(_ row: MoneyTransaction, at: Date, context: ModelContext, now: Date) throws {
         guard at <= now.addingTimeInterval(300) else { throw MoneyCommandError.invalidReference }
