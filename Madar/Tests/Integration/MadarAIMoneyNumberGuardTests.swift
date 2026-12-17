@@ -13,3 +13,12 @@ final class MadarAIMoneyNumberGuardTests: XCTestCase {
         XCTAssertFalse(MadarAIInsightGenerator.containsUnsupportedMoneyNumber("المطاعم هي التصنيف الأبرز مقارنة بالفترة السابقة"))
     }
 }
+
+final class MadarAIMoneyNumberWordsTests: XCTestCase {
+    func testArabicQuantityWordsAreRefused() {
+        for text in ["صرفت اربعة", "نحو مائة ريال", "عشرات المرات", "آلاف الريالات", "ألفين ريال", "مئتين"] {
+            XCTAssertTrue(MadarAIInsightGenerator.containsUnsupportedMoneyNumber(text), text)
+        }
+        XCTAssertFalse(MadarAIInsightGenerator.containsUnsupportedMoneyNumber("أكثر الفئات إنفاقًا هي الطعام"))
+    }
+}

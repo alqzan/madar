@@ -181,7 +181,7 @@ enum MadarAIInsightGenerator {
             .replacingOccurrences(of: "أ", with: "ا").replacingOccurrences(of: "إ", with: "ا")
             .replacingOccurrences(of: "آ", with: "ا").replacingOccurrences(of: "ى", with: "ي")
         let tokens = Set(normalized.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init))
-        let numberWords: Set<String> = [
+        let numberWords = Set<String>([
             "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
             "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
             "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety", "hundred", "thousand",
@@ -190,8 +190,12 @@ enum MadarAIInsightGenerator {
             "ثلاث", "ثلاثة", "اربع", "اربعه", "خمس", "خمسة", "ست", "ستة", "سبع", "سبعة", "ثمان", "ثمانية",
             "تسع", "تسعة", "عشر", "عشرة", "عشرين", "ثلاثين", "اربعين", "خمسين", "ستين", "سبعين", "ثمانين",
             "تسعين", "مئة", "مائه", "مية", "مئات", "الف", "الاف", "مليون", "مليار", "نصف", "نص", "ربع",
-            "ثلث", "ثلثين", "مرة", "مرات", "مرتين", "ضعف", "اضعاف"
-        ]
+            "ثلث", "ثلثين", "مرة", "مرات", "مرتين", "ضعف", "اضعاف",
+            // 17 Dec 2026 (number guard): the spellings the folding above does not unify, and the plurals and duals of the big units.
+            "اربعة", "مائة", "ثلاثه", "خمسه", "سته", "سبعه", "ثمانيه", "تسعه", "عشره", "عشرات", "الفين", "الفان", "مئتين", "مئتان", "مائتين",
+            "مائتان", "مئتين", "مليونين", "مليونان", "اربعمائة", "خمسمائة", "ثلاثمائة", "ستمائة", "سبعمائة", "ثمانمائة", "تسعمائة",
+            "عشرون", "ثلاثون", "اربعون", "خمسون", "ستون", "سبعون", "ثمانون", "تسعون", "ثنتين", "ثنتان", "احدى", "الاف"
+        ])
         return !tokens.isDisjoint(with: numberWords)
     }
 
