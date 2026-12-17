@@ -26,7 +26,8 @@ import MadarCommands
             let context = ModelContext(container)
             guard let rows = try? context.fetch(FetchDescriptor<Media>(predicate: #Predicate { $0.kind == "photo" && $0.sourceID?.starts(with: "book-cover:") == true && $0.deletedAt == nil && $0.mergedInto == nil })) else { return [] }
             var result: [Loaded] = []
-            for row in rows {
+            // Hidden problem: the cache has a bound (the 160 most recently stored covers); thumbnails stay at 720 px.
+            for row in rows.sorted(by: { $0.createdAt > $1.createdAt }).prefix(160) {
                 guard let key = row.sourceID, key.hasPrefix("book-cover:"), let id = UUID(uuidString: String(key.dropFirst(11))) else { continue }
                 if known[id] == row.sha256 { result.append(.init(id: id, hash: row.sha256, image: nil, colour: nil)); continue }
                 guard let data = row.content(), let image = Self.thumbnail(data, maxPixel: 720) else { continue }
