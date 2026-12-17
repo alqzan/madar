@@ -36,7 +36,18 @@ private struct QuranWidgetView: View {
     var body: some View {
         Group {
             if family == .accessoryInline { Text("القرآن، " + (entry.value?.nextDetail ?? "افتح مدار")) }
-            else { QuranWidgetContent(snapshot: entry.value, template: entry.template, compact: family == .accessoryCircular || family == .accessoryRectangular, extraLarge: extraLargePortrait, smallHome: family == .systemSmall) }
+            else {
+                VStack(spacing: 6) {
+                    QuranWidgetContent(snapshot: entry.value, template: entry.template, compact: family == .accessoryCircular || family == .accessoryRectangular, extraLarge: extraLargePortrait, smallHome: family == .systemSmall)
+                    // Owner order, 17 Dec: «ورد اليوم» with a button inside the widget (home sizes beyond small).
+                    if [.systemMedium, .systemLarge, .systemExtraLarge].contains(family), entry.value != nil {
+                        Link(destination: URL(string: "madar://quran/session/hifz")!) {
+                            Text("ابدأ ورد اليوم").font(.system(size: 14, weight: .bold)).frame(maxWidth: .infinity, minHeight: 36)
+                                .background(RoomTheme(room: "quran", dark: scheme == .dark).color("hifz").opacity(0.18), in: Capsule())
+                        }
+                    }
+                }
+            }
         }
         .privacySensitive()
         .environment(\.layoutDirection, .rightToLeft)
@@ -59,5 +70,13 @@ struct QuranReviewTimerControl: ControlWidget {
         StaticControlConfiguration(kind: "com.alqzan.madar2.quran-review") {
             ControlWidgetButton(action: StartQuranSessionIntent(step: .review)) { Label("مؤقّت المراجعة", systemImage: "stopwatch") }
         }.displayName("مؤقّت المراجعة").description("ابدأ المراجعة أو أكمل جلستك، ويظهر المؤقّت داخل الجلسة.")
+    }
+}
+
+struct QuranWirdControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "com.alqzan.madar2.quran-wird") {
+            ControlWidgetButton(action: StartQuranSessionIntent(step: .hifz)) { Label("ورد اليوم", systemImage: "book") }
+        }.displayName("ورد اليوم").description("يفتح خطوة الورد من خطة القرآن.")
     }
 }

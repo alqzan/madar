@@ -44,6 +44,7 @@ private struct FoundationWidget: Widget {
         QuranWidget()
         AdditionalRoomWidgets().body
         QuranReviewTimerControl()
+        QuranWirdControl()
         MadarContextActivityWidget()
     }
 }

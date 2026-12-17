@@ -38,6 +38,10 @@ struct MadarHealthView: View {
 
     var body: some View {
         SettingsPage(title: "صحة مدار") {
+            // Owner order, 17 Dec: a note button. The system share sheet picks the destination; no address is built into the app.
+            ShareLink(item: "ملاحظة على مدار (الإصدار " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") + "، البناء " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") + "):\n") {
+                Label("أرسل ملاحظة", systemImage: "square.and.pencil").frame(minHeight: 44)
+            }.accessibilityIdentifier("health-send-note")
             if let report {
                 let health = report.backup.map {
                     MadarHealth(lastBackup: $0.lastSuccess, now: session.prayerNow(),

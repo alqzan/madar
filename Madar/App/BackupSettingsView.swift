@@ -111,6 +111,8 @@ struct BackupSettingsView: View {
     @State private var recoveryKeyShown: String?
     @State private var enteringKey = false
     @State private var typedKey = ""
+    @State private var importing = false
+    @State private var latestFile: URL?
     @Environment(\.roomTheme) private var theme
 
     init(service: any BackupUIService, numerals: NumeralStyle = .hindi,
@@ -121,6 +123,24 @@ struct BackupSettingsView: View {
     }
 
     var body: some View {
+        content
+            .fileImporter(isPresented: $importing, allowedContentTypes: [UTType(filenameExtension: "madarbackup") ?? .data, .data]) { result in
+                guard case .success(let url) = result else { return }
+                importPicked(url)
+            }
+            .task { latestFile = (try? await service.restorableBackups())?.first(where: { !$0.inICloud })?.url }
+    }
+    private func importPicked(_ url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource(); defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let copy = FileManager.default.temporaryDirectory.appending(path: "import-" + UUID().uuidString, directoryHint: .isDirectory)
+        do {
+            try FileManager.default.createDirectory(at: copy, withIntermediateDirectories: true)
+            let target = copy.appending(path: url.lastPathComponent)
+            try FileManager.default.copyItem(at: url, to: target)
+            confirming = BackupUIFile(id: target.lastPathComponent, url: target, createdAt: Date(), exactTime: false, inICloud: false)
+        } catch { errorMessage = "تعذّر قراءة الملف. " + madarUserMessage(error) }
+    }
+    private var content: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -141,6 +161,19 @@ struct BackupSettingsView: View {
                             .frame(maxWidth: .infinity, minHeight: 52).foregroundStyle(theme.ink).background(theme.surface, in: .capsule)
                             .overlay { Capsule().stroke(theme.line) }
                     }.buttonStyle(.madarPlain).disabled(progress != nil).accessibilityIdentifier("backup-restore")
+                    // Owner order, 17 Dec: a manual copy out of the app and back in, with no iCloud in between.
+                    if let latestFile {
+                        ShareLink(item: latestFile) {
+                            Label("شارك آخر نسخة", systemImage: "square.and.arrow.up").font(MadarTypography.section())
+                                .frame(maxWidth: .infinity, minHeight: 52).foregroundStyle(theme.ink).background(theme.surface, in: .capsule)
+                                .overlay { Capsule().stroke(theme.line) }
+                        }.accessibilityIdentifier("backup-share-latest")
+                    }
+                    Button { importing = true } label: {
+                        Label("استعد من ملف", systemImage: "doc.badge.arrow.up").font(MadarTypography.section())
+                            .frame(maxWidth: .infinity, minHeight: 52).foregroundStyle(theme.ink).background(theme.surface, in: .capsule)
+                            .overlay { Capsule().stroke(theme.line) }
+                    }.buttonStyle(.madarPlain).disabled(progress != nil).accessibilityIdentifier("backup-import-file")
                 }
                 keySection
                 if let progress {
