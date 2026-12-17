@@ -994,17 +994,23 @@ import XCTest
         app.launch()
         tap(pill(containing: "مسافر في دبي"))
         XCTAssertFalse(app.buttons["bahw-trip-continue"].exists, "The conflicting Jeddah fix must not be offered in manual mode.")
+        // The trip sheet opens at its medium height; the station button sits below that, so lift the sheet first.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)))
+        XCTAssertTrue(app.buttons["bahw-trip-add-city"].waitForExistence(timeout: 15), app.debugDescription)
         tap(app.buttons["bahw-trip-add-city"])
         selectCity("القاهرة", country: "EG")
         tap(app.buttons["bahw-travel-city-confirm"])
         tap(pill(containing: "دبي ← القاهرة"))
         XCTAssertEqual(app.staticTexts["bahw-trip-legs"].label, "دبي ← القاهرة")
         let endTrip = app.buttons["bahw-trip-end"]
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)))
         let scrollViews = app.scrollViews
         XCTAssertGreaterThan(scrollViews.count, 0, app.debugDescription)
         let tripDetailsScroll = scrollViews.element(boundBy: scrollViews.count - 1)
         XCTAssertTrue(tripDetailsScroll.waitForExistence(timeout: 5), app.debugDescription)
-        for _ in 0..<5 where !endTrip.isOnScreen(in: app) { tripDetailsScroll.swipeUp(velocity: .slow) }
+        for _ in 0..<5 where !endTrip.isOnScreen(in: app) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)))
+        }
         XCTAssertTrue(endTrip.isOnScreen(in: app), app.debugDescription)
         tap(endTrip)
         XCTAssertTrue(pill(containing: "ابدأ رحلة").waitForExistence(timeout: 15), app.debugDescription)
