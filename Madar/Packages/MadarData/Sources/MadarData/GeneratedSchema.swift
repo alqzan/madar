@@ -10,7 +10,7 @@ public enum MadarSchema: VersionedSchema {
     public static var schema: Schema { Schema(versionedSchema: Self.self) }
 }
 @MainActor public enum RecordBridge {
-    public static func all(_ context: ModelContext, syncedOnly: Bool = true) throws -> [DataRecord] {
+    nonisolated public static func all(_ context: ModelContext, syncedOnly: Bool = true) throws -> [DataRecord] {
         var rows: [DataRecord] = []
         rows += try context.fetch(FetchDescriptor<Setting>()).map { try $0.record() }
         rows += try context.fetch(FetchDescriptor<LayoutState>()).map { try $0.record() }

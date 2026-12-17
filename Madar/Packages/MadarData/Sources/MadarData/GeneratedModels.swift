@@ -20,7 +20,7 @@ public extension MadarRecordModel {
     public init() {}
 }
 extension Setting: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "Setting", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -61,7 +61,7 @@ extension Setting: MadarRecordModel {
     public init() {}
 }
 extension LayoutState: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "LayoutState", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -103,7 +103,7 @@ extension LayoutState: MadarRecordModel {
     public init() {}
 }
 extension Preset: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "Preset", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -161,7 +161,7 @@ extension Preset: MadarRecordModel {
     public init() {}
 }
 extension Trip: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "Trip", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -234,7 +234,7 @@ extension Trip: MadarRecordModel {
     public init() {}
 }
 extension UpcomingDay: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "UpcomingDay", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -293,7 +293,7 @@ extension UpcomingDay: MadarRecordModel {
     public init() {}
 }
 extension ImportBatch: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "ImportBatch", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -352,7 +352,7 @@ extension ImportBatch: MadarRecordModel {
     public init() {}
 }
 extension ImportLink: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "ImportLink", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -416,7 +416,7 @@ extension ImportLink: MadarRecordModel {
     public init() {}
 }
 extension PrayerLog: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "PrayerLog", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -480,7 +480,7 @@ extension PrayerLog: MadarRecordModel {
     public init() {}
 }
 extension QadaItem: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "QadaItem", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -527,7 +527,7 @@ extension QadaItem: MadarRecordModel {
     public init() {}
 }
 extension QiyamNight: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "QiyamNight", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -584,7 +584,7 @@ extension QiyamNight: MadarRecordModel {
     public init() {}
 }
 extension HifzPlan: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "HifzPlan", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -653,7 +653,7 @@ extension HifzPlan: MadarRecordModel {
     public init() {}
 }
 extension HifzSession: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "HifzSession", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -720,7 +720,7 @@ extension HifzSession: MadarRecordModel {
     public init() {}
 }
 extension PageGrade: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "PageGrade", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -768,7 +768,7 @@ extension PageGrade: MadarRecordModel {
     public init() {}
 }
 extension MistakeSpot: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "MistakeSpot", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -818,7 +818,7 @@ extension MistakeSpot: MadarRecordModel {
     public init() {}
 }
 extension MistakeEvent: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "MistakeEvent", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -868,7 +868,7 @@ extension MistakeEvent: MadarRecordModel {
     public init() {}
 }
 extension QuranDayState: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "QuranDayState", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -919,7 +919,7 @@ extension QuranDayState: MadarRecordModel {
     public init() {}
 }
 extension QuranAllotment: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "QuranAllotment", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -970,7 +970,7 @@ extension QuranAllotment: MadarRecordModel {
     public init() {}
 }
 extension RecoveryPlan: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "RecoveryPlan", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -1018,7 +1018,7 @@ extension RecoveryPlan: MadarRecordModel {
     public init() {}
 }
 extension DayPage: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "DayPage", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -1070,7 +1070,7 @@ extension DayPage: MadarRecordModel {
     public init() {}
 }
 extension Niyya: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "Niyya", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -1141,7 +1141,7 @@ extension Niyya: MadarRecordModel {
     public init() {}
 }
 extension Entry: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "Entry", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -1227,7 +1227,7 @@ extension Entry: MadarRecordModel {
     public init() {}
 }
 extension HiddenAutoLine: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "HiddenAutoLine", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -1275,7 +1275,7 @@ extension HiddenAutoLine: MadarRecordModel {
     public init() {}
 }
 extension MarginNote: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "MarginNote", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -1332,7 +1332,7 @@ extension MarginNote: MadarRecordModel {
     public init() {}
 }
 extension Letter: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "Letter", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -1388,7 +1388,7 @@ extension Letter: MadarRecordModel {
     public init() {}
 }
 extension Project: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "Project", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -1448,7 +1448,7 @@ extension Project: MadarRecordModel {
     public init() {}
 }
 extension Media: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "Media", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -1522,7 +1522,7 @@ extension Media: MadarRecordModel {
     public init() {}
 }
 extension Account: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "Account", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -1595,7 +1595,7 @@ extension Account: MadarRecordModel {
     public init() {}
 }
 extension Card: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "Card", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -1662,7 +1662,7 @@ extension Card: MadarRecordModel {
     public init() {}
 }
 extension Statement: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "Statement", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -1718,7 +1718,7 @@ extension Statement: MadarRecordModel {
     public init() {}
 }
 extension CashbackEntry: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "CashbackEntry", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -1793,7 +1793,7 @@ extension CashbackEntry: MadarRecordModel {
     public init() {}
 }
 extension MoneyTransaction: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "MoneyTransaction", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -1896,7 +1896,7 @@ extension MoneyTransaction: MadarRecordModel {
     public init() {}
 }
 extension Allocation: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "Allocation", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -1958,7 +1958,7 @@ extension Allocation: MadarRecordModel {
     public init() {}
 }
 extension Reconciliation: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "Reconciliation", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -2028,7 +2028,7 @@ extension Reconciliation: MadarRecordModel {
     public init() {}
 }
 extension BankMessage: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "BankMessage", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -2101,7 +2101,7 @@ extension BankMessage: MadarRecordModel {
     public init() {}
 }
 extension Cycle: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "Cycle", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -2167,7 +2167,7 @@ extension Cycle: MadarRecordModel {
     public init() {}
 }
 extension CyclePolicy: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "CyclePolicy", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -2221,7 +2221,7 @@ extension CyclePolicy: MadarRecordModel {
     public init() {}
 }
 extension Envelope: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "Envelope", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -2275,7 +2275,7 @@ extension Envelope: MadarRecordModel {
     public init() {}
 }
 extension EnvelopePlan: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "EnvelopePlan", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -2341,7 +2341,7 @@ extension EnvelopePlan: MadarRecordModel {
     public init() {}
 }
 extension Obligation: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "Obligation", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -2409,7 +2409,7 @@ extension Obligation: MadarRecordModel {
     public init() {}
 }
 extension InstallmentItem: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "InstallmentItem", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -2463,7 +2463,7 @@ extension InstallmentItem: MadarRecordModel {
     public init() {}
 }
 extension Category: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "Category", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -2514,7 +2514,7 @@ extension Category: MadarRecordModel {
     public init() {}
 }
 extension CategoryLimit: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "CategoryLimit", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -2564,7 +2564,7 @@ extension CategoryLimit: MadarRecordModel {
     public init() {}
 }
 extension MerchantRule: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "MerchantRule", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -2616,7 +2616,7 @@ extension MerchantRule: MadarRecordModel {
     public init() {}
 }
 extension ZakatProfile: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "ZakatProfile", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -2695,7 +2695,7 @@ extension ZakatProfile: MadarRecordModel {
     public init() {}
 }
 extension Book: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "Book", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -2789,7 +2789,7 @@ extension Book: MadarRecordModel {
     public init() {}
 }
 extension ReadingSession: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "ReadingSession", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -2859,7 +2859,7 @@ extension ReadingSession: MadarRecordModel {
     public init() {}
 }
 extension Highlight: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "Highlight", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -2910,7 +2910,7 @@ extension Highlight: MadarRecordModel {
     public init() {}
 }
 extension NotebookNote: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "NotebookNote", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -2965,7 +2965,7 @@ extension NotebookNote: MadarRecordModel {
     public init() {}
 }
 extension HadithProgress: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "HadithProgress", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -3025,7 +3025,7 @@ extension HadithProgress: MadarRecordModel {
     public init() {}
 }
 extension UserWord: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "UserWord", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -3088,7 +3088,7 @@ extension UserWord: MadarRecordModel {
     public init() {}
 }
 extension Habit: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "Habit", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -3160,7 +3160,7 @@ extension Habit: MadarRecordModel {
     public init() {}
 }
 extension HabitPolicy: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "HabitPolicy", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -3234,7 +3234,7 @@ extension HabitPolicy: MadarRecordModel {
     public init() {}
 }
 extension HabitPause: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "HabitPause", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -3285,7 +3285,7 @@ extension HabitPause: MadarRecordModel {
     public init() {}
 }
 extension HabitLog: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "HabitLog", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -3344,7 +3344,7 @@ extension HabitLog: MadarRecordModel {
     public init() {}
 }
 extension HabitEvent: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "HabitEvent", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -3407,7 +3407,7 @@ extension HabitEvent: MadarRecordModel {
     public init() {}
 }
 extension WidgetConfig: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "WidgetConfig", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -3452,7 +3452,7 @@ extension WidgetConfig: MadarRecordModel {
     public init() {}
 }
 extension DeviceSetting: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "DeviceSetting", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -3499,7 +3499,7 @@ extension DeviceSetting: MadarRecordModel {
     public init() {}
 }
 extension NotificationLedger: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "NotificationLedger", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -3559,7 +3559,7 @@ extension NotificationLedger: MadarRecordModel {
     public init() {}
 }
 extension CommandReceipt: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "CommandReceipt", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -3620,7 +3620,7 @@ extension CommandReceipt: MadarRecordModel {
     public init() {}
 }
 extension PageSchedule: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "PageSchedule", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -3677,7 +3677,7 @@ extension PageSchedule: MadarRecordModel {
     public init() {}
 }
 extension SessionDraft: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "SessionDraft", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -3732,7 +3732,7 @@ extension SessionDraft: MadarRecordModel {
     public init() {}
 }
 extension ProcessingJob: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "ProcessingJob", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -3790,7 +3790,7 @@ extension ProcessingJob: MadarRecordModel {
     public init() {}
 }
 extension AccountTail: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "AccountTail", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -3844,7 +3844,7 @@ extension AccountTail: MadarRecordModel {
     public init() {}
 }
 extension BankReading: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "BankReading", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -3904,7 +3904,7 @@ extension BankReading: MadarRecordModel {
     public init() {}
 }
 extension UpcomingDue: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "UpcomingDue", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -3958,7 +3958,7 @@ extension UpcomingDue: MadarRecordModel {
     public init() {}
 }
 extension MushafBookmark: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "MushafBookmark", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),
@@ -4003,7 +4003,7 @@ extension MushafBookmark: MadarRecordModel {
     public init() {}
 }
 extension CurrencyRate: MadarRecordModel {
-    public func record() throws -> DataRecord {
+    nonisolated public func record() throws -> DataRecord {
         try DataRecord(model: "CurrencyRate", fields: [
             "id": JSONValue.encode(id),
             "createdAt": JSONValue.encode(createdAt),

@@ -43,6 +43,19 @@ import Testing
         #expect(keys.accesses.0 == 0); #expect(keys.accesses.1 == 0)
         #expect(try coordinator.catalog().isEmpty); #expect(store.binding.generationID == generation)
     }
+    /// The weekly backup reads its rows off the main actor; that read must see exactly what the main-actor read sees.
+    @Test func backgroundRecordReadMatchesMainActorRead() async throws {
+        let base = try scratch(); defer { try? FileManager.default.removeItem(at: base) }
+        let (store, coordinator, _) = try await makeCoordinator(base: base, seed: true)
+        _ = try addBook(store.container.mainContext, title: "synthetic background read", bytes: 2048)
+        let container = store.container
+        let onMain = try RecordBridge.all(ModelContext(container))
+        let offMain = try await Task.detached { try BackupCoordinator.readRecords(container) }.value
+        #expect(!onMain.isEmpty)
+        #expect(offMain.count == onMain.count)
+        #expect(try RecordFingerprint.hash(offMain) == RecordFingerprint.hash(onMain))
+        #expect(try await coordinator.performScheduledBackupIfDue(schedule: .weekly) != nil)
+    }
     private func scratch() throws -> URL { let url = FileManager.default.temporaryDirectory.appendingPathComponent("MadarManagedTests-\(UUID())"); try FileManager.default.createDirectory(at:url,withIntermediateDirectories:true); return url }
     private func backupFile(_ records: [DataRecord],base:URL) throws -> URL { let url = base.appendingPathComponent("Source.madarbackup"); try BackupCodec.export(records:records,passphrase:"correct long password").write(to:url); return url }
     private func makeCoordinator(base:URL,seed:Bool=false,lifecycle:BackupLifecycle=BackupLifecycle()) async throws -> (ManagedDataStore,BackupCoordinator,MemoryBackupKeyStore) {

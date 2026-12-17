@@ -269,10 +269,18 @@ import Darwin
         lease.release(); store.setBusy(false); if !preserveRecovery { lifecycle.resume() }
     }
     private func currentRecords() throws -> [DataRecord] { let context = ModelContext(store.container); context.autosaveEnabled = false; return try RecordBridge.all(context) }
+    /// Reads every synced row through its own context, so a big store is read off the main actor. Used only inside one synchronous
+    /// background closure; the operation lease and quiesced lifecycle keep writers out while it runs, as for `currentRecords()`.
+    nonisolated static func readRecords(_ container: ModelContainer) throws -> [DataRecord] {
+        let context = ModelContext(container); context.autosaveEnabled = false; return try RecordBridge.all(context)
+    }
     private func exportUnderLease(kind: BackupKind, passphrase: String?, progress: @escaping @Sendable (BackupProgress) -> Void, cancellation: BackupCancellation, now: Date, retaining sourceHash: String? = nil) async throws -> BackupReceipt {
         try cancellation.check()
         let generationID = store.binding.generationID
-        let rows = try currentRecords(), budget = bookBudget
+        // Manual and automatic (weekly) backups read the store off the main actor; the safety copy a restore or rotation takes keeps its read where it was.
+        let container = store.container
+        let rows = kind == .safety ? try currentRecords() : try await background(cancellation) { try Self.readRecords(container) }
+        let budget = bookBudget
         // A store with any medium in the media file store writes a v3 set (media once, in the encrypted pool); older stores keep v1/v2 untouched.
         // A manual export is the one file the owner hands to a share sheet, so it cannot lean on a pool beside it: it carries its media inline
         // (up to the same limit as the plain export); an automatic or safety copy keeps its media in the pool.
