@@ -151,6 +151,81 @@
    "key": "salah.beforeAdhanMin",
    "movedTo": "Retired after prayer logging and its reminders left the app (17 Nov); existing rows remain untouched, and legacy presets and undo receipts ignore this known key.",
    "finding": "owner decision, 27 Nov 2026"
+  },
+  {
+   "key": "core.motion",
+   "movedTo": "Retired after the 17 Dec 2026 audit found no reader in the app; existing rows remain untouched, and legacy presets and undo receipts ignore this known key.",
+   "finding": "owner approval, 17 Dec 2026 (settings without a reader)"
+  },
+  {
+   "key": "bahw.habitsView",
+   "movedTo": "Retired after the 17 Dec 2026 audit found no reader in the app; existing rows remain untouched, and legacy presets and undo receipts ignore this known key.",
+   "finding": "owner approval, 17 Dec 2026 (settings without a reader)"
+  },
+  {
+   "key": "bahw.upcomingView",
+   "movedTo": "Retired after the 17 Dec 2026 audit found no reader in the app; existing rows remain untouched, and legacy presets and undo receipts ignore this known key.",
+   "finding": "owner approval, 17 Dec 2026 (settings without a reader)"
+  },
+  {
+   "key": "bahw.widgetIdentity",
+   "movedTo": "Retired after the 17 Dec 2026 audit found no reader in the app; existing rows remain untouched, and legacy presets and undo receipts ignore this known key.",
+   "finding": "owner approval, 17 Dec 2026 (settings without a reader)"
+  },
+  {
+   "key": "bahw.iphoneWidgetFamily",
+   "movedTo": "Retired after the 17 Dec 2026 audit found no reader in the app; existing rows remain untouched, and legacy presets and undo receipts ignore this known key.",
+   "finding": "owner approval, 17 Dec 2026 (settings without a reader)"
+  },
+  {
+   "key": "salah.balanceView",
+   "movedTo": "Retired after the 17 Dec 2026 audit found no reader in the app; existing rows remain untouched, and legacy presets and undo receipts ignore this known key.",
+   "finding": "owner approval, 17 Dec 2026 (settings without a reader)"
+  },
+  {
+   "key": "quran.toolsOrder",
+   "movedTo": "Retired after the 17 Dec 2026 audit found no reader in the app; existing rows remain untouched, and legacy presets and undo receipts ignore this known key.",
+   "finding": "owner approval, 17 Dec 2026 (settings without a reader)"
+  },
+  {
+   "key": "quran.tapForTafsir",
+   "movedTo": "Retired after the 17 Dec 2026 audit found no reader in the app; existing rows remain untouched, and legacy presets and undo receipts ignore this known key.",
+   "finding": "owner approval, 17 Dec 2026 (settings without a reader)"
+  },
+  {
+   "key": "notes.echoDistances",
+   "movedTo": "Retired after the 17 Dec 2026 audit found no reader in the app; existing rows remain untouched, and legacy presets and undo receipts ignore this known key.",
+   "finding": "owner approval, 17 Dec 2026 (settings without a reader)"
+  },
+  {
+   "key": "mihbara.layout",
+   "movedTo": "Retired after the 17 Dec 2026 audit found no reader in the app; existing rows remain untouched, and legacy presets and undo receipts ignore this known key.",
+   "finding": "owner approval, 17 Dec 2026 (settings without a reader)"
+  },
+  {
+   "key": "mihbara.shape",
+   "movedTo": "Retired after the 17 Dec 2026 audit found no reader in the app; existing rows remain untouched, and legacy presets and undo receipts ignore this known key.",
+   "finding": "owner approval, 17 Dec 2026 (settings without a reader)"
+  },
+  {
+   "key": "mihbara.sunnahPlace",
+   "movedTo": "Retired after the 17 Dec 2026 audit found no reader in the app; existing rows remain untouched, and legacy presets and undo receipts ignore this known key.",
+   "finding": "owner approval, 17 Dec 2026 (settings without a reader)"
+  },
+  {
+   "key": "mihbara.pageStyle",
+   "movedTo": "Retired after the 17 Dec 2026 audit found no reader in the app; existing rows remain untouched, and legacy presets and undo receipts ignore this known key.",
+   "finding": "owner approval, 17 Dec 2026 (settings without a reader)"
+  },
+  {
+   "key": "mihbara.motivateStyle",
+   "movedTo": "Retired after the 17 Dec 2026 audit found no reader in the app; existing rows remain untouched, and legacy presets and undo receipts ignore this known key.",
+   "finding": "owner approval, 17 Dec 2026 (settings without a reader)"
+  },
+  {
+   "key": "mihbara.notebookStyle",
+   "movedTo": "Retired after the 17 Dec 2026 audit found no reader in the app; existing rows remain untouched, and legacy presets and undo receipts ignore this known key.",
+   "finding": "owner approval, 17 Dec 2026 (settings without a reader)"
   }
  ],
  "settings": [
@@ -331,34 +406,6 @@
      "label": "أكبر جدًا"
     }
    ],
-   "storage": "DeviceSetting (deviceOnly configuration, never synced)",
-   "preset": true,
-   "availability": "v2",
-   "reviewFix": "RA8"
-  },
-  {
-   "key": "core.motion",
-   "owner": "core",
-   "section": "المظهر",
-   "title": "الحركة",
-   "type": "choice",
-   "default": "full",
-   "scope": "device",
-   "options": [
-    {
-     "value": "full",
-     "label": "كاملة"
-    },
-    {
-     "value": "calm",
-     "label": "هادئة"
-    },
-    {
-     "value": "none",
-     "label": "بلا"
-    }
-   ],
-   "note": "تقليل الحركة في iOS يغلب",
    "storage": "DeviceSetting (deviceOnly configuration, never synced)",
    "preset": true,
    "availability": "v2",
@@ -912,33 +959,6 @@
    }
   },
   {
-   "key": "bahw.habitsView",
-   "owner": "bahw",
-   "section": "العادات",
-   "title": "عرض العادات",
-   "type": "choice",
-   "default": "orbit",
-   "scope": "sync",
-   "options": [
-    {
-     "value": "orbit",
-     "label": "المدار"
-    },
-    {
-     "value": "lamps",
-     "label": "القناديل"
-    },
-    {
-     "value": "weave",
-     "label": "النسيج"
-    }
-   ],
-   "storage": "Setting (synced)",
-   "preset": true,
-   "availability": "v2",
-   "reviewFix": "RA8"
-  },
-  {
    "key": "bahw.streakBreakAfter",
    "owner": "bahw",
    "section": "العادات",
@@ -1076,33 +1096,6 @@
    "preset": true
   },
   {
-   "key": "bahw.upcomingView",
-   "owner": "bahw",
-   "section": "الأيام القادمة",
-   "title": "عرض الأيام",
-   "type": "choice",
-   "default": "rings",
-   "scope": "sync",
-   "options": [
-    {
-     "value": "rings",
-     "label": "حلقات"
-    },
-    {
-     "value": "beads",
-     "label": "سبحة"
-    },
-    {
-     "value": "axis",
-     "label": "محور"
-    }
-   ],
-   "storage": "Setting (synced)",
-   "preset": true,
-   "availability": "v2",
-   "reviewFix": "RA8"
-  },
-  {
    "key": "bahw.upcomingCount",
    "owner": "bahw",
    "section": "الأيام القادمة",
@@ -1150,57 +1143,6 @@
    "preset": true,
    "availability": "v1",
    "reviewFix": "owner-2026-10-27"
-  },
-  {
-   "key": "bahw.widgetIdentity",
-   "owner": "bahw",
-   "section": "الودجات",
-   "title": "هوية ودجات الغرف",
-   "type": "choice",
-   "default": "room",
-   "scope": "sync",
-   "options": [
-    {
-     "value": "room",
-     "label": "بهوية القسم"
-    },
-    {
-     "value": "calm",
-     "label": "ورق هادئ"
-    }
-   ],
-   "note": "لكل ودجة",
-   "storage": "Setting (synced)",
-   "preset": true,
-   "availability": "v2",
-   "reviewFix": "RA8"
-  },
-  {
-   "key": "bahw.iphoneWidgetFamily",
-   "owner": "bahw",
-   "section": "الودجات",
-   "title": "نمط ودجات الآيفون",
-   "type": "choice",
-   "default": "manuscript",
-   "scope": "sync",
-   "options": [
-    {
-     "value": "manuscript",
-     "label": "مخطوط"
-    },
-    {
-     "value": "glass",
-     "label": "زجاج"
-    },
-    {
-     "value": "ink",
-     "label": "حبر"
-    }
-   ],
-   "storage": "Setting (synced)",
-   "preset": true,
-   "availability": "v2",
-   "reviewFix": "RA8"
   },
   {
    "key": "salah.layout",
@@ -1252,33 +1194,6 @@
    "scope": "sync",
    "storage": "Setting (synced)",
    "preset": true
-  },
-  {
-   "key": "salah.balanceView",
-   "owner": "salah",
-   "section": "الرواق والميزان",
-   "title": "الميزان في «حالي»",
-   "type": "choice",
-   "default": "beads",
-   "scope": "sync",
-   "options": [
-    {
-     "value": "beads",
-     "label": "السبحة"
-    },
-    {
-     "value": "scale",
-     "label": "الكفّتان"
-    },
-    {
-     "value": "miniRiwaq",
-     "label": "رواق مصغّر"
-    }
-   ],
-   "storage": "Setting (synced)",
-   "preset": true,
-   "availability": "v2",
-   "reviewFix": "RA8"
   },
   {
    "key": "salah.fridayTallArch",
@@ -1585,34 +1500,6 @@
    }
   },
   {
-   "key": "quran.toolsOrder",
-   "owner": "quran",
-   "section": "ترتيب الرئيسية",
-   "title": "ترتيب الأدوات",
-   "type": "list",
-   "default": [
-    "mushaf",
-    "fihris",
-    "free",
-    "retention",
-    "qiyam"
-   ],
-   "scope": "sync",
-   "storage": "Setting (synced)",
-   "preset": true,
-   "contract": {
-    "permutationOf": [
-     "mushaf",
-     "fihris",
-     "free",
-     "retention",
-     "qiyam"
-    ]
-   },
-   "availability": "v2",
-   "reviewFix": "RA8"
-  },
-  {
    "key": "quran.hifzLevel",
    "owner": "quran",
    "section": "يومك",
@@ -1752,19 +1639,6 @@
    "note": "المتباعدة هي الافتراضية؛ الدورة الثابتة: جزء يوميًا أو منزل يوميًا ضمن سبعة منازل أسبوعيًا",
    "storage": "Setting (synced)",
    "preset": false
-  },
-  {
-   "key": "quran.tapForTafsir",
-   "owner": "quran",
-   "section": "الجلسة",
-   "title": "المس الآية للتفسير",
-   "type": "bool",
-   "default": false,
-   "scope": "sync",
-   "storage": "Setting (synced)",
-   "preset": true,
-   "reviewFix": "RQ8",
-   "availabilityGate": "M2 licence check"
   },
   {
    "key": "quran.weekLogView",
@@ -2432,34 +2306,6 @@
    "preset": true
   },
   {
-   "key": "notes.echoDistances",
-   "owner": "notes",
-   "section": "أي ذكرى",
-   "title": "مسافات الأصداء",
-   "type": "list",
-   "default": [
-    "1w",
-    "1m",
-    "3m",
-    "6m",
-    "1y",
-    "2y",
-    "3y"
-   ],
-   "scope": "sync",
-   "note": "سبع مسافات، والثامنة اليوم نفسه",
-   "storage": "Setting (synced)",
-   "preset": true,
-   "contract": {
-    "itemPattern": "^[1-9][0-9]?[wmy]$",
-    "unique": true,
-    "ascending": true,
-    "exactItems": 7
-   },
-   "availability": "v2",
-   "reviewFix": "RA8"
-  },
-  {
    "key": "notes.showPhoto",
    "owner": "notes",
    "section": "ما تعرضه الذكرى",
@@ -2720,108 +2566,6 @@
    "note": "RD7 (owner 16 Oct): opt-in; diary widgets show «في مثل هذا اليوم» and the last line (the intention was removed 10 Dec 2026), marked privacySensitive. Off, or under the whole-app lock, they show no diary text."
   },
   {
-   "key": "mihbara.layout",
-   "owner": "mihbara",
-   "section": "أجزاء الغرفة",
-   "title": "الأجزاء (إخفاء فقط)",
-   "type": "layout",
-   "default": {
-    "blocks": [
-     "shelf",
-     "oldCabinet",
-     "desk",
-     "notebook",
-     "motivate"
-    ],
-    "pinned": [
-     "shelf",
-     "desk"
-    ],
-    "hidden": [],
-    "sizes": {}
-   },
-   "scope": "sync",
-   "note": "المحبرة مشهد واحد: تُخفى أجزاؤها ولا يتغيّر مكانها",
-   "storage": "Setting (synced)",
-   "preset": true,
-   "contract": {
-    "payload": "LayoutPayload v1 {v, blocks, pinned, hidden, sizes}",
-    "blockIds": [
-     "shelf",
-     "oldCabinet",
-     "desk",
-     "notebook",
-     "motivate"
-    ],
-    "pinnedSubsetOfBlocks": true,
-    "hiddenDisjointFromPinned": true,
-    "sizes": [],
-    "unknownIds": "dropped on read"
-   }
-  },
-  {
-   "key": "mihbara.shape",
-   "owner": "mihbara",
-   "section": "مظهر المحبرة",
-   "title": "الشكل",
-   "type": "choice",
-   "default": "asil",
-   "scope": "sync",
-   "options": [
-    {
-     "value": "asil",
-     "label": "الأصيل"
-    },
-    {
-     "value": "modern",
-     "label": "الحديث"
-    },
-    {
-     "value": "manuscript",
-     "label": "المخطوط"
-    },
-    {
-     "value": "focused",
-     "label": "المركّز"
-    }
-   ],
-   "storage": "Setting (synced)",
-   "preset": true,
-   "availability": "v2",
-   "reviewFix": "RA8"
-  },
-  {
-   "key": "mihbara.sunnahPlace",
-   "owner": "mihbara",
-   "section": "مظهر المحبرة",
-   "title": "مكان السنّة",
-   "type": "choice",
-   "default": "rahl",
-   "scope": "sync",
-   "options": [
-    {
-     "value": "rahl",
-     "label": "الرَّحل"
-    },
-    {
-     "value": "sideBySide",
-     "label": "جنبًا إلى جنب"
-    },
-    {
-     "value": "oneOpen",
-     "label": "واحد مفتوح"
-    },
-    {
-     "value": "stacked",
-     "label": "فوق بعض"
-    }
-   ],
-   "storage": "Setting (synced)",
-   "preset": true,
-   "availability": "v2",
-   "reviewFix": "RA8"
-  },
-  {
    "key": "mihbara.rahlOpens",
    "owner": "mihbara",
    "section": "مظهر المحبرة",
@@ -2845,87 +2589,6 @@
    ],
    "storage": "Setting (synced)",
    "preset": true
-  },
-  {
-   "key": "mihbara.pageStyle",
-   "owner": "mihbara",
-   "section": "مظهر المحبرة",
-   "title": "الصفحات",
-   "type": "choice",
-   "default": "classic",
-   "scope": "sync",
-   "options": [
-    {
-     "value": "classic",
-     "label": "كلاسيكية"
-    },
-    {
-     "value": "modern",
-     "label": "حديثة"
-    },
-    {
-     "value": "framed",
-     "label": "مؤطّرة"
-    }
-   ],
-   "storage": "Setting (synced)",
-   "preset": true,
-   "availability": "v2",
-   "reviewFix": "RA8"
-  },
-  {
-   "key": "mihbara.motivateStyle",
-   "owner": "mihbara",
-   "section": "مظهر المحبرة",
-   "title": "حمّسني",
-   "type": "choice",
-   "default": "paper",
-   "scope": "sync",
-   "options": [
-    {
-     "value": "paper",
-     "label": "الورقة"
-    },
-    {
-     "value": "lamp",
-     "label": "السراج"
-    },
-    {
-     "value": "road",
-     "label": "الطريق"
-    }
-   ],
-   "storage": "Setting (synced)",
-   "preset": true,
-   "availability": "v2",
-   "reviewFix": "RA8"
-  },
-  {
-   "key": "mihbara.notebookStyle",
-   "owner": "mihbara",
-   "section": "مظهر المحبرة",
-   "title": "الدفتر",
-   "type": "choice",
-   "default": "yellowRuled",
-   "scope": "sync",
-   "options": [
-    {
-     "value": "yellowRuled",
-     "label": "أصفر مسطّر"
-    },
-    {
-     "value": "white",
-     "label": "أبيض"
-    },
-    {
-     "value": "indexCard",
-     "label": "بطاقة فهرسة"
-    }
-   ],
-   "storage": "Setting (synced)",
-   "preset": true,
-   "availability": "v2",
-   "reviewFix": "RA8"
   },
   {
    "key": "mihbara.wirdCount",

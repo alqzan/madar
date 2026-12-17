@@ -249,8 +249,8 @@ private struct RetiredSettingRowSnapshot: Equatable {
             let container = try MadarContainerFactory.makeLocal(at: root)
             let context = ModelContext(container), store = try SettingsStore(context: context)
             baseline = try store.allValues()
-            #expect(store.schema.settings.count == 136) // mal.merchantAutoRecord added (review 02 ٨); quran.mushafMode added (owner, 4 Dec 2026); notes.morningNiyya retired (10 Dec 2026)
-            #expect(store.schema.settings.filter(\.preset).count == 63)
+            #expect(store.schema.settings.count == 121) // mal.merchantAutoRecord added (review 02 ٨); quran.mushafMode added (owner, 4 Dec 2026); notes.morningNiyya retired (10 Dec 2026)
+            #expect(store.schema.settings.filter(\.preset).count == 48)
             #expect(retired.allSatisfy(store.schema.removedKeys.contains))
             let now = Date(timeIntervalSince1970: 100_000)
             for (index, key) in retired.enumerated() {
@@ -302,10 +302,10 @@ private struct RetiredSettingRowSnapshot: Equatable {
     }
     @Test func settingsDefaultsPersistenceAndInvalidRejection() throws {
         let c = try MadarContainerFactory.makeInMemory(); let store = try SettingsStore(context:c.mainContext)
-        #expect(store.schema.settings.count == 136); // 136 with mal.merchantAutoRecord (review 02 ٨); notes.morningNiyya retired (10 Dec 2026); 136 with quran.mushafMode (owner, 4 Dec 2026); 135 before quran.mushafMode; 150 before 12 unused settings were retired (14 Nov); 138 before the three prayer-reminder/heart keys (owner, 27 Nov)
-        let ra8 = Set(["core.fontScale", "core.motion", "tabbar.style", "tabbar.labels", "tabbar.openOn", "tabbar.minimizeOnScroll", "bahw.habitsView", "bahw.yearView", "bahw.upcomingView", "bahw.widgetIdentity", "bahw.iphoneWidgetFamily", "salah.balanceView", "quran.toolsOrder", "notes.echoDistances", "mihbara.shape", "mihbara.sunnahPlace", "mihbara.pageStyle", "mihbara.motivateStyle", "mihbara.notebookStyle"])
+        #expect(store.schema.settings.count == 121); // 136 with mal.merchantAutoRecord (review 02 ٨); notes.morningNiyya retired (10 Dec 2026); 136 with quran.mushafMode (owner, 4 Dec 2026); 135 before quran.mushafMode; 150 before 12 unused settings were retired (14 Nov); 138 before the three prayer-reminder/heart keys (owner, 27 Nov)
+        let ra8 = Set(["core.fontScale", "tabbar.style", "tabbar.labels", "tabbar.openOn", "tabbar.minimizeOnScroll", "bahw.yearView"])
         #expect(ra8.isSubset(of: Set(store.schema.settings.map(\.key))))
-        #expect(store.schema.settings.contains { $0.key == "mihbara.layout" })
+        #expect(store.schema.removedKeys.contains("mihbara.layout")) // retired with the other settings that had no reader (17 Dec 2026)
          #expect(try store.value(for:"core.firstCalendar") == .string("gregorian")) // owner, 22 Oct 2026
         #expect(throws:DataError.invalidValue("core.hijriOffset")) { try store.set(.number(9),for:"core.hijriOffset") }
         let undo = try store.set(.number(1),for:"core.hijriOffset"); #expect(try store.value(for:"core.hijriOffset") == .number(1)); try store.undo(undo); #expect(try store.value(for:"core.hijriOffset") == .number(0))

@@ -64,7 +64,7 @@ import MadarCore
         let managed = try ManagedDataStore(root: root.appending(path: "Data"), commandLockURL: root.appending(path: "CommandBus.lock"))
         let schema = try SettingsSchema.bundled()
         let legacy: [String: MadarData.JSONValue] = [
-            "core.fontScale": .string("xlarge"), "core.motion": .string("none"), "core.roomIdentity": .string("calmPaper"),
+            "core.fontScale": .string("xlarge"), "core.roomIdentity": .string("calmPaper"),
             "tabbar.style": .string("capsule"), "tabbar.labels": .string("selected"), "tabbar.openOn": .string("last"), "tabbar.minimizeOnScroll": .bool(false)
         ]
         for (key, value) in legacy {
