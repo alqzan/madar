@@ -155,7 +155,8 @@ import MadarMoney
         let s = try Store(); try await s.setup()
         try await s.ingest("شراء مدى Apple Pay\nبطاقة *3333\n100.00 SAR\nTotal amount debited: 102.00 SAR\nFees: 2.00 SAR\n2026-10-16 12:00")
         let local = try s.draft()
-        #expect(local.amountMinor == 10_000 && local.homeAmountMinor == 10_200)
+        // Owner, 17 Dec (hidden problem 8): the account deducts the printed total, the same as the budget.
+        #expect(local.amountMinor == 10_200 && local.homeAmountMinor == 10_200)
         #expect(local.rateSource == "message" && local.rateAtTime == nil)
         #expect(try await s.run("money.confirmTransaction", ["id": .string(local.id.uuidString)]).status == .applied)
         let allocations = try ModelContext(s.container).fetch(FetchDescriptor<Allocation>()).filter { $0.transactionID == local.id && $0.deletedAt == nil }

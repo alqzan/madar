@@ -820,6 +820,9 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
             try identify(row, parsed: MoneyParsedFields(parsed), sender: message.sender, context: context, lookups: lookups)
             if parsed.statedHomeIsFinal, let stated = parsed.statedHomeMinor, stated > 0 {
                 row.homeAmountMinor = stated; row.rateSource = "message"
+                // Hidden problem 8: in the home currency the printed total (price plus fee) is what the bank took, so the account
+                // deducts the same total the budget charges; the fee itself stays readable from the message.
+                if FX.sameCurrency(row.currency, row.homeCurrency) { row.amountMinor = stated }
                 if !FX.sameCurrency(row.currency, row.homeCurrency) {
                     row.rateAtTime = try FX.impliedRate(amountMinor: row.amountMinor, currency: row.currency, homeMinor: stated, home: row.homeCurrency)
                 }

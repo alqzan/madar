@@ -169,7 +169,8 @@ import MadarMoney
         let payload: [String: MadarCore.JSONValue] = ["transactionID": .string(row.id.uuidString), "mode": .string("installments"), "cycles": .number(2),
             "availableMinor": .string("108000"), "surplusMinor": .string("0"), "reserveMinor": .string("0"), "envelopeID": .string(s.envelope.uuidString)]
 
-        #expect(try await s.run("money.distributeBigExpense", payload).status == .applied)
+        let big = try await s.run("money.distributeBigExpense", payload)
+        #expect(big.status == .applied, "\(big)")
         let saved = try #require(try ModelContext(s.container).fetch(FetchDescriptor<MoneyTransaction>()).first { $0.id == row.id })
         #expect(saved.homeAmountMinor == 10_200 && saved.reviewState == "ok")
         let allocations = try ModelContext(s.container).fetch(FetchDescriptor<Allocation>()).filter { $0.transactionID == row.id && $0.deletedAt == nil }

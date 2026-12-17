@@ -71,7 +71,10 @@ public enum MoneyDraftRecheck {
             && !(fresh.statedHomeIsFinal && fresh.statedHomeMinor == row.homeAmountMinor)
         let finalHomeTotalConflict = fresh.statedHomeTotalConflict
         let homeAmountNeedsReview = explicitFinalChanged || messageFinalWasRemovedOrChanged || finalHomeTotalConflict
-        guard fresh.amountMinor != row.amountMinor || fresh.currency != row.currency || turned || !movement || homeAmountNeedsReview else { return .matched }
+        // A local purchase stores the printed total (price plus fee) as its amount; an older draft kept the price alone. Either reads true.
+        let amountMatches = fresh.amountMinor == row.amountMinor
+            || (fresh.statedHomeIsFinal && FX.sameCurrency(row.currency, row.homeCurrency) && fresh.statedHomeMinor == row.amountMinor)
+        guard !amountMatches || fresh.currency != row.currency || turned || !movement || homeAmountNeedsReview else { return .matched }
         return .differs(.init(draftID: row.id, storedMinor: row.amountMinor, storedCurrency: row.currency,
             homeCurrency: row.homeCurrency,
             readMinor: movement ? fresh.amountMinor : nil, readCurrency: movement ? fresh.currency : nil, directionChanged: turned,
