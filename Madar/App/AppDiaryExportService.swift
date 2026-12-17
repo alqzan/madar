@@ -7,6 +7,7 @@ import AppKit
 #endif
 import CoreText
 import CryptoKit
+import ImageIO
 import UniformTypeIdentifiers
 import MadarCore
 import MadarData
@@ -331,10 +332,17 @@ extension AppDiaryService {
     }
     nonisolated private static func buildExportFile(pages:[DiaryExportPage],format:String,root:URL,zone:TimeZone,numerals:NumeralStyle,digits:MadarNumberFormatter) throws -> URL {
         exportBuildProbe?()
-        let file:URL,bytes:Data
-        if format=="pdf" {file=root.appending(path:"المذكرات.pdf");bytes=DiaryPDF.render(pages,digits:digits)}
-        else {
-            var files:[String:Data]=[:],entries:[[String:Any]]=[],lineRecords:[[String:Any]]=[]
+        if format=="pdf" {
+            let file=root.appending(path:"المذكرات.pdf"),bytes=DiaryPDF.render(pages,digits:digits)
+            try Task.checkCancellation()
+            try bytes.write(to:file,options:[.atomic,.completeFileProtection])
+            return file
+        }
+        // Hidden problem 4: entries are written to the file as they are produced, photos are shrunk, nothing accumulates in memory.
+        let file=root.appending(path:format=="json" ? "المذكرات-JSON.zip":"المذكرات-Markdown.zip")
+        let writer=try StreamingZIPWriter(url:file)
+        do {
+            var entries:[[String:Any]]=[],lineRecords:[[String:Any]]=[]
             let iso=ISO8601DateFormatter()
             for page in pages {
                 try Task.checkCancellation()
@@ -347,16 +355,16 @@ extension AppDiaryService {
                         continue
                     }
                     let ext=(UTType(mimeType:item.contentType) ?? UTType(item.contentType))?.preferredFilenameExtension ?? "bin",path="media/"+item.id.uuidString+"."+ext
-                    files[path]=item.data
+                    try writer.add(path,item.data)
                     markdown += "\n\n["+(item.kind=="photo" ? "صورة" : item.kind=="audio" ? "تسجيل صوتي" : "مرفق")+"](../"+path+")"
-                    if item.kind=="photo",let image=UIImage(data:item.data),let jpeg=image.jpegData(compressionQuality:0.95) {
-                        let hash=Insecure.MD5.hash(data:jpeg).map{String(format:"%02x",$0)}.joined(),id=item.id.uuidString.replacingOccurrences(of:"-",with:"")
-                        files["photos/"+hash+".jpeg"]=jpeg
-                        photos.append(["identifier":id,"md5":hash,"type":"jpeg","orderInEntry":order,"width":Int(image.size.width*image.scale),"height":Int(image.size.height*image.scale)])
+                    if item.kind=="photo",let small=shrunkPhoto(item.data) {
+                        let hash=Insecure.MD5.hash(data:small.jpeg).map{String(format:"%02x",$0)}.joined(),id=item.id.uuidString.replacingOccurrences(of:"-",with:"")
+                        try writer.add("photos/"+hash+".jpeg",small.jpeg)
+                        photos.append(["identifier":id,"md5":hash,"type":"jpeg","orderInEntry":order,"width":small.width,"height":small.height])
                         jsonText += "\n\n![](dayone-moment://"+id+")"
                     } else {jsonText += "\n\n[مرفق]("+path+")"}
                 }
-                files["days/"+page.day.description+".md"]=Data(markdown.utf8)
+                try writer.add("days/"+page.day.description+".md",Data(markdown.utf8))
                 // B2-3: Journal.json merges a day into one text at noon; every line keeps its own time and zone here.
                 for line in page.lines { lineRecords.append(["day":page.day.description,"at":iso.string(from:line.at),"timeZone":line.tzID ?? zone.identifier,"kind":line.kind,"text":line.text]) }
                 let at=page.day.date(in:zone).addingTimeInterval(12*3600)
@@ -364,13 +372,24 @@ extension AppDiaryService {
                 let hash=SHA256.hash(data:Data(("madar.diary.day."+page.day.description).utf8)).prefix(16).map{String(format:"%02X",$0)}.joined()
                 entries.append(["uuid":hash,"creationDate":iso.string(from:at),"modifiedDate":iso.string(from:at),"timeZone":zone.identifier,"text":jsonText,"photos":photos,"starred":false,"tags":[]])
             }
-            if format=="json" {files["Journal.json"]=try JSONSerialization.data(withJSONObject:["metadata":["version":"1.0"],"entries":entries],options:[.sortedKeys,.prettyPrinted])}
-            files["Madar-lines.json"]=try JSONSerialization.data(withJSONObject:["version":1,"lines":lineRecords],options:[.sortedKeys,.prettyPrinted])
-            file=root.appending(path:format=="json" ? "المذكرات-JSON.zip":"المذكرات-Markdown.zip");bytes=try DiaryExportArchive.encode(files)
-        }
-        try Task.checkCancellation()
-        try bytes.write(to:file,options:[.atomic,.completeFileProtection])
+            if format=="json" {try writer.add("Journal.json",try JSONSerialization.data(withJSONObject:["metadata":["version":"1.0"],"entries":entries],options:[.sortedKeys,.prettyPrinted]))}
+            try writer.add("Madar-lines.json",try JSONSerialization.data(withJSONObject:["version":1,"lines":lineRecords],options:[.sortedKeys,.prettyPrinted]))
+            try Task.checkCancellation()
+            try writer.finish()
+        } catch { try? FileManager.default.removeItem(at:file); throw error }
         return file
+    }
+    /// A photo no larger than 2400 px on its long side, JPEG 0.85, decoded without loading the full bitmap.
+    nonisolated private static func shrunkPhoto(_ data:Data)->(jpeg:Data,width:Int,height:Int)? {
+        autoreleasepool {
+            guard let source=CGImageSourceCreateWithData(data as CFData,nil),
+                  let image=CGImageSourceCreateThumbnailAtIndex(source,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:2400] as CFDictionary) else { return nil }
+            let out=NSMutableData()
+            guard let destination=CGImageDestinationCreateWithData(out,UTType.jpeg.identifier as CFString,1,nil) else { return nil }
+            CGImageDestinationAddImage(destination,image,[kCGImageDestinationLossyCompressionQuality:0.85] as CFDictionary)
+            guard CGImageDestinationFinalize(destination) else { return nil }
+            return (out as Data,image.width,image.height)
+        }
     }
     /// Arabic count agreement for sealed letters (one, two, 3–10 plural, 11+ singular).
     static func sealedLetters(_ count:Int,digits:MadarNumberFormatter)->String {

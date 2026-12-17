@@ -132,11 +132,11 @@ enum PortableZIP {
               try number(2) == 0, cursor == data.count else { throw DataError.invalidBackup }
         return files
     }
-    private static func safe(_ path: String) -> Bool {
+    static func safe(_ path: String) -> Bool {
         !path.isEmpty && !path.hasPrefix("/") && !path.contains("\\") && !path.contains("\0")
             && path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy { !$0.isEmpty && $0 != "." && $0 != ".." }
     }
-    private static func le(_ value: UInt64, _ count: Int) -> Data {
+    static func le(_ value: UInt64, _ count: Int) -> Data {
         Data((0..<count).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) })
     }
     private static let crcTable: [UInt32] = (0..<256).map { value in
@@ -144,7 +144,7 @@ enum PortableZIP {
         for _ in 0..<8 { crc = (crc >> 1) ^ (crc & 1 == 1 ? 0xedb88320 : 0) }
         return crc
     }
-    private static func crc32(_ data: Data) -> UInt32 {
+    static func crc32(_ data: Data) -> UInt32 {
         var crc: UInt32 = 0xffffffff
         for byte in data { crc = (crc >> 8) ^ crcTable[Int((crc ^ UInt32(byte)) & 0xff)] }
         return crc ^ 0xffffffff
