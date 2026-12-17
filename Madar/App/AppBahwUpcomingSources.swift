@@ -17,6 +17,7 @@ extension AppBahwService {
         var items: [BahwUpcomingItem] = []
         if session.roomEnabled(.mal), let salary = salaryItem() { items.append(salary) }
         if session.roomEnabled(.quran), let juz = juzItem() { items.append(juz) }
+        if session.roomEnabled(.mal), let due = bankDueItem() { items.append(due) }
         if let trip = tripItem() { items.append(trip) }
         reads.automatic = (container, key, items)
         return items
@@ -30,6 +31,22 @@ extension AppBahwService {
         let span = max(1, MadarCalendarDays.distance(from: cycle.startDay, to: next)), left = MadarCalendarDays.distance(from: today, to: next)
         return .init(id: "auto-salary", title: "الراتب", day: next, daysLeft: left, closed: min(1, max(0, 1 - Double(left) / Double(span))),
                      hijri: session.string("mal.cycleCalendar") == "hijri")
+    }
+
+    /// «مواعيد البنك» (owner, 17 Dec 2026): the nearest bill or instalment a bank message announced and no payment closed, within 30 days.
+    /// The Money room owns the due; the lobby only reads it.
+    private func bankDueItem() -> BahwUpcomingItem? {
+        let context = ModelContext(session.container)
+        guard let dues = try? MoneyRepository(context: context).upcomingDues() else { return nil }
+        let zone = prayerLocation().place.timeZone
+        let dated = dues.compactMap { due -> (id: UUID, payee: String, day: GregorianDay)? in
+            guard let at = due.dueAt else { return nil }
+            return (due.id, due.payee, GregorianDay.containing(at, in: zone))
+        }.filter { (0...30).contains(MadarCalendarDays.distance(from: today, to: $0.day)) }
+        guard let next = dated.min(by: { $0.day < $1.day }) else { return nil }
+        let left = MadarCalendarDays.distance(from: today, to: next.day)
+        return .init(id: "auto-bank-due-" + next.id.uuidString, title: next.payee, day: next.day, daysLeft: left,
+                     closed: min(1, max(0, 1 - Double(left) / 30)), hijri: session.string("core.firstCalendar") == "hijri")
     }
 
     /// The juz holding the first unmemorised ayah from the plan's start, at the 28-day pace of «رحلتك». No pace, no guess.
