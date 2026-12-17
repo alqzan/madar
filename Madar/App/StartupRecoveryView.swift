@@ -10,10 +10,12 @@ struct StartupRecoveryView: View {
     let groupDirectory: URL?
     let retry: () -> Void
     let startFresh: () async -> Void
+    var restoreAside: (() async -> Void)? = nil
     @State private var candidates: [StartupRecovery.Candidate] = []
     @State private var copied = false
     @State private var confirming = false
     @State private var working = false
+    @State private var asideCount = 0
     static let supportAddress = "alqazan.u@gmail.com"
 
     var body: some View {
@@ -49,12 +51,19 @@ struct StartupRecoveryView: View {
                     Text("يُنقل المخزن الذي تعذّر فتحه إلى مجلد بجانبه ولا يُحذف. بعد فتح مدار تجد الاستعادة في الإعدادات ← النسخ الاحتياطي.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
+                if asideCount > 0, let restoreAside {
+                    Divider()
+                    Button("أرجع المخزن الذي وُضع جانبًا") { Task { working = true; await restoreAside(); working = false } }
+                        .buttonStyle(.bordered).disabled(working).accessibilityIdentifier("startup-restore-aside")
+                    Text("إن كان ما فُتح بعد «مخزن جديد» ليس ما تريده، يرجع المخزن القديم مكانه، ويُنقل الحالي بجانبه دون حذف.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 Divider()
                 Text("للمساعدة راسل: \(Self.supportAddress)").font(.footnote).textSelection(.enabled)
             }.padding(24)
         }
         .environment(\.layoutDirection, .rightToLeft)
-        .task { if let groupDirectory { candidates = StartupRecovery.candidates(groupDirectory: groupDirectory) } }
+        .task { if let groupDirectory { candidates = StartupRecovery.candidates(groupDirectory: groupDirectory); asideCount = StartupRecovery.asideStores(groupDirectory: groupDirectory).count } }
         .confirmationDialog("ابدأ بمخزن جديد؟", isPresented: $confirming, titleVisibility: .visible) {
             Button("انقل القديم وابدأ") { Task { working = true; await startFresh(); working = false } }
             Button("إلغاء", role: .cancel) {}

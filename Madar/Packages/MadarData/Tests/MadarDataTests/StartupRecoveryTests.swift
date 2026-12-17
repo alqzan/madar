@@ -36,3 +36,19 @@ struct StartupRecoveryTests {
         #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("Madar.store").path))
     }
 }
+
+struct StartupRecoveryAsideTests {
+    @Test func aSetAsideStoreComesBackAndTheStoreInPlaceIsKeptBesideIt() throws {
+        let group = FileManager.default.temporaryDirectory.appendingPathComponent("Aside-" + UUID().uuidString)
+        let fm = FileManager.default; defer { try? fm.removeItem(at: group) }
+        let root = group.appendingPathComponent("ManagedData")
+        try fm.createDirectory(at: root, withIntermediateDirectories: true); try Data("old".utf8).write(to: root.appendingPathComponent("marker"))
+        let aside = try StartupRecovery.setAsideStore(groupDirectory: group)
+        try fm.createDirectory(at: root, withIntermediateDirectories: true); try Data("new".utf8).write(to: root.appendingPathComponent("marker"))
+        #expect(StartupRecovery.asideStores(groupDirectory: group) == [aside])
+        let replaced = try #require(try StartupRecovery.restoreAside(aside, groupDirectory: group))
+        #expect(try String(contentsOf: root.appendingPathComponent("marker"), encoding: .utf8) == "old")
+        #expect(try String(contentsOf: replaced.appendingPathComponent("marker"), encoding: .utf8) == "new")
+        #expect(StartupRecovery.asideStores(groupDirectory: group).isEmpty)
+    }
+}

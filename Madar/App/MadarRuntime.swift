@@ -48,6 +48,15 @@ struct MadarLaunchPlaceholder: View {
         await task.value
         loading = nil
     }
+    /// Puts the newest set-aside store back as the store (the one now in place is moved beside it, never deleted) and opens it.
+    func restoreAsideStore() async {
+        guard session == nil, let group = MadarPlatform.dataDirectory, let aside = StartupRecovery.asideStores(groupDirectory: group).first else { return }
+        do {
+            try StartupRecovery.restoreAside(aside, groupDirectory: group)
+            startupError = nil; startupDiagnostic = nil
+            await load()
+        } catch { startupError = madarUserMessage(error); startupDiagnostic = String(reflecting: error) }
+    }
     /// T03: the unreadable store is set aside, never deleted; if a clean one cannot open either, it is put back.
     func startWithFreshStore() async {
         guard session == nil, let group = MadarPlatform.dataDirectory else { return }
@@ -114,9 +123,14 @@ struct MadarLaunchPlaceholder: View {
             backup.backgroundTasks = backgroundBackups
             opened.backupService = backup
             opened.syncService = AppSyncService(session: opened, store: managed, backup: backup)
+            // Hidden problem 11: a failed upgrade step must not lock the owner out of readable data (and push them to «ابدأ بمخزن جديد»).
+            // The store opens, and the failure is told once on the opened session.
+            var upgradeWarning: String?
             if managed.recoveryRequiresRefresh {
-                let warnings = try await backup.coordinator.recoverPendingLifecycle()
-                guard warnings.isEmpty else { throw DataError.invalidValue(warnings.joined(separator: "\n")) }
+                do {
+                    let warnings = try await backup.coordinator.recoverPendingLifecycle()
+                    if !warnings.isEmpty { upgradeWarning = warnings.joined(separator: "\n") }
+                } catch { upgradeWarning = madarUserMessage(error) }
             }
 #if DEBUG
             await opened.runLegacyMoneyTrialIfRequested()
@@ -125,6 +139,7 @@ struct MadarLaunchPlaceholder: View {
             await opened.runLegacyPersonalTrialIfRequested()
 #endif
             session = opened; startupError = nil; startupDiagnostic = nil
+            if let upgradeWarning { opened.errorMessage = "فُتح مدار، لكن بعض خطوات الترقية لم تكتمل: " + upgradeWarning }
             await opened.wipeDiaryIntentionsOnce()
             await backgroundBackups?.reschedule(using: backup)
             await opened.reconcileSpotlightIndex()

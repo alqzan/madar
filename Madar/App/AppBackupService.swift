@@ -67,8 +67,10 @@ import WidgetKit
             excludedBooks: (actual.excludedBooks ?? []).map { BackupUIExcludedBook(title: $0.title, bytes: $0.bytes, fromTurath: $0.fromTurath) },
             mediaLost: actual.mediaLost, mediaCloudOnly: actual.mediaCloudOnly,
             folderName: folder?.folderName, folderCopiedAt: folder?.lastCopiedAt,
-            folderUploadConfirmed: uploaded, folderMessage: folderMessage, canUndoFolderChange: folderUndo != nil)
+            folderUploadConfirmed: uploaded, folderMessage: folderMessage, canUndoFolderChange: folderUndo != nil, keySynced: coordinator.keyIsSynced())
     }
+    func recoveryKey() async throws -> String? { try coordinator.recoveryKey() }
+    func useRecoveryKey(_ text: String) async throws { try coordinator.useRecoveryKey(text) }
     func healthReading() async throws -> (lastSuccess: Date?, estimatedBytes: Int?) {
         let actual = try coordinator.status()
         let store = coordinator.store, binding = store.binding
@@ -214,7 +216,7 @@ import WidgetKit
         let current = try? folderConfiguration()
         let resolved = current.flatMap { try? URL(resolvingBookmarkData: $0.bookmark, options: .withoutUI, bookmarkDataIsStale: &stale) }
         guard resolved?.resolvingSymlinksInPath().path != folder.resolvingSymlinksInPath().path,
-              let configuration = try? BackupFolderDelivery.select(folder) else { return }
+              let configuration = try? current?.rebound(to: folder) ?? BackupFolderDelivery.select(folder) else { return }
         try? saveFolderConfiguration(configuration)
     }
     /// «انسخ الآن»: the same rotating backup the week makes on its own (the newest four are kept here and in iCloud Drive).

@@ -22,6 +22,14 @@ import Darwin
         self.store = store; self.backupDirectory = backupDirectory; self.keyStore = keyStore; self.lifecycle = lifecycle; self.localOnly = localOnly; self.deriveCredential = deriveCredential
     }
     public func hasConfiguredKey() throws -> Bool { try keyStore.exists() }
+    /// Hidden problem 7: nil when the store cannot tell; false when the key lives on this phone only (no iCloud Keychain copy).
+    public func keyIsSynced() -> Bool? { keyStore.isSynced() }
+    public func recoveryKey() throws -> String? { try keyStore.load()?.recoveryKey }
+    /// Adds a typed recovery key, so backups made with it open here. A malformed key changes nothing.
+    public func useRecoveryKey(_ text: String) throws {
+        guard let credential = BackupCredential(recoveryKey: text) else { throw DataError.invalidValue("مفتاح الاستعادة غير صحيح؛ تأكد من نسخه كاملًا.") }
+        try keyStore.save(credential)
+    }
     /// Owner, 29 Nov 2026: backups need no password. The first time, a random key is made and kept in iCloud Keychain.
     @discardableResult public func ensureKey() throws -> Bool {
         guard try keyStore.load() == nil else { return false }

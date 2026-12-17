@@ -16,7 +16,7 @@ extension AppSession {
         let context = ModelContext(container), repository = try PrayerRepository(context: context)
         let first = repository.prayerDay(at: now), place = repository.place(at: now), options = repository.calculationOptions(at: now)
         let days = (0..<4).compactMap { PrayerTimesEngine.calculate(day: first.adding(days: $0), place: place, options: options) }
-        let rows = try context.fetch(FetchDescriptor<NotificationLedger>()).filter {
+        let rows = try NotificationLedger.recent(in: context, now: now).filter {
             RoomNotificationContent.tracksReminderBudget($0)
                 && $0.scheduledFor >= now.addingTimeInterval(-7 * 86400)
         }

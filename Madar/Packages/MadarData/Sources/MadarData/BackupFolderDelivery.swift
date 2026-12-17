@@ -13,6 +13,17 @@ public struct BackupFolderConfiguration: Codable, Sendable {
         owned = []; lastCopiedAt = nil
     }
 }
+extension BackupFolderConfiguration {
+    /// Hidden problem 5: a new phone (or a reinstall) sees the same iCloud Drive folder at another address, so the saved bookmark no longer
+    /// resolves. Only names are kept: the owner id and the owned file names stay, and the folder they live in is found again from the
+    /// current location instead of starting a second «Madar-…» folder that never rotates the first.
+    public func rebound(to folder: URL) throws -> BackupFolderConfiguration {
+        let fresh = try BackupFolderDelivery.select(folder)
+        var result = BackupFolderConfiguration(bookmark: fresh.bookmark, ownerID: ownerID, folderName: fresh.folderName)
+        result.owned = owned; result.lastCopiedAt = lastCopiedAt
+        return result
+    }
+}
 public struct BackupFolderFile: Codable, Sendable {
     public let id: UUID
     public let name: String

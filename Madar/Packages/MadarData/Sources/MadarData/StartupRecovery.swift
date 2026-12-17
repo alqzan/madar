@@ -62,6 +62,31 @@ public enum StartupRecovery {
         try fm.moveItem(at: setAside, to: root)
     }
 
+    /// Stores that were set aside («ManagedData.unreadable-…»), newest first: a phone that started fresh keeps them until the owner decides.
+    public static func asideStores(groupDirectory: URL) -> [URL] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: groupDirectory.path)) ?? []
+        return names.filter { $0.hasPrefix("ManagedData.unreadable-") }.sorted(by: >).map { groupDirectory.appendingPathComponent($0, isDirectory: true) }
+    }
+
+    /// Hidden problem 11: brings a set-aside store back as the store. The store now in place is moved beside it
+    /// («ManagedData.replaced-…»), never deleted, so either side can be put back again.
+    @discardableResult public static func restoreAside(_ setAside: URL, groupDirectory: URL, now: Date = Date()) throws -> URL? {
+        let fm = FileManager.default
+        guard setAside.deletingLastPathComponent().standardizedFileURL == groupDirectory.standardizedFileURL, fm.fileExists(atPath: setAside.path) else {
+            throw DataError.invalidValue("no set-aside store to restore")
+        }
+        let root = groupDirectory.appendingPathComponent("ManagedData", isDirectory: true)
+        var replaced: URL?
+        if fm.fileExists(atPath: root.path) {
+            let stamp = ISO8601DateFormatter().string(from: now).replacingOccurrences(of: ":", with: "")
+            let target = groupDirectory.appendingPathComponent("ManagedData.replaced-\(stamp)", isDirectory: true)
+            guard !fm.fileExists(atPath: target.path) else { throw DataError.invalidValue("recovery folder exists") }
+            try fm.moveItem(at: root, to: target); replaced = target
+        }
+        try fm.moveItem(at: setAside, to: root)
+        return replaced
+    }
+
     private static func size(of url: URL) -> Int64 {
         let fm = FileManager.default
         var isDirectory: ObjCBool = false

@@ -330,7 +330,7 @@ final class PrayerNotificationCoordinator {
         }
         let planningDays = RoomNotificationContent.planningPrayerDays(session: session, candidates: candidates, current: days, now: now)
         let externalPendingCount = existing.filter { !Self.manages($0.identifier) }.count
-        let ledger = try ModelContext(session.container).fetch(FetchDescriptor<NotificationLedger>()).filter { RoomNotificationContent.tracksReminderBudget($0) }
+        let ledger = try NotificationLedger.recent(in: ModelContext(session.container), now: now).filter { RoomNotificationContent.tracksReminderBudget($0) }
         let consumed = ledger.filter { $0.scheduledFor <= now || $0.kind == "activityStart" }
         let sharedConsumed = try session.notificationBudget.reservations().filter { $0.scheduledAt <= now || $0.activity }
         let counts = Dictionary(grouping: sharedConsumed, by: \.dayKey).mapValues { Set($0.map(\.id)).count }
@@ -471,6 +471,7 @@ final class PrayerNotificationCoordinator {
         let habitReadings = targets.contains { $0.id.hasPrefix("habits.") } ? try HabitRepository(context: ModelContext(session.container)).readings(at: now) : []
         let habitNames = Dictionary(habitReadings.map { ($0.id.uuidString, $0.name) }, uniquingKeysWith: { first, _ in first })
         if !habitReadings.isEmpty { registerHabitAmountCategories(habitReadings, digits: MadarNumberFormatter(style: session.string("core.numerals") == "western" ? .western : .hindi)) }
+        var firstFailure: Error?
         for candidate in targets {
             let content = RoomNotificationContent.content(for: candidate, plan: plan, session: session, habitNames: habitNames)
             var calendar = Calendar(identifier: .gregorian); calendar.timeZone = timeZone
@@ -489,8 +490,12 @@ final class PrayerNotificationCoordinator {
             if !current.contains(where: { $0.identifier == candidate.id && Self.matches($0, dueAt: candidate.dueAt) && $0.content.title == content.title && $0.content.body == content.body && $0.content.categoryIdentifier == content.categoryIdentifier }) {
                 do { try await center.add(UNNotificationRequest(identifier: candidate.id, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: date, repeats: false))) }
                 catch {
+                    // Hidden problem 14: one reminder the system refuses must not stop the rest. Refund its slot, log it as dropped
+                    // (reason «off», the dictionary has no failure value), keep going, and report the first failure once everything else is scheduled.
                     try session.notificationBudget.cancel(id: candidate.id, now: now, requestFailed: true)
-                    throw error
+                    try updateLedger(requestID: candidate.id, dayKey: candidate.dayKey, dueAt: candidate.dueAt, state: "dropped", reason: "off", kind: RoomNotificationContent.ledgerKind(candidate.id))
+                    firstFailure = firstFailure ?? error
+                    continue
                 }
             }
             try updateLedger(requestID: candidate.id, dayKey: candidate.dayKey, dueAt: candidate.dueAt, state: "submitted", kind: RoomNotificationContent.ledgerKind(candidate.id))
@@ -501,6 +506,7 @@ final class PrayerNotificationCoordinator {
             let quiet = Self.isQuiet(candidate.dueAt, timeZone: timeZone, quietAfterIsha: session.bool("notif.quietAfterIsha"), quietFrom: session.string("notif.quietFrom"), until: quietEnd, prayerDays: prayerDays)
             try updateLedger(requestID: id, dayKey: candidate.dayKey, dueAt: candidate.dueAt, state: "dropped", reason: quiet ? "quiet" : "budget", kind: RoomNotificationContent.ledgerKind(id))
         }
+        if let firstFailure { throw firstFailure }
     }
     private func prayerDays(repository: PrayerRepository, now: Date) -> [PrayerDay] {
         let place = repository.place(at: now)
@@ -672,7 +678,7 @@ final class PrayerNotificationCoordinator {
     func activityBudgetCounts() throws -> [String: Int] {
         guard let session else { return [:] }
         let container = try session.managedStore?.containerForTransaction() ?? session.container
-        let rows = try ModelContext(container).fetch(FetchDescriptor<NotificationLedger>())
+        let rows = try NotificationLedger.recent(in: ModelContext(container), now: Date())
         return Self.activityBudgetCounts(rows: rows)
     }
 
@@ -880,5 +886,14 @@ private final class ResponseCompletion: @unchecked Sendable {
                 DispatchQueue.main.async { field.selectAll(nil) }
             }
         }
+    }
+}
+
+extension NotificationLedger {
+    /// Hidden problem 12: the live rows of the last week and everything ahead, read with the condition in the store. Older rows are
+    /// history the planner never needs, so each reading stays small however long the app has been used.
+    static func recent(in context: ModelContext, now: Date) throws -> [NotificationLedger] {
+        let since = now.addingTimeInterval(-7 * 86_400)
+        return try context.fetch(FetchDescriptor<NotificationLedger>(predicate: #Predicate { $0.deletedAt == nil && $0.scheduledFor >= since }))
     }
 }

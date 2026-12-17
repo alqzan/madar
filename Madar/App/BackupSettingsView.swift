@@ -29,6 +29,8 @@ struct BackupUIStatus: Sendable {
     var folderUploadConfirmed: Bool? = nil
     var folderMessage: String? = nil
     var canUndoFolderChange = false
+    /// False: the encryption key exists on this phone only (iCloud Keychain is off), so a new phone could not open the backups.
+    var keySynced: Bool? = nil
 }
 struct BackupUIExcludedBook: Sendable, Hashable { let title: String; let bytes: Int; let fromTurath: Bool }
 struct BackupUIProgress: Sendable {
@@ -81,6 +83,13 @@ struct BackupUIFile: Identifiable, Sendable, Hashable {
     func restorableBackups() async throws -> [BackupUIFile]
     func restore(file: BackupUIFile, progress: @escaping @MainActor @Sendable (BackupUIProgress) -> Void) async throws -> BackupRestoreResult
     func cancel() async
+    /// Hidden problem 7: the key written as text, and a way to add one typed back in.
+    func recoveryKey() async throws -> String?
+    func useRecoveryKey(_ text: String) async throws
+}
+extension BackupUIService {
+    func recoveryKey() async throws -> String? { nil }
+    func useRecoveryKey(_ text: String) async throws {}
 }
 
 struct BackupSettingsView: View {
@@ -99,6 +108,9 @@ struct BackupSettingsView: View {
     @State private var choosing = false
     @State private var files: [BackupUIFile]?
     @State private var confirming: BackupUIFile?
+    @State private var recoveryKeyShown: String?
+    @State private var enteringKey = false
+    @State private var typedKey = ""
     @Environment(\.roomTheme) private var theme
 
     init(service: any BackupUIService, numerals: NumeralStyle = .hindi,
@@ -130,6 +142,7 @@ struct BackupSettingsView: View {
                             .overlay { Capsule().stroke(theme.line) }
                     }.buttonStyle(.madarPlain).disabled(progress != nil).accessibilityIdentifier("backup-restore")
                 }
+                keySection
                 if let progress {
                     HStack(spacing: 10) {
                         ProgressView(); Text(progress).font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk)
@@ -156,6 +169,40 @@ struct BackupSettingsView: View {
         .task { await service.prepareAutomaticBackups(); await refresh() }
         .onDisappear { restoring?.cancel() }
         .sheet(isPresented: $choosing) { restoreSheet }
+    }
+
+    /// The key is one phone's Keychain item. Say so when iCloud Keychain is not carrying it, and offer the key as text.
+    private var keySection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if status?.keySynced == false {
+                Label("مفتاح تشفير نسخك على هذا الجهاز فقط. شغّل «سلسلة مفاتيح iCloud» في إعدادات آبل، أو احفظ مفتاح الاستعادة، وإلا لن تُفتح النسخ على آيفون جديد.", systemImage: "exclamationmark.triangle")
+                    .font(MadarTypography.caption()).foregroundStyle(theme.color("dueText")).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("backup-key-warning")
+            }
+            HStack(spacing: 10) {
+                Button("مفتاح الاستعادة") { Task { recoveryKeyShown = try? await service.recoveryKey() } }
+                    .accessibilityIdentifier("backup-recovery-key")
+                Button("عندي مفتاح") { typedKey = ""; enteringKey = true }.accessibilityIdentifier("backup-use-key")
+            }.font(MadarTypography.caption()).buttonStyle(.bordered).frame(minHeight: 44)
+        }
+        .sheet(isPresented: Binding(get: { recoveryKeyShown != nil }, set: { if !$0 { recoveryKeyShown = nil } })) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("مفتاح الاستعادة").font(MadarTypography.section())
+                Text("احفظه خارج الجوال (ملاحظة سرية أو مدير كلمات مرور). به وحده تُفتح نسخك على أي آيفون.").font(MadarTypography.caption()).foregroundStyle(theme.secondaryInk)
+                Text(recoveryKeyShown ?? "").font(.system(.body, design: .monospaced)).textSelection(.enabled).environment(\.layoutDirection, .leftToRight)
+                    .padding(12).frame(maxWidth: .infinity, alignment: .leading).background(theme.surface, in: .rect(cornerRadius: 14))
+                if let key = recoveryKeyShown { ShareLink(item: key) { Label("انسخه أو شاركه", systemImage: "square.and.arrow.up") }.accessibilityIdentifier("backup-key-share") }
+                Spacer(minLength: 0)
+            }.padding(20).presentationDetents([.medium])
+        }
+        .alert("أدخل مفتاح الاستعادة", isPresented: $enteringKey) {
+            TextField("المفتاح", text: $typedKey).textInputAutocapitalization(.characters).autocorrectionDisabled()
+            Button("أضِف") { let key = typedKey; Task {
+                do { try await service.useRecoveryKey(key); await refresh(); message = "أُضيف المفتاح؛ تُفتح به النسخ المشفرة به." }
+                catch { errorMessage = madarUserMessage(error) }
+            } }
+            Button("إلغاء", role: .cancel) {}
+        }
     }
 
     private var statusCard: some View {

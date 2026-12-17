@@ -113,7 +113,7 @@ import MadarPrayer
     /// Reconstitutes only actually submitted reminders. During protected-data or store maintenance,
     /// keep their already-published metadata and let the central planner preserve the requests.
     static func bahwSuggestionReminderCandidates(session: AppSession, now: Date) async -> [NotificationCandidate] {
-        guard let rows = try? ModelContext(session.container).fetch(FetchDescriptor<NotificationLedger>()) else { return [] }
+        guard let rows = try? NotificationLedger.recent(in: ModelContext(session.container), now: now) else { return [] }
         let activeKeys: Set<String>?
         if session.protectedDataAuthorized && !session.maintenanceInProgress {
             activeKeys = Set(await AppBahwService(session: session, evaluationDate: now).suggestions(ignoringSanctityMoment: true).map(\.snoozeKey))
@@ -177,7 +177,7 @@ import MadarPrayer
     /// This lets the arbiter preserve them under the lock without fetching protected money rows.
     private static func zakatCandidatesFromLedger(session: AppSession, lead: String, now: Date) -> [NotificationCandidate] {
         guard zakatLeadDays(lead) != nil,
-              let rows = try? ModelContext(session.container).fetch(FetchDescriptor<NotificationLedger>()) else { return [] }
+              let rows = try? NotificationLedger.recent(in: ModelContext(session.container), now: now) else { return [] }
         let candidates = rows.compactMap { row -> NotificationCandidate? in
             guard row.deletedAt == nil, row.mergedInto == nil, row.state == "submitted",
                   row.room == "mal", row.kind == "zakat", row.requestClass == "room",
@@ -253,7 +253,7 @@ import MadarPrayer
     static func limitCandidates(session: AppSession, prayerDays: [PrayerDay], now: Date) -> [NotificationCandidate] {
         guard session.bool("mal.alert80"), let reading = MoneyReadingCache.read(session, now, \.categories, { try AppMoneyService(app: session).loadCategories() }), let cycle = reading.cycleID else { return [] }
         let dayKey = (try? DiaryLineRenderer.today(context: ModelContext(session.container), now: now))?.description ?? GregorianDay.containing(now, in: session.activePlace.timeZone).description
-        let planned = (try? ModelContext(session.container).fetch(FetchDescriptor<NotificationLedger>()))?.filter { $0.deletedAt == nil && $0.state == "submitted" && $0.requestID.hasPrefix("mal.alert80.") } ?? []
+        let planned = (try? NotificationLedger.recent(in: ModelContext(session.container), now: now))?.filter { $0.deletedAt == nil && $0.state == "submitted" && $0.requestID.hasPrefix("mal.alert80.") } ?? []
         return reading.shelves.compactMap { shelf in
             let id = "mal.alert80.\(cycle.uuidString).\(shelf.id.uuidString)"
             return RoomReminders.limit80(categoryID: shelf.id, cycleID: cycle, spentMinor: shelf.spentMinor, limitMinor: shelf.limitMinor, dayKey: dayKey, prayerDays: prayerDays, now: now,
@@ -266,7 +266,7 @@ import MadarPrayer
         let interval = Int(session.number("mal.reconcileEveryDays"))
         guard (1...365).contains(interval), let reading = MoneyReadingCache.read(session, now, \.reconcile, { try AppMoneyService(app: session).loadReconcile(at: now) }) else { return [] }
         let context = ModelContext(session.container)
-        let planned = (try? context.fetch(FetchDescriptor<NotificationLedger>()))?.filter {
+        let planned = (try? NotificationLedger.recent(in: context, now: now))?.filter {
             $0.deletedAt == nil && $0.state == "submitted" && $0.requestID.hasPrefix("mal.reconcile.")
         } ?? []
         return reading.rows.compactMap { row in
@@ -514,7 +514,7 @@ import MadarPrayer
                   let anniversary = try? GregorianDay(parts[3]) else { return false }
             guard session.protectedDataAuthorized else {
                 let today = GregorianDay.containing(now, in: session.activePlace.timeZone)
-                let rows = try ModelContext(session.container).fetch(FetchDescriptor<NotificationLedger>())
+                let rows = try NotificationLedger.recent(in: ModelContext(session.container), now: now)
                 return rows.contains { row in
                     row.deletedAt == nil && row.mergedInto == nil && row.state == "submitted"
                         && row.room == "mal" && row.kind == "zakat" && row.requestClass == "room"

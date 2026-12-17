@@ -120,7 +120,8 @@ private struct MadarSceneContent: View {
                     StartupRecoveryView(error: startupError, diagnostic: runtime.startupDiagnostic,
                                         groupDirectory: MadarPlatform.dataDirectory,
                                         retry: { Task { await runtime.load() } },
-                                        startFresh: { await runtime.startWithFreshStore() })
+                                        startFresh: { await runtime.startWithFreshStore() },
+                                        restoreAside: { await runtime.restoreAsideStore() })
                 } else {
                     MadarLaunchPlaceholder()
                 }

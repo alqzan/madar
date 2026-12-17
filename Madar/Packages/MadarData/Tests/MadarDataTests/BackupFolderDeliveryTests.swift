@@ -96,6 +96,20 @@ import Testing
         #expect(try Data(contentsOf: file) == Data("new provider bytes".utf8))
     }
 
+    @Test func aMovedFolderKeepsItsOwnerAndOwnedFiles() async throws {
+        let base = try root(); defer { try? FileManager.default.removeItem(at: base) }
+        let source = base.appendingPathComponent("Source"), first = base.appendingPathComponent("Old"), second = base.appendingPathComponent("New")
+        for url in [source, first, second] { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
+        let bytes = try BackupCodec.export(records: [], passphrase: "synthetic long password")
+        let one = try receipt(bytes, root: source, index: 1)
+        let config = try BackupFolderDelivery.select(first)
+        let delivered = try await BackupFolderDelivery.deliver([one], from: source, to: config)
+        let moved = try delivered.configuration.rebound(to: second)
+        #expect(moved.ownerID == config.ownerID); #expect(moved.owned.map(\.name) == delivered.configuration.owned.map(\.name))
+        let again = try await BackupFolderDelivery.deliver([one], from: source, to: moved)
+        #expect(FileManager.default.fileExists(atPath: second.appendingPathComponent("Madar-" + config.ownerID.uuidString).appendingPathComponent(one.fileURL.lastPathComponent).path))
+        #expect(again.configuration.owned.count == 1)
+    }
 }
 
 @MainActor struct BackupFolderHistoryTests {

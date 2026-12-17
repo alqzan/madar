@@ -22,12 +22,37 @@ public struct BackupCredential: Codable, Sendable, Equatable {
         let prefix = BackupCodec.integer(nextNonceCounter,bytes:4); nextNonceCounter += 1; return prefix
     }
 }
+/// Hidden problem 7: the encryption key lives only in the Keychain. A recovery key is the same key written as text, so the owner can keep it
+/// outside the phone (a note, a password manager) and open the backups on a phone whose iCloud Keychain never delivered the key.
+public extension BackupCredential {
+    var recoveryKey: String {
+        let hex = (salt + keyData).map { String(format: "%02X", $0) }.joined()
+        return stride(from: 0, to: hex.count, by: 8).map { i in
+            let start = hex.index(hex.startIndex, offsetBy: i); return String(hex[start..<hex.index(start, offsetBy: 8)])
+        }.joined(separator: "-")
+    }
+    /// Reads a recovery key typed or pasted with any spacing or case; nil when it is not exactly one key.
+    init?(recoveryKey text: String) {
+        let hex = text.filter(\.isHexDigit)
+        guard hex.count == 96, hex.allSatisfy({ $0.isASCII }) else { return nil }
+        var bytes: [UInt8] = []; var index = hex.startIndex
+        while index < hex.endIndex {
+            let next = hex.index(index, offsetBy: 2); guard let byte = UInt8(hex[index..<next], radix: 16) else { return nil }
+            bytes.append(byte); index = next
+        }
+        self.init(salt: Data(bytes[0..<16]), keyData: Data(bytes[16..<48]), nextNonceCounter: BackupCredential.randomCounterStart())
+    }
+}
 public protocol BackupKeyStore: Sendable {
     func exists() throws -> Bool; func load() throws -> BackupCredential?; func save(_ credential: BackupCredential) throws; func remove() throws
     /// Every key that may open a backup (another iPhone's key synced here too). The default is the current key only.
     func candidates() throws -> [BackupCredential]
 }
 public extension BackupKeyStore { func candidates() throws -> [BackupCredential] { try load().map { [$0] } ?? [] } }
+public extension BackupKeyStore {
+    /// Whether the current key also sits in iCloud Keychain (so a new phone gets it). nil: this store cannot tell.
+    func isSynced() -> Bool? { nil }
+}
 /// Explicit local test dependency. Does not access the system Keychain.
 public final class MemoryBackupKeyStore: BackupKeyStore, @unchecked Sendable {
     private let lock = NSLock(); private var credential: BackupCredential?
@@ -169,4 +194,14 @@ public final class SyncedBackupKeyStore: BackupKeyStore, Sendable {
             guard status == errSecSuccess || status == errSecItemNotFound else { throw DataError.invalidValue("backup key deletion unavailable (\(status))") } }
     }
     public func candidates() throws -> [BackupCredential] { try keys() }
+    /// True when the current key has a synchronizable Keychain copy; false when it exists only on this device (iCloud Keychain off).
+    public func isSynced() -> Bool? {
+        guard let current = try? load() else { return nil }
+        var query = base("key-" + Self.hex(current.salt), synchronizable: true)
+        query[kSecReturnAttributes as String] = true; query[kSecMatchLimit as String] = kSecMatchLimitOne
+        let status = SecItemCopyMatching(query as CFDictionary, nil)
+        if status == errSecSuccess { return true }
+        if status == errSecItemNotFound { return false }
+        return nil
+    }
 }
