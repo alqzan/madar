@@ -40,7 +40,8 @@ struct HabitScheduleTests {
         let ramadan = HabitRamadanWindow(anchor: .isha, start: 90, end: 360)
         let plan = HabitSchedule.plan(base: base, ramp: nil, ramadan: ramadan, today: day("2026-01-15"), days: days)
         let first = spans()[0]
-        #expect(plan.rule.windowAnchor == .fajr && plan.steps.count == 4)
+        // Owner, 17 Dec: every Ramadan in the stored horizon is written, not only the next two (two steps each).
+        #expect(plan.rule.windowAnchor == .fajr && plan.steps.count >= 18 && plan.steps.count % 2 == 0)
         #expect(plan.steps[0].effectiveFrom == first.start && plan.steps[0].windowAnchor == .isha && plan.steps[0].windowStart == 90 && plan.steps[0].windowEnd == 360)
         #expect(plan.steps[1].effectiveFrom == first.end && plan.steps[1].windowAnchor == .fajr && plan.steps[1].windowEnd == 90)
         for step in plan.steps { try step.validate() }

@@ -22,3 +22,14 @@ struct HiddenProblemsCalendarTests {
         #expect(stored.dayKey == "2026-06-21")
     }
 }
+
+struct RamadanHorizonTests {
+    @Test func everyRamadanInTheHorizonGetsItsWindow() throws {
+        let days = MadarCalendarDays(zone: ActivePlace.riyadh.timeZone)
+        let today = try GregorianDay("2026-10-15")
+        var base = HabitRule(effectiveFrom: today); base.measure = .once
+        let plan = HabitSchedule.plan(base: base, ramp: nil, ramadan: .init(anchor: .isha, start: 90, end: 360), today: today, days: days)
+        // Ten years hold nine or ten Ramadans; two boundary steps each, never only the next two.
+        #expect(plan.steps.count >= 18)
+    }
+}
