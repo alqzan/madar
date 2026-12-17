@@ -175,7 +175,9 @@ public struct MoneyRepository {
             let amount: Int
             if account.currency == row.currency { amount = row.amountMinor }
             else if account.currency == row.homeCurrency { amount = row.homeAmountMinor }
-            else { throw MoneyCommandError.missingRate }
+            // Hidden problem 17-28: a euro row on a dollar account has no rate to the account's currency. It is left out of that account's
+            // balance instead of stopping the balance, the Money home and zakat for everything else.
+            else { continue }
             let card = cards.first { $0.id == row.cardID && $0.deletedAt == nil && $0.mergedInto == nil }
             let credit = card?.kind == "credit"
             // A credit-card purchase/refund never posts to its settlement account until payment.

@@ -1876,6 +1876,17 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
         let rate = code == home ? nil : optionalText(p, "rate")
         if code != home { guard let rate else { throw MoneyCommandError.missingRate }; _ = try FX.parseRate(rate) }
         trip.currency = code; trip.fxRateToHome = rate; trip.fxSetAt = now; try touch(trip, now, writer)
+        // Hidden problem 17-28: a draft still in review that took this trip's price follows the new price (a confirmed movement keeps its
+        // frozen rate; repricing those is the explicit preview flow).
+        if let rate {
+            let tripID: UUID? = trip.id
+            for draft in try context.fetch(FetchDescriptor<MoneyTransaction>(predicate: #Predicate { $0.tripID == tripID && $0.reviewState != "ok" })) where
+                live(draft) && draft.rateSource == "trip" && FX.sameCurrency(draft.currency, code) {
+                draft.rateAtTime = rate
+                draft.homeAmountMinor = try FX.homeAmount(amountMinor: draft.amountMinor, currency: draft.currency, rate: rate, home: home)
+                try touch(draft, now, writer)
+            }
+        }
     }
     private static func fundTrip(_ p: [String: MadarCore.JSONValue], commandID: UUID, context: ModelContext, now: Date, writer: String) throws {
         let repo = MoneyRepository(context: context)

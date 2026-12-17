@@ -223,3 +223,16 @@ import MadarMoney
         #expect(try fresh.fetch(FetchDescriptor<Allocation>()).filter { $0.transactionID == draft.id && $0.cycleID != nil }.allSatisfy { $0.cycleID == current.id })
     }
 }
+
+extension MoneyTravelTests {
+    /// Hidden problem 17-28: changing the trip price reprices drafts that took the old one, never confirmed movements.
+    @Test func aNewTripPriceFollowsDraftsInReview() async throws {
+        let s = try Store(), draftID = UUID(), c = ModelContext(s.container)
+        let draft = MoneyTransaction(); draft.id = draftID; draft.kind = "expense"; draft.currency = "USD"; draft.amountMinor = 1000; draft.homeCurrency = "SAR"
+        draft.homeAmountMinor = 3750; draft.rateAtTime = "3.75"; draft.rateSource = "trip"; draft.tripID = s.tripID; draft.reviewState = "needsLook"; draft.eventAt = s.now; draft.dayKey = "2026-10-17"
+        c.insert(draft); try c.save()
+        #expect(try await s.run("money.configureTrip", s.ratePayload).status == .applied)
+        let row = try #require(try ModelContext(s.container).fetch(FetchDescriptor<MoneyTransaction>()).first { $0.id == draftID })
+        #expect(row.rateAtTime == "4"); #expect(row.homeAmountMinor == 4000)
+    }
+}
