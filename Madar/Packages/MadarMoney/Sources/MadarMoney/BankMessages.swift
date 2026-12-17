@@ -813,7 +813,8 @@ public enum BankMessageParser {
 
     /// «label … 12.50 SAR» or «label: 12.50»: the first number after the label on its line, minor units by the home exponent.
     static func labelledMoney(_ text: String, _ labelPattern: String, _ exponent: Int?) -> Int? {
-        guard let exponent, let raw = first(#"(?mi)^[^\n]*?"# + labelPattern + #"\s*[:：]?\s*(?:(?:SAR|SR|ر\.س)\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"#, in: text) else { return nil }
+        guard let exponent, let raw = first(#"(?mi)^[^\n]*?"# + labelPattern + #"\s*[:：]?\s*(?:(?:SAR|SR|ر\.س)\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?!\s*(?:USD|EUR|GBP|AED|KWD|BHD|QAR|OMR|JOD|EGP|TRY|JPY|CHF|INR|PKR|دولار|يورو|جنيه|درهم|دينار|\$|€|£))"#, in: text) else { return nil }
+        // A fee printed in a foreign currency is not read as riyals (hidden problem: «رسوم: 2 USD» became 2 SAR).
         return minorUnits(raw, exponent: exponent)
     }
 

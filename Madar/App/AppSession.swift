@@ -1505,11 +1505,11 @@ final class AppSession {
             self.snapshotTask = nil
             guard self.container === container, self.storeGeneration == generation,
                   self.bool("core.hideMoneyOutside") == hidden else {
-                try? self.publishSnapshot()
+                FailureLog.attempt("widget snapshot") { try self.publishSnapshot() }
                 return
             }
-            try? self.publishSnapshotNow(at: instant, readHabitReadings: rows.map { rows -> () throws -> [HabitReading] in { rows } },
-                                         moneyPayload: moneyPayload)
+            FailureLog.attempt("widget snapshot") { try self.publishSnapshotNow(at: instant, readHabitReadings: rows.map { rows -> () throws -> [HabitReading] in { rows } },
+                                         moneyPayload: moneyPayload) }
             // Callers that reloaded every timeline right after asking ran before the files existed; reload once they do.
             WidgetCenter.shared.reloadAllTimelines()
         }

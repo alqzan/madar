@@ -27,3 +27,16 @@ final class HiddenProblemsBankTests: XCTestCase {
         XCTAssertEqual(parsed.feeMinor, 500)
     }
 }
+
+final class ForeignFeeTests: XCTestCase {
+    func testAFeePrintedInDollarsIsNotReadAsRiyals() {
+        let text = "شراء عبر الانترنت\nمبلغ: 50 USD\nلدى: AMAZON\nرسوم: 2 USD\nبطاقة: 1234"
+        let parsed = BankMessageParser.parse(text, timeZone: TimeZone(identifier: "Asia/Riyadh")!, sender: "SNB")
+        XCTAssertNil(parsed.feeMinor)
+    }
+    func testARiyalFeeIsStillRead() {
+        let text = "شراء\nمبلغ: 50 SAR\nلدى: STORE\nرسوم: 2 SAR\nبطاقة: 1234"
+        let parsed = BankMessageParser.parse(text, timeZone: TimeZone(identifier: "Asia/Riyadh")!, sender: "SNB")
+        XCTAssertEqual(parsed.feeMinor, 200)
+    }
+}

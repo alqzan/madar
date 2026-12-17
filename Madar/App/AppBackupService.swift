@@ -217,7 +217,7 @@ import WidgetKit
         let resolved = current.flatMap { try? URL(resolvingBookmarkData: $0.bookmark, options: .withoutUI, bookmarkDataIsStale: &stale) }
         guard resolved?.resolvingSymlinksInPath().path != folder.resolvingSymlinksInPath().path,
               let configuration = try? current?.rebound(to: folder) ?? BackupFolderDelivery.select(folder) else { return }
-        try? saveFolderConfiguration(configuration)
+        FailureLog.attempt("backup folder configuration") { try saveFolderConfiguration(configuration) }
     }
     /// «انسخ الآن»: the same rotating backup the week makes on its own (the newest four are kept here and in iCloud Drive).
     @discardableResult func backupNow(progress: @escaping @MainActor @Sendable (BackupUIProgress) -> Void) async throws -> Bool {
