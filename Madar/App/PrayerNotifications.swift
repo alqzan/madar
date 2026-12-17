@@ -888,12 +888,3 @@ private final class ResponseCompletion: @unchecked Sendable {
         }
     }
 }
-
-extension NotificationLedger {
-    /// Hidden problem 12: the live rows of the last week and everything ahead, read with the condition in the store. Older rows are
-    /// history the planner never needs, so each reading stays small however long the app has been used.
-    static func recent(in context: ModelContext, now: Date) throws -> [NotificationLedger] {
-        let since = now.addingTimeInterval(-7 * 86_400)
-        return try context.fetch(FetchDescriptor<NotificationLedger>(predicate: #Predicate { $0.deletedAt == nil && $0.scheduledFor >= since }))
-    }
-}
