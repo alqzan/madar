@@ -177,3 +177,21 @@ import MadarMoney
         #expect(try MoneyRepository(context: ModelContext(s.container)).basis(at: s.now).inAccountMinor == 2_004_936)
     }
 }
+
+/// Hidden problem 2: a bank message read in a western trip city is still stamped with its Riyadh time and is never refused.
+@MainActor struct BankMessageWestwardTravelTests {
+    @Test func aMessageReceivedInNewYorkKeepsItsRiyadhClock() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "WestMsg-\(UUID())"); defer { try? FileManager.default.removeItem(at: root) }
+        let container = try MadarContainerFactory.makeLocal(at: root)
+        let bus = CommandBus(adapter: DurableCommandAdapter(container: container, lockDirectory: root, transactionClock: { $0 }))
+        let now = ISO8601DateFormatter().date(from: "2026-10-16T15:00:00+03:00")!
+        let c = ModelContext(container)
+        let t = Trip(); t.city = "نيويورك"; t.currency = "USD"; t.fxRateToHome = "3.75"; t.fxSetAt = now.addingTimeInterval(-86400); t.start = now.addingTimeInterval(-3*86400); t.lat = 40.7; t.lon = -74; t.tzID = "America/New_York"; c.insert(t)
+        try c.save()
+        let text = "شراء 30.00 SAR\nبطاقة *3333\nلدى: مقهى\n2026-10-16 14:30"
+        let out = try await bus.execute(.init(commandID: UUID(), name: "money.ingestBankMessage", payload: .object(["text": .string(text), "sender": .string("Bank")]), source: .shortcut, issuedAt: now), now: now)
+        #expect(out.status == .applied)
+        let row = try #require(try ModelContext(container).fetch(FetchDescriptor<MoneyTransaction>()).first { $0.deletedAt == nil })
+        #expect(row.eventAt == ISO8601DateFormatter().date(from: "2026-10-16T14:30:00+03:00"))
+    }
+}

@@ -161,7 +161,7 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
             let lookups = try BankLookups(context)
             for message in stale {
                 if let bytes = message.parsedJSON, let stored = try? JSONDecoder().decode(MoneyParsedFields.self, from: bytes) {
-                    let fresh = MoneyParsedFields(BankMessageParser.parse(message.text, timeZone: prayer.place(at: message.receivedAt).timeZone,
+                    let fresh = MoneyParsedFields(BankMessageParser.parse(message.text, timeZone: TimeZone(identifier: "Asia/Riyadh") ?? prayer.place(at: message.receivedAt).timeZone,
                         homeCurrency: homeCurrency, receivedAt: message.receivedAt, sender: message.sender, arrivalKnown: false,
                         accountCurrency: { lookups.balanceAccount(MoneyParsedFields($0), sender: message.sender)?.currency }))
                     let merged = stored.fillingPrintedExtras(from: fresh)
@@ -756,9 +756,13 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
             let stated = MoneyCommandPayload.date(p["receivedAt"]), at = stated ?? issuedAt
             // D5: the arrival time is known when the producer stated it, or for a single live intake (the shortcut runs on arrival).
             // A pasted batch without a stated time knows only when it was pasted.
-            let parsed = BankMessageParser.parse(text(p, "text"), timeZone: prayer.place(at: at).timeZone, homeCurrency: homeCurrency,
+            // Hidden problem 2: the bank prints its own clock (Riyadh), never the traveller's city clock; reading it in a western
+            // trip city put the time hours into the future and `stampDay` refused the message. A time that still lands after the
+            // arrival is the arrival time instead of a rejection.
+            var parsed = BankMessageParser.parse(text(p, "text"), timeZone: TimeZone(identifier: "Asia/Riyadh") ?? prayer.place(at: at).timeZone, homeCurrency: homeCurrency,
                 receivedAt: at, sender: text(p, "sender"), trackedWallets: trackedWallets, arrivalKnown: stated != nil || batch == nil,
                 accountCurrency: { lookups.balanceAccount(MoneyParsedFields($0), sender: text(p, "sender"))?.currency })
+            if let printed = parsed.eventAt, printed > max(at, now).addingTimeInterval(300) { parsed.eventAt = at }
             return (p, at, parsed, BankDedupe.fingerprint(sender: text(p, "sender"), text: text(p, "text")))
         }
         let existing = all.map { message -> BankDedupe.Stored in

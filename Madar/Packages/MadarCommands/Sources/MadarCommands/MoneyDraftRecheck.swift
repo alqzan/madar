@@ -46,7 +46,7 @@ public enum MoneyDraftRecheck {
 
     /// The fresh reading, made exactly as the intake made it (tracked wallets and the account's own currency included).
     @MainActor static func freshReading(of message: BankMessage, context: ModelContext, home: String, lookups: BankLookups) throws -> ParsedBankMessage {
-        let zone = try PrayerRepository(context: context).place(at: message.receivedAt).timeZone
+        let zone = try TimeZone(identifier: "Asia/Riyadh") ?? PrayerRepository(context: context).place(at: message.receivedAt).timeZone
         let wallets = try context.fetch(FetchDescriptor<Account>()).filter {
             $0.deletedAt == nil && $0.mergedInto == nil && $0.ownership == "mine" && $0.tracked && ["wallet", "savings"].contains($0.kind)
         }.flatMap { [$0.name, $0.bank] }
