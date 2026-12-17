@@ -54,7 +54,7 @@ public struct HabitRepository {
         r.restWeekdays = (row.restWeekdays ?? []).compactMap { weekdays.firstIndex(of: $0).map { $0 + 1 } }
         r.monthDays = row.monthDays ?? []; r.hijri = row.monthCalendar == "hijri"; r.yearMonth = row.yearMonth ?? 1; r.yearDay = row.yearDay ?? 1
         r.windowAnchor = row.windowAnchor.flatMap(Prayer.init(rawValue:)); r.windowStart = row.windowStartMin; r.windowEnd = row.windowEndMin
-        r.intervalDays = r.frequency == .interval ? row.intervalDays : nil
+        r.intervalDays = r.frequency == .interval ? row.intervalDays.map { max(1, $0) } : nil // a stored 0 would divide by zero on restore
         return r
     }
     static func apply(_ rule: HabitRule, to row: HabitPolicy) {

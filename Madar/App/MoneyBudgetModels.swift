@@ -57,8 +57,10 @@ extension AppMoneyService {
             let refunded = refundedByPurchase[row.id] ?? 0
             let net = max(0, row.homeAmountMinor - refunded)
             let parts = (spendParts[row.id] ?? []).filter { $0.deletedAt == nil || excluded }.sorted { $0.idempotencyKey < $1.idempotencyKey }
-            let shares = parts.isEmpty ? [] : AllocationEngine.distribute(row.homeAmountMinor - net, weights: parts.map { -$0.amountMinor })
-            let daily = parts.isEmpty ? net : max(0, zip(parts, shares).filter { $0.0.target == "daily" }.reduce(0) { $0 - $1.0.amountMinor - $1.1 })
+            // Hidden problem: `distribute` traps on a negative or all-zero weight; a damaged split falls back to the net amount.
+            let weights = parts.map { max(0, -$0.amountMinor) }
+            let shares = parts.isEmpty || weights.reduce(0, +) == 0 ? [] : AllocationEngine.distribute(row.homeAmountMinor - net, weights: weights)
+            let daily = parts.isEmpty || shares.isEmpty ? net : max(0, zip(parts, shares).filter { $0.0.target == "daily" }.reduce(0) { $0 - $1.0.amountMinor - $1.1 })
             let merchant: String = row.merchant ?? row.counterparty ?? "حركة بلا اسم"
             let categoryName: String? = row.categoryID.flatMap { categoryNames[$0] }
             let category: String = categoryName ?? "بلا تصنيف"

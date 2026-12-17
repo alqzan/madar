@@ -10,7 +10,7 @@ private struct HabitUndo: Codable {
     var event: DataRecord? = nil
 }
 @MainActor enum HabitMutationHandler {
-    static func stage(_ command: HabitCommand, id: UUID, context: ModelContext, now: Date, writer: String) throws -> Data? {
+    static func stage(_ command: HabitCommand, id: UUID, context: ModelContext, now: Date, writer: String, tappedAt: Date? = nil) throws -> Data? {
         let today = try DiaryLineRenderer.today(context: context, now: now)
         func habit(_ id: UUID) throws -> Habit { guard let row = try context.fetch(FetchDescriptor<Habit>(predicate: #Predicate { $0.id == id && $0.deletedAt == nil && $0.mergedInto == nil })).first else { throw DataError.invalidValue("العادة غير موجودة") }; return row }
         func touch(_ row: any MadarRecordModel) throws {
@@ -83,7 +83,11 @@ private struct HabitUndo: Codable {
             } else {
                 guard let reading, !reading.paused, let current = reading.summary.current, current.target > 0 else { throw DataError.invalidValue("العادة مستثناة اليوم") }
                 guard periodKey == nil || periodKey == current.key else {throw DataError.invalidValue("انتهت هذه الفترة؛ افتح العادات للتسجيل") }
-                target = current; logDay = today; event.eventAt = now
+                target = current; logDay = today
+                // Hidden problem 15: the log's time is the moment of the tap (a queued widget or intent tap is drained later), never the
+                // processing time. A tap that is stale (over 12 hours) or in the future falls back to now. `createdAt` stays the processing
+                // time, so the learned-time sample (`abs(createdAt - eventAt) < 60`) leaves a late arrival out.
+                event.eventAt = tappedAt.map { $0 <= now && now.timeIntervalSince($0) < 12 * 3600 ? $0 : now } ?? now
             }
             // A finished once-habit takes no second tap in its period, but a remembered earlier day is still a time of
             // its own («آخر مرة»): it is kept unless that day already holds one.

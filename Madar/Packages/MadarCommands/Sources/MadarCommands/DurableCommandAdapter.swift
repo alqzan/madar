@@ -224,7 +224,7 @@ private struct ReceiptWire: Codable {
                 // rethrowing would leave a queued completion blocking every later inbox record.
                 let undo: Data?, isCompletion: Bool
                 if case .complete = operation { isCompletion = true } else { isCompletion = false }
-                do { undo = try HabitMutationHandler.stage(operation, id: request.envelope.commandID, context: context, now: now, writer: writer) }
+                do { undo = try HabitMutationHandler.stage(operation, id: request.envelope.commandID, context: context, now: now, writer: writer, tappedAt: request.envelope.issuedAt) }
                 catch DataError.invalidValue(let reason) where isCompletion { context.rollback(); return .init(status: .rejected, reason: reason) }
                 if let undo {
                     inverse = SettingsInverse(settings: [:], afterSettings: [:], layouts: [:], afterLayouts: [:], habitMutation: undo)
