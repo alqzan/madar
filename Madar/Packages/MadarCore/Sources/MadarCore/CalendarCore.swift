@@ -90,12 +90,19 @@ public enum MadarDay {
         let key: GregorianDay
         if boundary == .midnight { key = civil }
         else {
-            guard let prayers = prayerDays.first(where: { $0.day == civil && $0.place == place }) else { throw CoreError.missingPrayerTimes }
-            let start = boundary == .fajr ? prayers.fajr : prayers.maghrib
-            key = instant < start ? civil.adding(days: -1) : civil
+            if let prayers = prayerDays.first(where: { $0.day == civil && $0.place == place }) {
+                let start = boundary == .fajr ? prayers.fajr : prayers.maghrib
+                key = instant < start ? civil.adding(days: -1) : civil
+            } else {
+                // Hidden problem (cities with no sunrise, polar days): no prayer times exist for that civil day, so the day follows
+                // the clock's midnight instead of refusing to record anything there.
+                key = civil
+            }
         }
-        // Noon avoids calendar transitions at local midnight in display conversions.
-        let hijri = HijriCalendar.date(for: key.date(in: place.timeZone).addingTimeInterval(12 * 3600), timeZone: place.timeZone, source: hijriSource, sightingOffset: sightingOffset)
+        // Noon avoids calendar transitions at local midnight in display conversions. The Islamic day begins at Maghrib, so a Maghrib
+        // day (which starts at that evening's sunset) already carries the next civil day's Hijri date, the same as `diaryNightHijri`.
+        let hijriBase = boundary == .maghrib && prayerDays.contains(where: { $0.day == civil && $0.place == place }) ? key.adding(days: 1) : key
+        let hijri = HijriCalendar.date(for: hijriBase.date(in: place.timeZone).addingTimeInterval(12 * 3600), timeZone: place.timeZone, source: hijriSource, sightingOffset: sightingOffset)
         return StoredDayKey(date: key, timeZoneID: place.timeZoneID, boundary: boundary, hijri: hijri)
     }
     public static func prayerDay(instant: Date, place: ActivePlace, prayerDays: [PrayerDay]) throws -> StoredDayKey { try resolve(instant: instant, place: place, boundary: .fajr, prayerDays: prayerDays) }
