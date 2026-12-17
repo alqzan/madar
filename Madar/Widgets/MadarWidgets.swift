@@ -46,6 +46,7 @@ private struct FoundationWidget: Widget {
         QuranReviewTimerControl()
         QuranWirdControl()
         MadarContextActivityWidget()
+        QuranSessionActivityWidget()
     }
 }
 
@@ -158,5 +159,34 @@ private struct ContextActivityTime: View {
 
     private var numeralLocaleID: String {
         attributes.numerals == "western" ? "ar_SA@numbers=latn" : "ar_SA@numbers=arab"
+    }
+}
+
+private struct QuranSessionActivityWidget: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: QuranSessionActivityAttributes.self) { context in
+            HStack(spacing: 12) {
+                Image(systemName: "book.fill").font(.title3)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("جلسة القرآن").font(.caption)
+                    Text(context.state.stepTitle).font(.headline)
+                }
+                Spacer(minLength: 8)
+                Text(context.attributes.startedAt, style: .timer).monospacedDigit().font(.title3)
+            }
+            .environment(\.layoutDirection, .rightToLeft)
+            .padding()
+            .activityBackgroundTint(.black.opacity(0.92))
+            .activitySystemActionForegroundColor(.white)
+            .widgetURL(URL(string: "madar://quran"))
+        } dynamicIsland: { context in
+            DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) { Image(systemName: "book.fill") }
+                DynamicIslandExpandedRegion(.center) { Text(context.state.stepTitle).font(.headline) }
+                DynamicIslandExpandedRegion(.trailing) { Text(context.attributes.startedAt, style: .timer).monospacedDigit() }
+            } compactLeading: { Image(systemName: "book.fill") } compactTrailing: {
+                Text(context.attributes.startedAt, style: .timer).monospacedDigit().frame(maxWidth: 52)
+            } minimal: { Image(systemName: "book.fill") }
+        }
     }
 }

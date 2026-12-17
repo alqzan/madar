@@ -54,6 +54,8 @@ struct QuranHomeSessionFlow: View {
                 QuranHifzCoachView(state: state, coach: coach, busy: busy, action: perform, close: keepDraft, timedGoal: timedGoal, paper: paper)
             } else { legacyBody }
         }
+        .onAppear { QuranSessionActivity.begin(title: state.coach != nil ? "الحفظ" : state.drill != nil ? "مواضع الخطأ" : state.qiyam != nil ? "القيام" : "المراجعة", numerals: nil) }
+        .onDisappear { QuranSessionActivity.end() }
         .alert("لم تكتمل العملية", isPresented: Binding(get: { error != nil }, set: { if !$0 { acknowledgeError() } })) { Button("تمّ", action: acknowledgeError) } message: { Text(error ?? "") }
         .confirmationDialog("انتهت هذه الخطوة", isPresented: $showContinuation, titleVisibility: .visible) {
             if let nextStep {

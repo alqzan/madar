@@ -71,3 +71,12 @@ extension MadarContextActivityAttributes.Kind {
         }
     }
 }
+
+/// Owner order, 17 Dec: a Live Activity for a Quran session in progress. Started by the user when the session opens and ended when it
+/// closes; it schedules nothing and carries no verse text, only the step name and a running timer, so the prayer sanctity guard has
+/// nothing to hold back (it never alerts).
+struct QuranSessionActivityAttributes: ActivityAttributes {
+    struct ContentState: Codable, Hashable { var stepTitle: String }
+    var startedAt: Date
+    var numerals: String? = nil
+}
