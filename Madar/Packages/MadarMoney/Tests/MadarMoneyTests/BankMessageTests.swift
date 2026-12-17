@@ -211,10 +211,10 @@ import Testing
 
     @Test func timelessPastedMessageIsPreviewedNearbyAndNeverSkipped() {
         // Review fix: RM8 removed the time from the fingerprint, so a timeless coffee on the 3rd and another on the 20th
-        // share it. The paste must not drop the second; within ±3 days it asks «قد تكون موجودة».
+        // share it. The paste must not drop the second. Owner, 17 Dec (hidden problem 10): with no time limit it asks «قد تكون موجودة».
         let fp = BankDedupe.fingerprint(sender: "BANK", text: "شراء 15 SAR لدى: كافتيريا")
         let stored = [BankDedupe.Stored(key: .init(fingerprint: fp, occurrence: 1), at: at(2026, 10, 3, 9, 0))]
-        #expect(BankDedupe.bulk([.init(fingerprint: fp, hasOwnTime: false, at: at(2026, 10, 20, 9, 0))], existing: stored) == [.insert(occurrence: 2, possibleDuplicate: false)])
+        #expect(BankDedupe.bulk([.init(fingerprint: fp, hasOwnTime: false, at: at(2026, 10, 20, 9, 0))], existing: stored) == [.mayExist(occurrence: 2)])
         #expect(BankDedupe.bulk([.init(fingerprint: fp, hasOwnTime: false, at: at(2026, 10, 4, 18, 0))], existing: stored) == [.mayExist(occurrence: 2)])
     }
 

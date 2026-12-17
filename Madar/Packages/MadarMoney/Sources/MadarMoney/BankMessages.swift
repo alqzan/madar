@@ -17,6 +17,8 @@ public struct ParsedBankMessage: Equatable, Sendable {
     public var last4: String?
     public var cardKind: CardKind?
     public var merchant: String?
+    /// A bare «ريال» from a Qatari bank: the currency is left open for the owner («سعودي أم قطري؟»), never guessed.
+    public var currencyAsk = false
     public var counterparty: String?
     public var biller: String?
     /// Tamara, Tabby.
@@ -184,6 +186,8 @@ public enum BankMessageParser {
         if has(t, ["سداد بطاقة", "سداد البطاقة", "ائتمانية:سداد", "ائتمانية: سداد", "ائتمانية:تسديد", "ائتمانية: تسديد", "فيزا:سداد", "ماستركارد:سداد", "تسديد بطاقة", "تسديد البطاقة", "card payment"]) { return .cardPayment }
         // RM6 corpus (19 Oct): a finance instalment is an obligation paid, like a bill.
         if has(t, ["قسط تمويل"]) { return .billPayment }
+        // Hidden problem 17-28: a refund notice that mentions «سداد» (the refunded bill) is a refund, never a bill paid.
+        if has(t, ["سداد", "SADAD"]) && matches(t, #"استرداد(?!\s+نقدي)|استرجاع|مرتجع|مسترد|refund"#) { return .refund }
         if has(t, ["سداد فاتورة", "سداد", "SADAD", "المفوتر"]) { return .billPayment }
         // Al Rajhi: «مدفوعات وزارة الداخلية-المخالفات المرورية … رقم الفاتورة: N» is a government bill paid.
         if matches(t, #"^\s*مدفوعات\s+"#) { return .billPayment }
@@ -333,6 +337,9 @@ public enum BankMessageParser {
             result.currency = labelledAmount(t, ["المبلغ المستحق", "مبلغ الكشف", "Statement balance"], exponents)?.currency
         } else if let amount = firstAmount(t, exponents) {
             result.amountMinor = amount.minor; result.currency = amount.currency
+            // Hidden problem 9 (owner decision 13 Dec): a bare «ريال» from a Qatari bank is not guessed as Saudi. It keeps its amount,
+            // loses its currency, and waits in review with the question «سعودي أم قطري؟» (`currencyAsk`).
+            if amount.currency == "SAR", bareRiyal(t), qatariBank(t, sender) { result.currency = nil; result.currencyAsk = true }
         }
         let finalTotals = settledTotalAmounts(t, ["إجمالي المبلغ المخصوم", "إجمالي المخصوم", "Total amount debited", "Total charged"], exponents)
             .filter { $0.currency == homeCurrency }
@@ -456,7 +463,7 @@ public enum BankMessageParser {
            let home = amounts(String(t[match]), exponents).first, home.currency == homeCurrency { result.statedHomeMinor = home.minor }
         if kind != .fee {
             let home = exponents.exponent(homeCurrency)
-            result.feeMinor = labelledMoney(t, #"(?:رسوم وضريبة|رسوم العملية|الرسوم|رسوم(?!\s*تحويل)|(?<![\p{L}\p{N}])Fees?(?=\s*:)|عمولة)"#, home)
+            result.feeMinor = labelledMoney(t, #"(?:رسوم وضريبة|رسوم العملية|الرسوم|رسوم(?!\s*تحويل)|رسوم\s+التحويل|(?<![\p{L}\p{N}])Fees?(?=\s*:)|عمولة)"#, home)
             result.vatMinor = labelledMoney(t, #"(?:ضريبة القيمة المضافة|(?<!و)ضريبة|VAT)"#, home)
         }
         result.foreignFeeMinor = labelledMoney(t, #"(?:رسوم تحويل العملة|FX Markup|Currency conversion fee)"#, exponents.exponent(homeCurrency))
@@ -631,6 +638,14 @@ public enum BankMessageParser {
         return masked as String
     }
 
+    /// The message prints «ريال» (or «ريالات») and none of the Saudi markers, so the word alone cannot say which riyal.
+    static func bareRiyal(_ text: String) -> Bool {
+        matches(text, #"ريال"#) && !matches(text, #"ريال\s+(?:سعودي|قطري)|ر\.س|ر\.ق|\bSAR\b|\bSR\b|\bQAR\b|السعودية|Saudi"#)
+    }
+    static func qatariBank(_ text: String, _ sender: String?) -> Bool {
+        let pattern = #"قطر|Qatar|QNB|الدوحة|Doha|Dukhan|دخان|CBQ|QIIB|Masraf|مصرف\s+الريان|Al\s?Rayan"#
+        return matches(text, pattern) || (sender.map { matches($0, pattern) } ?? false)
+    }
     /// «QR» also names a scan code and Saudi QR payments. It counts as Qatari riyals only in a message that is plainly Qatari, or beside a
     /// decimal amount that no other currency name follows («شراء عبر QR 50 ريال» stays 50 riyals).
     static func qrReadsAsMoney(_ rawNumber: String, text: String, after: Substring, codes: String) -> Bool {
@@ -1098,7 +1113,8 @@ public enum BankDedupe {
             }
             let same = existing.filter { $0.key.fingerprint == item.fingerprint }
             let occurrence = (same.map(\.key.occurrence).max() ?? 0) + n
-            return same.contains { abs($0.at.timeIntervalSince(item.at)) <= 3 * 86_400 } ? .mayExist(occurrence: occurrence) : .insert(occurrence: occurrence, possibleDuplicate: false)
+            // Hidden problem 10: no time limit. A timeless text already stored is only ever «قد تكون موجودة», however old; nothing is dropped.
+            return same.isEmpty ? .insert(occurrence: occurrence, possibleDuplicate: false) : .mayExist(occurrence: occurrence)
         }
     }
 
