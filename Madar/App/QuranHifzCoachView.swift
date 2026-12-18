@@ -51,6 +51,8 @@ struct QuranHifzCoachView: View {
                 QuranCoachPage(page: page, coach: coach, stage: state.stage, reveal: { action(.reveal(ayahID: $0, wordIndex: nil)) },
                     markWord: { ayah, word in
                         action(coach.flaggedWords.contains(QuranUICoach.wordKey(ayah, word)) ? .clearMistake(ayahID: ayah, wordIndex: word) : .mistake(ayahID: ayah, wordIndex: word))
+                    }, peek: { ayah in
+                        if !coach.flaggedAyahs.contains(ayah) { action(.mistake(ayahID: ayah, wordIndex: nil)) }
                     }, medinaStyle: true)
                     .allowsHitTesting(!fullPage).accessibilityHidden(fullPage)
                     .overlay {
@@ -133,7 +135,7 @@ struct QuranHifzCoachView: View {
                                 }.font(font(18, bold: true)).accessibilityIdentifier("quran-review-timer")
                             }
                             Text("سرد متصل").font(font(16, bold: true))
-                            Text("سمّع من حفظك ثم اكشف الآية. «تعثّرت» يسجّل موضع الخطأ، والتقييم لكل وجه.").font(font(14)).foregroundStyle(theme.secondaryInk)
+                            Text("سمّع من حفظك ثم اكشف الآية بضغطة أو بسحبة جانبية. أمسك آية مستورة لتلمحها ما دام إصبعك عليها، ويُحسب ذلك تعثّرًا. بعد الكشف اضغط الكلمة التي أخطأت فيها لتسجيلها، واضغطها مرة أخرى لإلغائها. والتقييم لكل وجه يتبع تعثّرك.").font(font(14)).foregroundStyle(theme.secondaryInk)
                         }
                         ForEach(QuranLearningMethod.allCases.filter { state.availableMethods[$0.rawValue] != nil }, id: \.rawValue) { method in
                             Button {

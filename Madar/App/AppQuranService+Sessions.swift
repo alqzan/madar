@@ -514,7 +514,7 @@ extension AppQuranService {
             let pageSlips = draft.mistakes.filter { $0.kind == .mistake && pageIDs.contains($0.key.ayahID) }.count
             let slipLine = pageSlips == 0 ? "بلا تعثّر" : pageSlips == 1 ? "تعثّرت مرة" : pageSlips == 2 ? "تعثّرت مرتين" : "تعثّرت " + numerals.string(pageSlips) + (pageSlips <= 10 ? " مرات" : " مرة")
             let caption = draft.kind == .free && !canGrade ? "قراءة فقط؛ هذا الوجه غير مكتمل في صدرك" : stage == .grading ? slipLine + "؛ اضغط كلمة أخطأت فيها لتسجّلها أو تلغيها"
-                : revealedCount > 0 ? progressLine + "؛ اضغط كلمة أخطأت فيها" : quick ? "وجه متقن؛ سمّعه كله ثم اكشفه مرة واحدة" : far ? "وجه بعُد عهدك به؛ خذه آية آية" : "اسحب جانبًا لتكشف الآية التالية"
+                : revealedCount > 0 ? progressLine + "؛ اضغط كلمة أخطأت فيها" : quick ? "وجه متقن؛ سمّعه كله ثم اكشفه مرة واحدة" : far ? "وجه بعُد عهدك به؛ خذه آية آية" : "اسحب جانبًا لتكشف الآية التالية، وأمسك آية لتلمحها"
             state.coach = QuranUICoach(activeAyahID: next?.id ?? currentAyahs.last?.id ?? draft.ayahID, activeAyahNumber: numerals.string(next?.ayahNumber ?? 0),
                 plannedAyahs: ids, revealedAyahs: revealed, repetition: 0, target: 0, bridge: false, method: "continuous", stageTitle: stage == .grading ? "تقييمك" : "المراجعة المستورة",
                 pageProgress: "المقطع " + numerals.string(sectionIndex + 1) + " من " + numerals.string(sections.count), caption: caption, pages: orderedPages, referenceText: nil,

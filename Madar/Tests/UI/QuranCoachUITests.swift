@@ -6,8 +6,7 @@ import XCTest
         let app = XCUIApplication()
         app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-15T15:00:00+03:00", "MADAR_UI_QURAN_FIXTURE": "home"]
         app.launch()
-        XCTAssertTrue(app.buttons["quran-begin"].waitForExistence(timeout: 20), app.debugDescription)
-        app.buttons["quran-begin"].tap()
+        tapBegin(app)
         let toCoach = app.buttons["quran-readgrade-to-coach"]
         XCTAssertTrue(toCoach.waitForExistence(timeout: 15), app.debugDescription); toCoach.tap()
         let advance = app.buttons["quran-session-advance"]
@@ -66,8 +65,7 @@ import XCTest
         let app = XCUIApplication()
         app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-15T15:00:00+03:00", "MADAR_UI_QURAN_FIXTURE": "home"]
         app.launch()
-        XCTAssertTrue(app.buttons["quran-begin"].waitForExistence(timeout: 20), app.debugDescription)
-        app.buttons["quran-begin"].tap()
+        tapBegin(app)
         let advance = app.buttons["quran-session-advance"]
         XCTAssertTrue(advance.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "اقرأ ثم قيّم")).firstMatch.waitForExistence(timeout: 10), app.debugDescription)
@@ -103,5 +101,13 @@ import XCTest
     }
     private func attach(_ app: XCUIApplication, _ name: String) {
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = name; shot.lifetime = .keepAlways; add(shot)
+    }
+    /// «ابدأ» can sit under the floating tab bar at the end of the home: scroll it above the bar before tapping.
+    private func tapBegin(_ app: XCUIApplication) {
+        let begin = app.buttons["quran-begin"]
+        XCTAssertTrue(begin.waitForExistence(timeout: 20), app.debugDescription)
+        let bar = app.tabBars.firstMatch
+        for _ in 0..<4 where bar.exists && begin.frame.maxY > bar.frame.minY - 4 { app.swipeUp(velocity: .slow) }
+        begin.tap()
     }
 }

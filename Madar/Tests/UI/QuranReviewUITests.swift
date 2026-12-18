@@ -150,6 +150,26 @@ import XCTest
         XCTAssertTrue(app.buttons["quran-coach-grade-mastered"].isSelected)
         app.terminate()
     }
+    /// Owner 18 Dec 2026: holding a covered ayah peeks under the cover; the peek counts as one slip, which the grade then shows.
+    func testHoldingACoveredAyahPeeksAndCountsAsASlip() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-16T15:00:00+03:00", "MADAR_UI_QURAN_FIXTURE": "home"]
+        app.launch()
+        tapBegin(app)
+        let advance = app.buttons["quran-session-advance"]
+        let whole = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true AND label == %@", "سمّعته كاملًا"), object: advance)
+        XCTAssertEqual(XCTWaiter.wait(for: [whole], timeout: 15), .completed, app.debugDescription)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42)).press(forDuration: 1.2)
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: advance)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed)
+        advance.tap()
+        let stage = app.staticTexts["quran-session-stage"]
+        let slipped = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "تعثّرت مرة"), object: stage)
+        XCTAssertEqual(XCTWaiter.wait(for: [slipped], timeout: 10), .completed, stage.label)
+        XCTAssertTrue(app.buttons["quran-coach-grade-good"].isSelected)
+        app.terminate()
+    }
     /// Owner 20 Oct: a finger dragged down the covered page uncovers every ayah it crosses, no button needed.
     func testDraggingAcrossTheCoveredPageRevealsAyahs() throws {
         continueAfterFailure = false

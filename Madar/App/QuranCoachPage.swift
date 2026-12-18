@@ -16,6 +16,8 @@ struct QuranCoachPage: View {
     let reveal: (Int) -> Void
     /// Long press on a hidden word records a slip on that exact word (§7.4 MistakeEvent.wordIndex).
     var markWord: ((Int, Int) -> Void)? = nil
+    /// Review: holding a covered ayah shows it while the finger stays down; the peek is reported once as a slip on that ayah.
+    var peek: ((Int) -> Void)? = nil
     var readingTap: (() -> Void)? = nil
     /// Owner's MedinaOld reference: ornament only; the verified edition stays intact.
     var medinaStyle = false
@@ -64,7 +66,7 @@ struct QuranCoachPage: View {
                 }
                 QuranCoachTextCanvas(
                     page: page, coach: coach, stage: stage, ink: UIColor(theme.color("mushafInk")),
-                    tint: UIColor(theme.color("hifzTint")), reveal: reveal, markWord: markWord, readingTap: readingTap,
+                    tint: UIColor(theme.color("hifzTint")), reveal: reveal, markWord: markWord, peek: peek, readingTap: readingTap,
                     mark: UIColor(theme.color("due")), sealInk: UIColor(theme.color(medinaStyle ? "reviewText" : "hifzText")),
                     sealTint: UIColor(theme.color("reviewTint")), medinaStyle: medinaStyle,
                     gold: UIColor(theme.color("gold")), paper: UIColor(theme.color("mushafPaper")),
@@ -137,6 +139,7 @@ private struct QuranCoachTextCanvas: UIViewRepresentable {
     let tint: UIColor
     let reveal: (Int) -> Void
     var markWord: ((Int, Int) -> Void)? = nil
+    var peek: ((Int) -> Void)? = nil
     var readingTap: (() -> Void)? = nil
     var mark: UIColor = .red
     var blurredWordsOnly = false
@@ -150,7 +153,7 @@ private struct QuranCoachTextCanvas: UIViewRepresentable {
     func makeUIView(context: Context) -> QuranCoachTextView { QuranCoachTextView() }
     func updateUIView(_ view: QuranCoachTextView, context: Context) {
         view.page = page; view.coach = coach; view.stage = stage; view.ink = ink; view.tint = tint;
-        view.reveal = reveal; view.markWord = markWord; view.readingTap = readingTap; view.mark = mark;
+        view.reveal = reveal; view.markWord = markWord; view.peek = peek; view.readingTap = readingTap; view.mark = mark;
         view.blurredWordsOnly = blurredWordsOnly; view.sealInk = sealInk; view.sealTint = sealTint
         view.medinaStyle = medinaStyle; view.gold = gold; view.paper = paper
         view.selectedAyah = selectedAyah; view.ayahPress = ayahPress
@@ -166,6 +169,9 @@ private final class QuranCoachTextView: UIView {
     var tint = UIColor.clear
     var reveal: ((Int) -> Void)?
     var markWord: ((Int, Int) -> Void)?
+    var peek: ((Int) -> Void)?
+    /// The covered ayah shown while a finger holds it (review only); nothing is stored.
+    private var peekAyah: Int? { didSet { if peekAyah != oldValue { setNeedsDisplay() } } }
     var readingTap: (() -> Void)?
     var mark = UIColor.red
     var blurredWordsOnly = false
@@ -205,7 +211,7 @@ private final class QuranCoachTextView: UIView {
         func visibility(_ word: QuranUIWord, firstInLine: Bool) -> Bool {
             let planned = coach.plannedAyahs.contains(word.ayahID)
             let active = coach.bridge ? planned : word.ayahID == coach.activeAyahID
-            let revealed = coach.revealedAyahs.contains(word.ayahID)
+            let revealed = coach.revealedAyahs.contains(word.ayahID) || (planned && word.ayahID == peekAyah)
             if blurredWordsOnly { return planned && !revealed && word.index != nil }
             guard planned, !coach.bridge, !revealed else { return true }
             if coach.review && stage == .review { return word.index == nil }
@@ -431,7 +437,23 @@ private final class QuranCoachTextView: UIView {
             ayahPress(hit.1)
             return
         }
-        guard gesture.state == .began, let coach, !coach.bridge, stage == .covered || (coach.review && stage == .review)
+        // Owner 18 Dec 2026: in review a long press peeks under the cover, like lifting the hand off a line; the words
+        // hide again when the finger lifts. Slips on words are logged by tapping them once they are uncovered.
+        if let coach, coach.review, stage == .review, !coach.bridge {
+            switch gesture.state {
+            case .began:
+                guard let hit = hits.first(where: { $0.0.contains(gesture.location(in: self)) }), coach.plannedAyahs.contains(hit.1),
+                      !coach.revealedAyahs.contains(hit.1) else { return }
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                peekAyah = hit.1
+                peek?(hit.1)
+                UIAccessibility.post(notification: .announcement, argument: "تلقين؛ سُجّل تعثّر في هذه الآية")
+            case .ended, .cancelled, .failed: peekAyah = nil
+            default: break
+            }
+            return
+        }
+        guard gesture.state == .began, let coach, !coach.bridge, stage == .covered
         else { return }
         let point = gesture.location(in: self)
         guard let hit = hits.first(where: { $0.0.contains(point) }), let word = hit.2,
