@@ -171,6 +171,8 @@ enum QuranUISessionAction: Sendable {
     case advance
     case reveal(ayahID: Int, wordIndex: Int?)
     case mistake(ayahID: Int, wordIndex: Int?)
+    /// Removes a slip logged by mistake in this session (owner, 18 Dec 2026: logging mistakes must be easy to correct).
+    case clearMistake(ayahID: Int, wordIndex: Int?)
     case chooseAnswer(String)
     case grade(page: Int, grade: QuranUIGrade)
     case changeMethod(String)

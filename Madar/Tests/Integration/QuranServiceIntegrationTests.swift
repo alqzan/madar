@@ -347,6 +347,33 @@ import MadarQuran
         let events = try ModelContext(app.container).fetch(FetchDescriptor<MistakeEvent>()).filter { $0.deletedAt == nil && $0.kind == "mistake" }
         XCTAssertEqual(events.map(\.ayahId), [8]); XCTAssertEqual(events.map(\.wordIndex), [nil])
     }
+    /// Owner 18 Dec 2026: a slip is logged on a word of the uncovered page while grading (where the reciter compares),
+    /// the suggested grade follows it, and it can be taken back; a grade the reciter chose is never overwritten.
+    func testSlipOnTheGradedPageMovesTheSuggestedGradeAndCanBeTakenBack() async throws {
+        let (app, service, root) = try fixture(); defer { try? FileManager.default.removeItem(at: root) }
+        try await seedTwoPages(service)
+        let review = AppQuranService(session: app, clock: service.clock)
+        let state = try await review.start(kind: .review, stepID: nil, range: nil, rakaat: nil, spotID: nil)
+        XCTAssertEqual(state.page?.page, 2)
+        guard case .active(let grading) = try await review.session(draftID: state.id, action: .advance) else { return XCTFail("Recited page opens its grade") }
+        XCTAssertEqual(grading.stage, .grading); XCTAssertEqual(grading.grades.first?.grade, .mastered)
+        XCTAssertTrue(grading.coach?.caption.contains("بلا تعثّر") == true, grading.coach?.caption ?? "")
+        guard case .active(let slipped) = try await review.session(draftID: state.id, action: .mistake(ayahID: 9, wordIndex: 1)) else { return XCTFail("A slip keeps the draft") }
+        XCTAssertEqual(slipped.grades.first?.grade, .good, "the suggestion follows the slip")
+        XCTAssertEqual(slipped.coach?.flaggedWords, [QuranUICoach.wordKey(9, 1)])
+        XCTAssertTrue(slipped.coach?.caption.contains("تعثّرت مرة") == true, slipped.coach?.caption ?? "")
+        guard case .active(let cleared) = try await review.session(draftID: state.id, action: .clearMistake(ayahID: 9, wordIndex: 1)) else { return XCTFail("Taking a slip back keeps the draft") }
+        XCTAssertEqual(cleared.grades.first?.grade, .mastered)
+        XCTAssertEqual(cleared.coach?.flaggedWords, [])
+        XCTAssertTrue(try review.savedDraft(state.id).draft.mistakes.isEmpty)
+        // A grade chosen by hand stays when a slip is added afterwards.
+        _ = try await review.session(draftID: state.id, action: .grade(page: 2, grade: .needs))
+        guard case .active(let kept) = try await review.session(draftID: state.id, action: .mistake(ayahID: 9, wordIndex: 2)) else { return XCTFail("A slip keeps the draft") }
+        XCTAssertEqual(kept.grades.first?.grade, .needs)
+        _ = try await review.session(draftID: state.id, action: .commitPartial)
+        let events = try ModelContext(app.container).fetch(FetchDescriptor<MistakeEvent>()).filter { $0.deletedAt == nil && $0.kind == "mistake" }
+        XCTAssertEqual(events.map(\.ayahId), [9]); XCTAssertEqual(events.map(\.wordIndex), [2])
+    }
     private func seedTwoPages(_ service: AppQuranService) async throws {
         try await service.perform(.savePlan(QuranUIPlanInput(startAyah: 1, unit: .page, amount: 2, rhythm: .balanced, restDay: "none", missPolicy: "ask")))
         let start = try await service.start(kind: .hifz, stepID: nil, range: nil, rakaat: nil, spotID: nil)

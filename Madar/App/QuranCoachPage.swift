@@ -323,6 +323,12 @@ private final class QuranCoachTextView: UIView {
                     UIBezierPath(roundedRect: lit.intersection(bounds.insetBy(dx: -2, dy: 0)), cornerRadius: 7).fill()
                 }
             }
+            // Owner 18 Dec 2026: a word with a logged slip is marked so it is seen at a glance (it was a 5 pt dot).
+            for (index, word) in row.words.enumerated() where shown[index] {
+                guard let wordIndex = word.index, coach.flaggedWords.contains(QuranUICoach.wordKey(word.ayahID, wordIndex)) else { continue }
+                let box = CGRect(x: frames[index].minX - gap / 2, y: baseline - ascent, width: frames[index].width + gap, height: ascent + descent)
+                mark.withAlphaComponent(0.16).setFill(); UIBezierPath(roundedRect: box, cornerRadius: 6).fill()
+            }
             for (index, word) in row.words.enumerated() {
                 if shown[index] && word.index == nil && !blurredWordsOnly {
                     let image = CTLineGetImageBounds(wordLines[index], nil)
@@ -340,9 +346,10 @@ private final class QuranCoachTextView: UIView {
                 draw(wordLines[index], at: CGPoint(x: frames[index].minX, y: baseline), context: context)
                 if let wordIndex = word.index, coach.flaggedWords.contains(QuranUICoach.wordKey(word.ayahID, wordIndex))
                 {
-                    mark.setFill();
+                    mark.setFill()
                     UIBezierPath(
-                        ovalIn: CGRect(x: frames[index].midX - 2.5, y: baseline + descent * 0.4, width: 5, height: 5)
+                        roundedRect: CGRect(x: frames[index].minX + 2, y: baseline + descent * 0.35, width: max(4, frames[index].width - 4), height: 2.5),
+                        cornerRadius: 1.25
                     ).fill()
                 }
                 hits.append((frames[index].insetBy(dx: -gap / 2, dy: 0), word.ayahID, word.index))
@@ -372,9 +379,19 @@ private final class QuranCoachTextView: UIView {
     }
     @objc private func tap(_ gesture: UITapGestureRecognizer) {
         if let readingTap { readingTap(); return }
-        guard let coach, stage != .grading, !coach.bridge else { return }
+        guard let coach, !coach.bridge else { return }
         let point = gesture.location(in: self)
-        if let id = hits.first(where: { $0.0.contains(point) })?.1, coach.plannedAyahs.contains(id) { reveal?(id) }
+        guard let hit = hits.first(where: { $0.0.contains(point) }), coach.plannedAyahs.contains(hit.1) else { return }
+        // Owner 18 Dec 2026: in review, a word on an uncovered ayah (or on the page being graded) is tapped to log a slip
+        // on it, and tapped again to take it back; a covered ayah is still uncovered by a tap.
+        if coach.review, stage == .review || stage == .grading, coach.revealedAyahs.contains(hit.1) || stage == .grading {
+            guard let word = hit.2 else { return }
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            markWord?(hit.1, word)
+            return
+        }
+        guard stage != .grading else { return }
+        reveal?(hit.1)
     }
     private var dragRevealed: Set<Int> = []
     /// Sliding down the page reveals each covered planned ayah the finger passes over, once, in the order it was touched.

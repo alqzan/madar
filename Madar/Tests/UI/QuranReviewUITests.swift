@@ -6,8 +6,7 @@ import XCTest
         let app = XCUIApplication()
         app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-16T15:00:00+03:00", "MADAR_UI_QURAN_FIXTURE": "home"]
         app.launch()
-        XCTAssertTrue(app.buttons["quran-begin"].waitForExistence(timeout: 20), app.debugDescription)
-        app.buttons["quran-begin"].tap()
+        tapBegin(app)
         let advance = app.buttons["quran-session-advance"]
         XCTAssertTrue(advance.waitForExistence(timeout: 15), app.debugDescription)
         // The fixture's pages are mastered and recent, so each starts with one whole-page check.
@@ -63,7 +62,7 @@ import XCTest
         let app = XCUIApplication()
         app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-16T15:00:00+03:00", "MADAR_UI_QURAN_FIXTURE": "home"]
         app.launch()
-        let begin = app.buttons["quran-begin"]; XCTAssertTrue(begin.waitForExistence(timeout: 20), app.debugDescription); begin.tap()
+        tapBegin(app)
         XCTAssertTrue(app.buttons["quran-session-advance"].waitForExistence(timeout: 15), app.debugDescription)
         app.buttons["quran-session-full-page"].tap()
         app.buttons["quran-session-show-tools"].tap()
@@ -90,9 +89,7 @@ import XCTest
             "MADAR_UI_QURAN_AUTO_ADVANCE_HOLD_MS": "8000"
         ]
         app.launch()
-        let begin = app.buttons["quran-begin"]
-        XCTAssertTrue(begin.waitForExistence(timeout: 20), app.debugDescription)
-        begin.tap()
+        tapBegin(app)
         let advance = app.buttons["quran-session-advance"]
         XCTAssertTrue(advance.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertEqual(advance.label, "سمّعته كاملًا")
@@ -126,7 +123,7 @@ import XCTest
         let app = XCUIApplication()
         app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-16T15:00:00+03:00", "MADAR_UI_QURAN_FIXTURE": "home"]
         app.launch()
-        XCTAssertTrue(app.buttons["quran-begin"].waitForExistence(timeout: 20), app.debugDescription); app.buttons["quran-begin"].tap()
+        tapBegin(app)
         let advance = app.buttons["quran-session-advance"]
         let whole = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true AND label == %@", "سمّعته كاملًا"), object: advance)
         XCTAssertEqual(XCTWaiter.wait(for: [whole], timeout: 15), .completed, app.debugDescription)
@@ -135,6 +132,22 @@ import XCTest
         XCTAssertTrue(app.buttons["quran-coach-grade-mastered"].waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "اكشف ")).count, 0, "the whole page is uncovered")
         attach(app, "M2-V03-whole-graded-L")
+        // Owner 18 Dec 2026: on the uncovered page a tapped word logs a slip (the suggestion drops to «جيد»), a second tap takes it back.
+        let stage = app.staticTexts["quran-session-stage"]
+        XCTAssertTrue(stage.waitForExistence(timeout: 5)); XCTAssertTrue(stage.label.contains("بلا تعثّر"), stage.label)
+        let slipped = NSPredicate(format: "label CONTAINS %@", "تعثّرت مرة")
+        var point: XCUICoordinate?
+        for y in stride(from: 0.30, through: 0.62, by: 0.04) where point == nil {
+            let candidate = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y)); candidate.tap()
+            if XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: slipped, object: stage)], timeout: 2) == .completed { point = candidate }
+        }
+        XCTAssertNotNil(point, stage.label)
+        XCTAssertTrue(app.buttons["quran-coach-grade-good"].isSelected, "the suggested grade follows the slip")
+        attach(app, "Q-1218-slip-on-word-L")
+        point?.tap()
+        let cleared = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "بلا تعثّر"), object: stage)
+        XCTAssertEqual(XCTWaiter.wait(for: [cleared], timeout: 5), .completed, stage.label)
+        XCTAssertTrue(app.buttons["quran-coach-grade-mastered"].isSelected)
         app.terminate()
     }
     /// Owner 20 Oct: a finger dragged down the covered page uncovers every ayah it crosses, no button needed.
@@ -143,7 +156,7 @@ import XCTest
         let app = XCUIApplication()
         app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-16T15:00:00+03:00", "MADAR_UI_QURAN_FIXTURE": "home"]
         app.launch()
-        XCTAssertTrue(app.buttons["quran-begin"].waitForExistence(timeout: 20), app.debugDescription); app.buttons["quran-begin"].tap()
+        tapBegin(app)
         XCTAssertTrue(app.buttons["quran-session-advance"].waitForExistence(timeout: 15), app.debugDescription)
         let covered = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "اكشف "))
         let before = covered.count
@@ -169,10 +182,18 @@ import XCTest
         let app = XCUIApplication()
         app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "dark", "MADAR_UI_NOW": "2026-10-16T15:00:00+03:00", "MADAR_UI_QURAN_FIXTURE": "home"]
         app.launch()
-        XCTAssertTrue(app.buttons["quran-begin"].waitForExistence(timeout: 20)); app.buttons["quran-begin"].tap()
+        tapBegin(app)
         XCTAssertTrue(app.buttons["quran-session-full-page"].waitForExistence(timeout: 15)); app.buttons["quran-session-full-page"].tap()
         XCTAssertTrue(app.buttons["quran-session-show-tools"].waitForExistence(timeout: 5))
         attach(app, "M2-V03-full-page-dark-L")
         app.terminate()
+    }
+    /// «ابدأ» can sit under the floating tab bar at the end of the home: scroll it above the bar before tapping.
+    private func tapBegin(_ app: XCUIApplication) {
+        let begin = app.buttons["quran-begin"]
+        XCTAssertTrue(begin.waitForExistence(timeout: 20), app.debugDescription)
+        let bar = app.tabBars.firstMatch
+        for _ in 0..<4 where bar.exists && begin.frame.maxY > bar.frame.minY - 4 { app.swipeUp(velocity: .slow) }
+        begin.tap()
     }
 }

@@ -247,6 +247,10 @@ struct QuranHomeSessionFlow: View {
             case .mistake(let ayah, let word):
                 let queued = queuedMistakes.contains { if case .mistake(ayah, word) = $0 { true } else { false } }
                 if !queued { queuedMistakes.append(action) }
+            case .clearMistake(let ayah, let word):
+                // Marking and unmarking the same word while a save runs cancel out.
+                if let index = queuedMistakes.firstIndex(where: { if case .mistake(ayah, word) = $0 { true } else { false } }) { queuedMistakes.remove(at: index) }
+                else { queuedMistakes.append(action) }
             case .commit where !finishing, .commitPartial where !finishing, .discard where !finishing: queuedFinish = action
             default: break
             }
@@ -254,7 +258,7 @@ struct QuranHomeSessionFlow: View {
         }
         busy = true
         switch action { case .commit, .commitPartial, .discard: finishing = true; default: break }
-        switch action { case .reveal, .mistake: break; default: queuedReveals = []; queuedMistakes = [] }
+        switch action { case .reveal, .mistake, .clearMistake: break; default: queuedReveals = []; queuedMistakes = [] }
         Task { defer { busy = false; finishing = false; drainReveals() }; do { switch try await service.session(draftID: state.id, action: action) {
         case .active(let next): state = next; autoStep(after: action, next)
         case .completed(_, let reachedKhatm):

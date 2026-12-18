@@ -181,11 +181,20 @@ extension AppQuranService {
             if explicitMistake, draft.mistakes.contains(where: { $0.kind == .mistake && $0.key == QuranMistakeKey(ayahID: ayah, wordIndex: word) }) {
                 return .active(try await sessionState(value))
             }
-            if draft.coachStage == .blindRecitation && (draft.kind == .hifz || explicitMistake) {
+            // Owner 18 Dec 2026: a slip is also logged on the uncovered page while grading, where the reciter compares.
+            let logs = draft.coachStage == .blindRecitation ? (draft.kind == .hifz || explicitMistake) : (explicitMistake && draft.coachStage == .rating && value.method != "readGrade")
+            if logs {
                 let coverage = try snapshot().coverage
                 if draft.kind != .free || coverage.completedPages.contains(draft.page) {
-                    draft.mistakes.append(QuranDraftMistake(key: QuranMistakeKey(ayahID: ayah, wordIndex: word), at: clock(), kind: .mistake))
+                    try rescoringGrade(&draft, planned: planned, catalog: catalog) {
+                        $0.mistakes.append(QuranDraftMistake(key: QuranMistakeKey(ayahID: ayah, wordIndex: word), at: clock(), kind: .mistake))
+                    }
                 }
+            }
+        case .clearMistake(let ayah, let word):
+            guard planned.contains(ayah) else { throw QuranPlanError.invalidSession }
+            try rescoringGrade(&draft, planned: planned, catalog: catalog) {
+                $0.mistakes.removeAll { $0.kind == .mistake && $0.key == QuranMistakeKey(ayahID: ayah, wordIndex: word) }
             }
         case .chooseAnswer(let answer):
             guard draft.kind == .drill, ["pass", "fail"].contains(answer) else { throw QuranPlanError.invalidSession }
@@ -333,6 +342,21 @@ extension AppQuranService {
             _ = try? await session(draftID: started.id, action: .discard)
             throw error
         }
+    }
+    /// Changes the session's slips and, while the current page is being graded, keeps its suggested grade in step:
+    /// a grade the reciter left as suggested follows the new slip count; one they chose themselves is kept.
+    private func rescoringGrade(_ draft: inout QuranSessionDraft, planned: Set<Int>, catalog: QuranResourceCatalog,
+                                change: (inout QuranSessionDraft) -> Void) throws {
+        let ayahs = Set(catalog.ayahs(on: draft.page).map(\.id)).intersection(planned)
+        func suggestion(_ d: QuranSessionDraft) -> QuranReviewRating {
+            QuranMistakeEngine.gradeFromBlindSlips(d.mistakes.filter { $0.kind == .mistake && ayahs.contains($0.key.ayahID) }.count, ayatCount: ayahs.count)
+        }
+        let before = suggestion(draft)
+        change(&draft)
+        guard draft.coachStage == .rating, let index = draft.grades.firstIndex(where: { $0.page == draft.page }),
+              draft.grades[index].rating == before else { return }
+        let old = draft.grades[index]
+        draft.grades[index] = QuranDraftGrade(page: old.page, rating: suggestion(draft), isTest: old.isTest)
     }
     func sessionState(_ value: QuranDraftPayload) async throws -> QuranUISessionState {
         let draft = value.draft, catalog = try QuranResources.catalog()
@@ -485,8 +509,12 @@ extension AppQuranService {
             let record = try snapshot().pages.first { $0.page == draft.page }
             let far = record?.isFar == true, quick = canGrade && record.map { $0.grade == .mastered && !$0.isFar } == true
             let progressLine = "كشفت " + numerals.string(revealedCount) + " من " + numerals.string(currentAyahs.count)
-            let caption = draft.kind == .free && !canGrade ? "قراءة فقط؛ هذا الوجه غير مكتمل في صدرك" : stage == .grading ? "تقييم مقترح من تعثّرك؛ يمكنك تغييره"
-                : revealedCount > 0 ? progressLine : quick ? "وجه متقن؛ سمّعه كله ثم اكشفه مرة واحدة" : far ? "وجه بعُد عهدك به؛ خذه آية آية" : "اسحب جانبًا لتكشف الآية التالية"
+            // Owner 18 Dec 2026: the caption says where a slip is logged and how many this face has.
+            let pageIDs = Set(currentAyahs.map(\.id))
+            let pageSlips = draft.mistakes.filter { $0.kind == .mistake && pageIDs.contains($0.key.ayahID) }.count
+            let slipLine = pageSlips == 0 ? "بلا تعثّر" : pageSlips == 1 ? "تعثّرت مرة" : pageSlips == 2 ? "تعثّرت مرتين" : "تعثّرت " + numerals.string(pageSlips) + (pageSlips <= 10 ? " مرات" : " مرة")
+            let caption = draft.kind == .free && !canGrade ? "قراءة فقط؛ هذا الوجه غير مكتمل في صدرك" : stage == .grading ? slipLine + "؛ اضغط كلمة أخطأت فيها لتسجّلها أو تلغيها"
+                : revealedCount > 0 ? progressLine + "؛ اضغط كلمة أخطأت فيها" : quick ? "وجه متقن؛ سمّعه كله ثم اكشفه مرة واحدة" : far ? "وجه بعُد عهدك به؛ خذه آية آية" : "اسحب جانبًا لتكشف الآية التالية"
             state.coach = QuranUICoach(activeAyahID: next?.id ?? currentAyahs.last?.id ?? draft.ayahID, activeAyahNumber: numerals.string(next?.ayahNumber ?? 0),
                 plannedAyahs: ids, revealedAyahs: revealed, repetition: 0, target: 0, bridge: false, method: "continuous", stageTitle: stage == .grading ? "تقييمك" : "المراجعة المستورة",
                 pageProgress: "المقطع " + numerals.string(sectionIndex + 1) + " من " + numerals.string(sections.count), caption: caption, pages: orderedPages, referenceText: nil,

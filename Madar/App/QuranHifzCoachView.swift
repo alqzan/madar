@@ -49,7 +49,9 @@ struct QuranHifzCoachView: View {
                 paperPanel
             } else if let page = displayedBridgePage ?? state.page {
                 QuranCoachPage(page: page, coach: coach, stage: state.stage, reveal: { action(.reveal(ayahID: $0, wordIndex: nil)) },
-                    markWord: { action(.mistake(ayahID: $0, wordIndex: $1)) }, medinaStyle: true)
+                    markWord: { ayah, word in
+                        action(coach.flaggedWords.contains(QuranUICoach.wordKey(ayah, word)) ? .clearMistake(ayahID: ayah, wordIndex: word) : .mistake(ayahID: ayah, wordIndex: word))
+                    }, medinaStyle: true)
                     .allowsHitTesting(!fullPage).accessibilityHidden(fullPage)
                     .overlay {
                         if fullPage {
@@ -59,7 +61,7 @@ struct QuranHifzCoachView: View {
                         }
                     }
                     .overlay(alignment: .bottom) {
-                        if !fullPage && state.stage != .grading {
+                        if !fullPage && (state.stage != .grading || coach.review) {
                         Text(coach.caption).font(font(12, bold: true)).multilineTextAlignment(.center)
                             .foregroundStyle(theme.onAccent).padding(.horizontal, 15).padding(.vertical, 10)
                             .background(theme.accent, in: Capsule()).padding(.horizontal, 22).offset(y: 8)
@@ -271,11 +273,18 @@ struct QuranHifzCoachView: View {
                     .frame(maxWidth: .infinity, minHeight: 52).foregroundStyle(theme.onAccent)
                     .background(theme.accent, in: Capsule())
             }.buttonStyle(.madarPlain).accessibilityIdentifier("quran-session-advance")
-            Button { action(coach.review ? .mistake(ayahID: coach.activeAyahID, wordIndex: nil) : .reveal(ayahID: coach.activeAyahID, wordIndex: nil)) } label: {
-                Image(systemName: coach.review ? "flag" : "chevron.forward.2").font(.system(size: 18)).frame(width: 48, height: 48)
-                    .background(theme.color("track").opacity(0.4), in: Circle())
-            }.buttonStyle(.madarPlain).accessibilityLabel(coach.review ? "تعثّرت" : "تلقين الآية").accessibilityIdentifier("quran-session-hint")
-                .disabled(coach.bridge || state.stage == .grading || (coach.review && coach.flaggedAyahs.contains(coach.activeAyahID)))
+            // Owner 18 Dec 2026: «تعثّرت» is taken back by a second tap.
+            let slipped = coach.review && coach.flaggedAyahs.contains(coach.activeAyahID)
+            Button {
+                if !coach.review { action(.reveal(ayahID: coach.activeAyahID, wordIndex: nil)) }
+                else { action(slipped ? .clearMistake(ayahID: coach.activeAyahID, wordIndex: nil) : .mistake(ayahID: coach.activeAyahID, wordIndex: nil)) }
+            } label: {
+                Image(systemName: coach.review ? (slipped ? "flag.fill" : "flag") : "chevron.forward.2").font(.system(size: 18)).frame(width: 48, height: 48)
+                    .foregroundStyle(slipped ? theme.color("dueText") : theme.ink)
+                    .background(slipped ? theme.color("due").opacity(0.16) : theme.color("track").opacity(0.4), in: Circle())
+            }.buttonStyle(.madarPlain).accessibilityLabel(coach.review ? (slipped ? "ألغِ التعثّر" : "تعثّرت") : "تلقين الآية").accessibilityIdentifier("quran-session-hint")
+                .sensoryFeedback(.impact(weight: .light), trigger: slipped)
+                .disabled(coach.bridge || state.stage == .grading)
         }.padding(8).background(theme.surface, in: Capsule()).disabled(busy)
     }
 
@@ -399,7 +408,7 @@ struct QuranHifzCoachView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("أين تعثّرت؟").font(.custom("Amiri-Bold", size: 25, relativeTo: .title2))
-                Text("اختر رقم الآية في الوجه الذي تسمّعه.").font(font(14)).foregroundStyle(theme.secondaryInk)
+                Text("اختر رقم الآية في الوجه الذي تسمّعه، واضغطه مرة أخرى لإلغائه.").font(font(14)).foregroundStyle(theme.secondaryInk)
                 ForEach(surahs, id: \.self) { surah in
                     let group = records.filter { $0.surahID == surah }
                     VStack(alignment: .leading, spacing: 8) {
@@ -407,7 +416,7 @@ struct QuranHifzCoachView: View {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 60), spacing: 8)], spacing: 8) {
                             ForEach(group, id: \.id) { record in
                                 let marked = coach.slipAyahs.contains(record.id)
-                                Button { action(.mistake(ayahID: record.id, wordIndex: nil)) } label: {
+                                Button { action(marked ? .clearMistake(ayahID: record.id, wordIndex: nil) : .mistake(ayahID: record.id, wordIndex: nil)) } label: {
                                     HStack(spacing: 4) {
                                         if marked { Image(systemName: "flag.fill").font(.system(size: 11)) }
                                         Text(digits.string(record.ayahNumber)).font(font(16, bold: true))
