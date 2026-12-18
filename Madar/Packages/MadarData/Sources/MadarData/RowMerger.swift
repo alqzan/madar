@@ -104,25 +104,26 @@ private struct DictionarySpec: Decodable { let models: [ModelDefinition]; let re
             for name in spec.reconcileOrder {
                 guard let definition = spec.models.first(where: { $0.name == name }) else { continue }
                 let candidates = rows.indices.filter { rows[$0].model == name && rows[$0].fields["mergedInto"] == .null }
-                var groups: [[Int]] = []
                 // Union applicable natural keys and id. Includes tombstones.
                 // Keys are encoded once per row; `owners` maps a key to the group ids holding it, so a candidate finds its
-                // groups without re-encoding every member's keys (the JSON encoding was the cost; the scan over group ids stays but is integer-only).
-                var groupIDs: [Int] = []   // parallel to `groups`
+                // groups without re-encoding every member's keys. Owner 18 Dec 2026 (Money hung and the app was killed): the
+                // candidate then scanned every group so far, so a store with thousands of bank messages spent ~20 s on the main
+                // thread at each launch and return. Groups are now looked up by id; a new group always takes the next id, so
+                // walking the ids in ascending order is the old array order and the result is the same.
+                var groupsByID: [Int: [Int]] = [:]
                 var owners: [String: Set<Int>] = [:]
                 var nextGroupID = 0
                 for index in candidates {
                     let keys = try logicalKeys(rows[index], definition: definition)
                     let touched = keys.reduce(into: Set<Int>()) { $0.formUnion(owners[$1] ?? []) }
-                    let matching = groups.indices.filter { touched.contains(groupIDs[$0]) }
                     var joined = [index], joinedKeys = keys
-                    for g in matching.reversed() { joined += groups.remove(at: g); groupIDs.remove(at: g) }
+                    for gid in touched.sorted(by: >) { if let members = groupsByID.removeValue(forKey: gid) { joined += members } }
                     for i in joined where i != index { joinedKeys.formUnion((try? logicalKeys(rows[i], definition: definition)) ?? []) }
                     let gid = nextGroupID; nextGroupID += 1
                     for key in joinedKeys { owners[key] = (owners[key] ?? []).subtracting(touched).union([gid]) }
-                    groups.append(joined); groupIDs.append(gid)
+                    groupsByID[gid] = joined
                 }
-                for group in groups where group.count > 1 {
+                for group in groupsByID.keys.sorted().map({ groupsByID[$0]! }) where group.count > 1 {
                     let ordered = group.sorted { newer(rows[$0], than: rows[$1]) }; let winnerIndex = ordered[0]
                     let duplicateRows = ordered.map { rows[$0] }
                     let barrier = duplicateRows.compactMap { maxOptional($0.deletedAt, $0.date("deletionBarrierAt")) }.max()

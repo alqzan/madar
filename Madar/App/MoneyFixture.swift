@@ -456,6 +456,12 @@ extension AppSession {
                 guard await executeFixtureCommand(.init(name: "money.pasteBankMessages", payload: .object(["messages": .array(batch)]), source: .app, issuedAt: prayerNow())) else { return }
                 bankCorpusImportedInputCount += batch.count
             }
+            // MADAR_UI_BANK_STALE=1: the rows look as if an older reader stored them, as on a phone after an update.
+            if environment["MADAR_UI_BANK_STALE"] == "1" {
+                let context = ModelContext(container)
+                for message in (try? context.fetch(FetchDescriptor<BankMessage>())) ?? [] { message.parseVersion = 1 }
+                try? context.save()
+            }
             try? reload()
         }
     }
