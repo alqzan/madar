@@ -600,7 +600,7 @@ public enum BankMessageParser {
         let (words, codes) = currencyTokens(exponents)
         let number = #"(-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|-?\d+(?:\.\d+)?)"#
         let pattern = label + #"(?:(\#(codes))\h*)?"# + number + #"(?:\h*(\#(codes))(?![A-Za-z]))?"#
-        guard let regex = try? NSRegularExpression(pattern: pattern),
+        guard let regex = BankRegexCache.regex(pattern),
               let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
               let amount = Range(match.range(at: 2), in: text) else { return nil }
         let rawCurrency = [1, 3].compactMap { Range(match.range(at: $0), in: text) }.first
@@ -628,7 +628,7 @@ public enum BankMessageParser {
         ]
         let masked = NSMutableString(string: text)
         for pattern in patterns {
-            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { continue }
+            guard let regex = BankRegexCache.regex(pattern, options: [.caseInsensitive]) else { continue }
             for match in regex.matches(in: masked as String, range: NSRange(location: 0, length: masked.length)).reversed() {
                 let digits = match.range(at: 1)
                 guard digits.location != NSNotFound else { continue }
@@ -665,7 +665,7 @@ public enum BankMessageParser {
         let number = numberBounds.before + numberPattern + numberBounds.after
         // Horizontal space only: a line break between a number and a currency name must never join two fields.
         let pattern = "(?:\(number)\\h*(\(codes))(?![A-Za-z]))|(?:(?<![A-Za-z])(\(codes))\\h*\(number))"
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return [] }
+        guard let regex = BankRegexCache.regex(pattern, options: [.caseInsensitive]) else { return [] }
         var scanned = maskingTails(text, codes: codes)
         // A «QR» that is not money is blanked (same length) and the text is scanned again, so «QR 50 ريال» still reads «50 ريال».
         for _ in 0..<6 {
@@ -780,7 +780,7 @@ public enum BankMessageParser {
 
     private static func labelRanges(in line: String, _ label: String) -> [Range<String.Index>] {
         if label.unicodeScalars.allSatisfy({ $0.isASCII }) {
-            guard let regex = try? NSRegularExpression(pattern: "(?<![A-Za-z])" + NSRegularExpression.escapedPattern(for: label) + "(?![A-Za-z])", options: [.caseInsensitive]) else { return [] }
+            guard let regex = BankRegexCache.regex("(?<![A-Za-z])" + NSRegularExpression.escapedPattern(for: label) + "(?![A-Za-z])", options: [.caseInsensitive]) else { return [] }
             let full = NSRange(line.startIndex..<line.endIndex, in: line)
             return regex.matches(in: line, range: full).compactMap { Range($0.range, in: line) }
         }
@@ -825,7 +825,7 @@ public enum BankMessageParser {
             let v = m.split(separator: "-").compactMap { Int($0) }
             if v.count == 3 { return noon(v[0], v[1], v[2]) }
         }
-        guard let regex = try? NSRegularExpression(pattern: #"(?<![\d/\\-])(\d{1,2})[/\\-](\d{1,2})[/\\-](\d{2,4})(?![\d])"#),
+        guard let regex = BankRegexCache.regex(#"(?<![\d/\\-])(\d{1,2})[/\\-](\d{1,2})[/\\-](\d{2,4})(?![\d])"#),
               let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return nil }
         let v = (1...3).compactMap { Range(match.range(at: $0), in: text).flatMap { Int(text[$0]) } }
         guard v.count == 3, let yearRange = Range(match.range(at: 3), in: text) else { return nil }
@@ -901,12 +901,12 @@ public enum BankMessageParser {
     }
 
     static func firstTwo(_ pattern: String, in text: String) -> (String, String)? {
-        guard let regex = try? NSRegularExpression(pattern: pattern), let m = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+        guard let regex = BankRegexCache.regex(pattern), let m = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
               m.numberOfRanges >= 3, let a = Range(m.range(at: 1), in: text), let b = Range(m.range(at: 2), in: text) else { return nil }
         return (String(text[a]), String(text[b]))
     }
     static func first(_ pattern: String, in text: String) -> String? {
-        guard let regex = try? NSRegularExpression(pattern: pattern), let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return nil }
+        guard let regex = BankRegexCache.regex(pattern), let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return nil }
         for i in 1..<match.numberOfRanges where match.range(at: i).location != NSNotFound {
             return Range(match.range(at: i), in: text).map { String(text[$0]) }
         }
@@ -931,7 +931,7 @@ public enum BankMessageParser {
         }
         func ints(_ match: NSTextCheckingResult, _ range: ClosedRange<Int>) -> [Int] { range.compactMap { Range(match.range(at: $0), in: text).flatMap { Int(text[$0]) } } }
         func find(_ pattern: String) -> NSTextCheckingResult? {
-            (try? NSRegularExpression(pattern: pattern))?.firstMatch(in: text, range: NSRange(text.startIndex..., in: text))
+            (BankRegexCache.regex(pattern))?.firstMatch(in: text, range: NSRange(text.startIndex..., in: text))
         }
         let sep = #"[/\\-]"#
         // 1. «yyyy-mm-dd hh:mm»
@@ -1015,7 +1015,7 @@ public enum BankMessageParser {
         guard let value = labelled(text, labels) else { return nil }
         let patterns = [#"(\d{4})-(\d{1,2})-(\d{1,2})"#, #"(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})"#]
         for (index, pattern) in patterns.enumerated() {
-            guard let regex = try? NSRegularExpression(pattern: pattern),
+            guard let regex = BankRegexCache.regex(pattern),
                   let match = regex.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) else { continue }
             let v = (1...3).compactMap { Range(match.range(at: $0), in: value).flatMap { Int(value[$0]) } }
             guard v.count == 3 else { continue }
@@ -1245,5 +1245,21 @@ public enum CardStatements {
         let sorted = closes.sorted(), days = sorted.suffix(2).map { calendar.component(.day, from: $0) }
         guard days[0] == days[1], let last = sorted.last else { return nil }
         return calendar.date(byAdding: .month, value: 1, to: last)
+    }
+}
+
+
+/// Compiled patterns, kept for the life of the process. Owner, 18 Dec 2026 (Money hung on open): reading 3,770 stored messages
+/// again compiled the same expressions for every message on the main thread. `NSRegularExpression` is safe to share for matching.
+enum BankRegexCache {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var compiled: [String: NSRegularExpression] = [:]
+    static func regex(_ pattern: String, options: NSRegularExpression.Options = []) -> NSRegularExpression? {
+        let key = String(options.rawValue) + "|" + pattern
+        lock.lock(); defer { lock.unlock() }
+        if let hit = compiled[key] { return hit }
+        guard let made = try? NSRegularExpression(pattern: pattern, options: options) else { return nil }
+        compiled[key] = made
+        return made
     }
 }

@@ -279,6 +279,9 @@ struct BahwLobbyView: View {
     private func askAboutTripIfNew() {
         guard scenePhase == .active, isFrontRoom, session.onboardingComplete, travelSheet == nil, attention == nil,
               !searchOpen, !drawerOpen, !arranging, travel.trip == nil, !travel.isManual(session) else { return }
+        // Back home, by the reading or by the phone's zone: forget what was asked so the next trip is asked about again.
+        let atHome = travel.locator.currentFix.map { !TravelRule.isAway(home: session.activePlace, current: $0.place, thresholdKm: travel.thresholdKm(session)) }
+        if atHome == true || (atHome == nil && TimeZone.current.identifier == session.activePlace.timeZone.identifier) { TravelRule.clearAsked() }
         #if DEBUG
         let environment = ProcessInfo.processInfo.environment
         if environment["MADAR_UI_STORE_ID"] != nil && environment["MADAR_UI_TRAVEL_ASK"] != "1" { return }

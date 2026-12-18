@@ -1121,8 +1121,13 @@ final class AppSession {
     func rereadStoredBankMessages() async {
         guard protectedDataAuthorized, !maintenanceInProgress else { return }
         let current = BankMessageParser.version
-        guard ((try? ModelContext(container).fetchCount(FetchDescriptor<BankMessage>(predicate: #Predicate { $0.parseVersion < current && $0.mergedInto == nil && $0.deletedAt == nil }))) ?? 0) > 0 else { return }
-        _ = try? await executeMoneyCommand("money.rereadStoredMessages")
+        // Batches of `MoneyCommandPayload.rereadBatchSize`; the screen moves between them (owner, 18 Dec 2026: Money hung on open).
+        while !Task.isCancelled, protectedDataAuthorized, !maintenanceInProgress,
+              ((try? ModelContext(container).fetchCount(FetchDescriptor<BankMessage>(predicate: #Predicate { $0.parseVersion < current && $0.mergedInto == nil && $0.deletedAt == nil }))) ?? 0) > 0 {
+            do { try await executeMoneyCommand("money.rereadStoredMessages") } catch { return }
+            // A short breath between batches so scrolling and taps are served while the re-read goes on.
+            try? await Task.sleep(for: .milliseconds(40))
+        }
     }
 
     /// The old-Madar move (item 24) and its DEBUG trial: one command through the bus without the per-command reload and

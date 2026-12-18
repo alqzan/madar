@@ -96,6 +96,28 @@ import MadarMoney
         #expect(try await f.run("money.rereadStoredMessages", [:]).status == .duplicate)
     }
 
+    /// Owner, 18 Dec 2026 (Money hung on open): the re-read runs in committed batches, so a killed app resumes instead of starting over.
+    @Test func rereadRunsInCommittedBatchesAndResumes() async throws {
+        let f = try ReadingFixture(); defer { f.clean() }; try await f.setup()
+        let batch = MoneyCommandPayload.rereadBatchSize, total = batch * 2 + 50
+        let seed = ModelContext(f.container)
+        for index in 0..<total {
+            let message = BankMessage(); message.text = "رسالة قديمة \(index)"; message.sender = "بنك"; message.parseVersion = 1
+            seed.insert(message)
+        }
+        try seed.save()
+        func stale() throws -> Int {
+            try ModelContext(f.container).fetch(FetchDescriptor<BankMessage>()).filter { $0.parseVersion < BankMessageParser.version }.count
+        }
+        let first = try await f.run("money.rereadStoredMessages", [:])
+        #expect(first.status == .applied, "\(first.status) \(first.reason ?? "")")
+        #expect(try stale() == total - batch, "one batch per command, committed")
+        #expect(try await f.run("money.rereadStoredMessages", [:]).status == .applied)
+        #expect(try await f.run("money.rereadStoredMessages", [:]).status == .applied)
+        #expect(try stale() == 0)
+        #expect(try await f.run("money.rereadStoredMessages", [:]).status == .duplicate)
+    }
+
     @Test func mismatchWaitsForReviewThenIsOneQuietReadingThatSettlesThroughReconcile() async throws {
         let f = try ReadingFixture(); defer { f.clean() }; try await f.setup()
         try await f.ingest(purchase)

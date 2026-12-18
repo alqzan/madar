@@ -154,7 +154,11 @@ private struct MoneyInverse: Codable { var v = 1; var before: [DataRecord]; var 
             // D8 (owner, 11 Nov 2026): one re-read of messages stored by an older reader. Only what the bank also printed and the
             // old reader did not keep is added; the amount, kind, dates, merchant, transactions and dues already made stay as they are.
             let current = BankMessageParser.version
-            let stale = try context.fetch(FetchDescriptor<BankMessage>(predicate: #Predicate { $0.parseVersion < current && $0.mergedInto == nil && $0.deletedAt == nil }))
+            // Owner, 18 Dec 2026 (Money hung on open): one batch per command, each committed with its version, so the main
+            // thread is free between batches and a killed app resumes where it stopped instead of starting the whole re-read again.
+            var staleDescriptor = FetchDescriptor<BankMessage>(predicate: #Predicate { $0.parseVersion < current && $0.mergedInto == nil && $0.deletedAt == nil })
+            staleDescriptor.fetchLimit = MoneyCommandPayload.rereadBatchSize
+            let stale = try context.fetch(staleDescriptor)
             guard !stale.isEmpty else { return .init(inverse: nil, duplicate: true) }
             let prayer = try PrayerRepository(context: context)
             let homeCurrency = try SettingsStore(context: context).value(for: "core.currency").string ?? "SAR"

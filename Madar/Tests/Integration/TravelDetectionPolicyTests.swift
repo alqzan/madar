@@ -33,6 +33,9 @@ import MadarPrayer
         XCTAssertTrue(TravelRule.zoneSuggestsTravel("Asia/Qatar", home: "Asia/Riyadh"), "same hour, other country's zone")
         XCTAssertFalse(TravelRule.zoneSuggestsTravel("Asia/Qatar", home: "Asia/Riyadh"), "asked once per zone")
         XCTAssertTrue(TravelRule.zoneSuggestsTravel("Asia/Dubai", home: "Asia/Riyadh"))
+        TravelRule.clearAsked()   // home again: the next trip to the same place is asked about anew
+        XCTAssertFalse(TravelRule.asked(near: doha, thresholdKm: 80))
+        XCTAssertTrue(TravelRule.zoneSuggestsTravel("Asia/Qatar", home: "Asia/Riyadh"))
         for key in ["prayer.travelAskedAt" + store, "prayer.travelAskedAt" + store + ".zone"] { UserDefaults.standard.removeObject(forKey: key) }
     }
 

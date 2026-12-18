@@ -237,6 +237,11 @@ enum TravelRule {
         UserDefaults.standard.set(current, forKey: key)
         return true
     }
+    /// Home again (a reading inside the home city, the phone back in the home zone, or a trip ended): the next trip is asked about anew.
+    static func clearAsked() {
+        UserDefaults.standard.removeObject(forKey: askedKey)
+        UserDefaults.standard.removeObject(forKey: askedKey + ".zone")
+    }
     static func markAsked(_ place: ActivePlace) { UserDefaults.standard.set("\(place.latitude),\(place.longitude)", forKey: askedKey) }
     static func decline(_ place: ActivePlace) { UserDefaults.standard.set("\(place.latitude),\(place.longitude)", forKey: declinedKey) }
     static func clearDecline() { UserDefaults.standard.removeObject(forKey: declinedKey) }

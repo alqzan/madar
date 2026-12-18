@@ -4,6 +4,8 @@ import Foundation
 /// The shared record bridge currently uses Double-backed JSON, so values beyond its exact integer
 /// range are refused explicitly before a stored amount can lose a minor unit.
 public enum MoneyCommandPayload {
+    /// How many stored bank messages one `money.rereadStoredMessages` reads again (one short transaction per batch).
+    public static let rereadBatchSize = 50
     public static let intakeName = "money.ingestBankMessage"
     public static let names: Set<String> = [intakeName, "money.pasteBankMessages", "money.logExpense",
         "money.confirmTransaction", "money.deleteTransaction", "money.saveAccount", "money.saveCard", "money.accruePlans", "money.setReserveGoal", "money.repayEnvelopeNow", "money.setEnvelopeSaving", "money.adoptRepayment",
