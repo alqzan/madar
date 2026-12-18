@@ -42,7 +42,6 @@ struct DiaryDayView: View {
     @State private var page: DiaryDisplayDay?
     @State private var photoViewer: DiaryPhotoViewerStart?
     @State private var didOpenInitialPhoto = false
-    @State private var photoStripToken = 0
     @State private var highlightedEntryID: UUID?
     @State private var highlightGeneration = 0
     @State private var failure: String?
@@ -221,8 +220,7 @@ struct DiaryDayView: View {
                         ScrollView {
                             LazyVStack(alignment: .leading, spacing: 0) {
                                 if let page, page.day == shownDay, canReadDiary {
-                                    // 10 Nov owner design: the day is one flow — the day's library photos on top, then every line, recording and attachment in the order it happened.
-                                    if travel == nil { dayPhotoStrip }
+                                    // Owner 18 Dec 2026: the day shows only its own photos (no library strip on top); every line, recording and attachment in the order it happened.
                                     let flow = page.lines
                                     let mediaByEntry = Dictionary(grouping: page.media, by: \.entryID)
                                     let runs = autoRuns(flow, mediaByEntry: mediaByEntry)
@@ -261,7 +259,8 @@ struct DiaryDayView: View {
                                         if let run = runs[line.id], run.texts.count >= 2, !expandedRuns.contains(run.id) {
                                             // 14 Nov owner (T10): what Madar wrote for a chapter is one faint line; a tap opens it.
                                             if run.first { autoRunSummary(run).id("diary-entry-" + line.id) }
-                                        } else if !hasAudio && !silent {
+                                        } else if !hasAudio && (!silent || corrections.active?.id == line.id) {
+                                            // Owner 18 Dec 2026: a photo's caption is written here, on the page; a photo without one shows its field only while captioning.
                                             lineRow(line, page: page, showsTime: visibleTimeLabels.contains(line.id)).id("diary-entry-" + line.id)
                                             if let run = runs[line.id], run.texts.count >= 2, run.last == line.id { collapseRunButton(run) }
                                         }
@@ -400,7 +399,7 @@ struct DiaryDayView: View {
                 }
             }
             .fullScreenCover(isPresented: $searchOpen) { DiarySearchView(app: app, onReturnToToday: { if let onReturnToToday { onReturnToToday() } else { selected = nil } }).environment(\.roomTheme, theme) }
-            .fullScreenCover(item: $photoViewer, onDismiss: { photoStripToken += 1 }) { start in
+            .fullScreenCover(item: $photoViewer) { start in
                 DiaryPhotoViewer(app: app, day: shownDay, load: { await refreshLines(); return viewerItems() }, selection: start.id).environment(\.roomTheme, theme)
             }
             .fullScreenCover(isPresented: $archiveOpen, onDismiss: {
@@ -741,16 +740,7 @@ struct DiaryDayView: View {
         }
         return content
     }
-    /// The day's photos from the library, on top of the flow: a tap adds one to the page, the rest stay a preview.
-    @ViewBuilder private var dayPhotoStrip: some View {
-        DiaryDayPhotos(app: app, day: shownDay) { asset in
-            guard let data = await DiaryPhotoLibrary.data(asset), let copy = await Task.detached(priority: .userInitiated, operation: { DiaryPhotoLibrary.smallCopy(of: data) }).value else { return false }
-            do { try await service.appendMedia(data: copy, kind: "photo", contentType: "image/jpeg", day: "today", writingDay: shownDay, assetID: asset.localIdentifier); await refreshLines(); return true }
-            catch { failure = madarUserMessage(error); return false }
-        } open: { asset in photoViewer = .init(id: "asset:" + asset.localIdentifier) }
-            .id(photoStripToken).padding(.leading, DiaryDayMetrics.contentLeading).padding(.trailing, 18).padding(.bottom, 10).accessibilityIdentifier("diary-day-photo-strip")
-    }
-    /// The day's photos for the viewer: those on the page in the order they happened, then the day's library photos not on any page.
+    /// The day's photos for the viewer: those on the page, in the order they happened.
     private func viewerItems() -> [DiaryViewerItem] {
         var items: [DiaryViewerItem] = []
         if let page {
@@ -764,11 +754,6 @@ struct DiaryDayView: View {
                !items.contains(where: { $0.mediaID == cover }) {
                 items.insert(.init(id: cover.uuidString, mediaID: cover, comment: "", data: photo.data), at: 0)
             }
-        }
-        guard travel == nil else { return items }
-        let linked = DiaryPhotoLibrary.linkedIDs(app)
-        for asset in DiaryPhotoLibrary.assets(on: shownDay, timeZone: app.activePlace.timeZone) where !linked.contains(asset.localIdentifier) {
-            items.append(.init(id: "asset:" + asset.localIdentifier, assetID: asset.localIdentifier, comment: ""))
         }
         return items
     }
@@ -990,7 +975,13 @@ struct DiaryDayView: View {
         }
         if !line.text.isEmpty { Button("انسخ", systemImage: "doc.on.doc") { UIPasteboard.general.string = line.text } }
         if page.editable.contains(line.id) {
-            Button("عدّل السطر", systemImage: "pencil") { editLine(line) }
+            // Owner 18 Dec 2026: a photo's caption is edited in its place on the page, never in a new page.
+            if page.media.contains(where: { $0.entryID == line.id && $0.kind == "photo" }), canCorrect(line, page: page) {
+                Button(line.text.isEmpty ? "علّق على الصورة" : "عدّل التعليق", systemImage: "text.bubble") { beginCorrection(line) }
+                    .accessibilityIdentifier("diary-photo-caption-inline")
+            } else {
+                Button("عدّل السطر", systemImage: "pencil") { editLine(line) }
+            }
         }
         if page.deletable.contains(line.id), let id = UUID(uuidString: line.id) {
             Button(role: .destructive) {

@@ -87,26 +87,6 @@ import UIKit
         app.buttons["diary-reading-close"].tap()
     }
 
-    /// Owner 12 Nov: every day shows its own library photos by default, not only today.
-    func testPastDayShowsItsLibraryPhotosAutomatically() throws {
-        try XCTSkipUnless(ProcessInfo.processInfo.environment["MADAR_TEST_PHOTOS_SEEDED"] == "1", "Requires the explicit synthetic simulator Photos fixture")
-        continueAfterFailure = false
-        let fixtureDay = syntheticPhotoDay()
-        let app = XCUIApplication()
-        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_DIARY_FIXTURE": "empty",
-            "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "\(syntheticPhotoDay(offset: 1))T15:00:00+03:00"]
-        app.launch()
-        XCTAssertTrue(app.diaryOpener.waitForExistence(timeout: 25), app.debugDescription)
-        app.openDiaryEditorFromHome()
-        let photos = app.buttons.matching(identifier: "diary-day-photo")
-        XCTAssertTrue(photos.firstMatch.waitForExistence(timeout: 15), "Today (\(syntheticPhotoDay(offset: 1))) shows its own photo")
-        XCTAssertEqual(photos.count, 1, "The later day should show exactly its own synthetic photo")
-        app.buttons["diary-editor-save"].tap()
-        // The «أمس» tab left on 14 Nov; the past day opens by its link.
-        app.open(URL(string: "madar://notes/day/\(fixtureDay)")!)
-        XCTAssertTrue(photos.firstMatch.waitForExistence(timeout: 10), "A past day shows its photo too: " + app.debugDescription)
-        XCTAssertEqual(photos.count, 1, "The earlier day should show exactly its own synthetic photo (\(fixtureDay))")
-    }
     func testClosingBlankEditorDoesNotRestoreAnEmptyDraft() throws {
         continueAfterFailure = false
         let app = XCUIApplication(); app.resetAuthorizationStatus(for: .microphone)

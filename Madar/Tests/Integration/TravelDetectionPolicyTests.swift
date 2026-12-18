@@ -19,6 +19,23 @@ import MadarPrayer
         super.tearDown()
     }
 
+    /// Owner, 18 Dec 2026: Qatar and back went unnoticed. Away from home the question is raised once per place; without a
+    /// reading, a phone in another zone (Qatar keeps Riyadh's hour but not its zone) is the sign, also once per zone.
+    func testTripQuestionIsRaisedOncePerPlaceAndOncePerZone() {
+        let store = ProcessInfo.processInfo.environment["MADAR_UI_STORE_ID"].map { "." + $0 } ?? ""
+        for key in ["prayer.travelAskedAt" + store, "prayer.travelAskedAt" + store + ".zone"] { UserDefaults.standard.removeObject(forKey: key) }
+        XCTAssertFalse(TravelRule.asked(near: doha, thresholdKm: 80))
+        TravelRule.markAsked(doha)
+        XCTAssertTrue(TravelRule.asked(near: doha, thresholdKm: 80), "Doha is not asked about twice")
+        XCTAssertFalse(TravelRule.asked(near: riyadh, thresholdKm: 80), "another place is still new")
+        XCTAssertFalse(TravelRule.zoneSuggestsTravel("Asia/Riyadh", home: "Asia/Riyadh"), "home zone is not travel")
+        XCTAssertFalse(TravelRule.zoneSuggestsTravel("GMT", home: "Asia/Riyadh"))
+        XCTAssertTrue(TravelRule.zoneSuggestsTravel("Asia/Qatar", home: "Asia/Riyadh"), "same hour, other country's zone")
+        XCTAssertFalse(TravelRule.zoneSuggestsTravel("Asia/Qatar", home: "Asia/Riyadh"), "asked once per zone")
+        XCTAssertTrue(TravelRule.zoneSuggestsTravel("Asia/Dubai", home: "Asia/Riyadh"))
+        for key in ["prayer.travelAskedAt" + store, "prayer.travelAskedAt" + store + ".zone"] { UserDefaults.standard.removeObject(forKey: key) }
+    }
+
     func testReadingOlderThanFiveMinutesIsNotCurrent() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         XCTAssertTrue(TravelReadingPolicy.isFresh(readingAt: now.addingTimeInterval(-60), now: now))

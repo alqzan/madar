@@ -15,7 +15,7 @@ import MadarDesign
 extension AppSession {
     func prepareDiaryHomeFixture(group: URL) throws {
         let env = ProcessInfo.processInfo.environment
-        guard let variant = env["MADAR_UI_DIARY_FIXTURE"], ["home", "empty", "echoes", "margin", "welcome", "restored", "today", "editor", "editBackground", "timelineGroups", "entryRoute", "return", "travel", "travelMonthBoundary", "travelClock", "letters", "lettersRoutes",  "periods", "audioOnlyYear", "photos", "lookback", "readingMedia"].contains(variant), let id = env["MADAR_UI_STORE_ID"],
+        guard let variant = env["MADAR_UI_DIARY_FIXTURE"], ["home", "photoMemories", "empty", "echoes", "margin", "welcome", "restored", "today", "editor", "editBackground", "timelineGroups", "entryRoute", "return", "travel", "travelMonthBoundary", "travelClock", "letters", "lettersRoutes",  "periods", "audioOnlyYear", "photos", "lookback", "readingMedia"].contains(variant), let id = env["MADAR_UI_STORE_ID"],
               group.lastPathComponent == id, group.deletingLastPathComponent().lastPathComponent == "UITestStores" else { return }
         selectedTab = "notes"
         let context = ModelContext(container)
@@ -182,6 +182,23 @@ extension AppSession {
             entry(today.adding(days: -2), "قبل يومين كتبت سطرًا واحدًا.", hour: 18)
             entry(today.adding(days: -1), "", hour: 12, audios: 1, owns: true)
             entry(today, "فقرة معها تسجيلان.", hour: 9, audios: 2)
+            try context.save(); return
+        }
+        if variant == "photoMemories" {
+            // Owner, 18 Dec 2026: «في مثل هذا اليوم» must keep a year that has photos and no words. 15 Oct 2025: an entry with two
+            // photos and no text; 15 Oct 2024: only a page cover photo.
+            let year = try GregorianDay(year: 2025, month: 10, day: 15)
+            let entry = Entry(); entry.dayKey = year.description; entry.eventAt = year.date(in: .riyadh).addingTimeInterval(11 * 3600)
+            entry.dayPolicy = "midnight@1"; entry.tzID = "Asia/Riyadh"; entry.source = "dayOne"
+            for n in 1...2 {
+                let media = Media(); media.kind = "photo"; media.contentType = "image/jpeg"; media.data = Self.diaryFixturePhoto(variant: n)
+                media.sizeBytes = media.data?.count ?? 0; context.insert(media); entry.attachmentMediaIDs.append(media.id)
+            }
+            context.insert(entry)
+            let older = try GregorianDay(year: 2024, month: 10, day: 15)
+            let cover = Media(); cover.kind = "photo"; cover.contentType = "image/jpeg"; cover.data = Self.diaryFixturePhoto(variant: 3)
+            cover.sizeBytes = cover.data?.count ?? 0; context.insert(cover)
+            let page = DayPage(); page.dayKey = older.description; page.photoMediaID = cover.id; context.insert(page)
             try context.save(); return
         }
         if variant == "audioOnlyYear" {

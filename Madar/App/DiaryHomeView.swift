@@ -441,12 +441,24 @@ struct DiaryHomeView: View {
                     // «منذ ذاك اليوم» (owner, 17 Dec 2026): what changed since that day, from the metrics the owner chose in «خصّص».
                     if !hidden("sinceThatDay") { DiarySinceRows(service: service, day: page.day) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
-                if let data = page.photo, !typeSize.isAccessibilitySize, !(isHero && heroMedia(page) != nil) {
+                if let data = page.photo, !typeSize.isAccessibilitySize, !(isHero && heroMedia(page) != nil), memoryPhotos(page, isHero: isHero).count < 2 {
                     DiaryDataThumbnail(data: data, maxPixel: 240) { image in
                         image.resizable().scaledToFill().frame(width: 72, height: 72).clipShape(.rect(cornerRadius: 12))
                     }.id(page.photoID?.uuidString ?? page.id).frame(width: 72, height: 72).accessibilityHidden(true)
                 }
             }
+                // Owner, 18 Dec 2026: a memory shows its photos, not one small corner of them.
+                if case let photos = memoryPhotos(page, isHero: isHero), photos.count >= 2 || (isHero && !photos.isEmpty) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(photos) { media in
+                                DiaryDataThumbnail(data: media.data, maxPixel: 360) { image in image.resizable().scaledToFill() }
+                                    .frame(width: 96, height: 96).clipShape(.rect(cornerRadius: 12)).accessibilityHidden(true)
+                            }
+                        }
+                    }.scrollClipDisabled().accessibilityElement().accessibilityLabel(service.attachmentSummary(photos))
+                        .accessibilityIdentifier("diary-memory-photos-" + page.day.description)
+                }
             }
             .padding(12).frame(maxWidth: .infinity, alignment: .leading)
             .background(theme.surface, in: .rect(cornerRadius: 16))
@@ -456,12 +468,22 @@ struct DiaryHomeView: View {
         .buttonStyle(.madarPressableTile)
         .accessibilityIdentifier("diary-year-" + page.day.description)
     }
+    /// The memory's photos with bytes on this device, the hero's own photo left out (it already shows large), at most six.
+    private func memoryPhotos(_ page: DiaryDisplayDay, isHero: Bool) -> [DiaryDisplayMedia] {
+        let hero = isHero ? heroMedia(page)?.id : nil
+        var photos = page.media.filter { $0.kind == "photo" && !$0.data.isEmpty && $0.id != hero }
+        if photos.isEmpty, hero == nil, let cover = page.photoID, let data = page.photo {
+            photos = [DiaryDisplayMedia(id: cover, entryID: "", kind: "photo", contentType: "image/jpeg", data: data, duration: nil)]
+        }
+        return Array(photos.prefix(6))
+    }
     /// Only the same date in earlier years, newest first; a year with neither words nor a photo is skipped.
     private func yearPages(_ snapshot: DiaryHomeSnapshot) -> [DiaryDisplayDay] {
         let exact = snapshot.selection.match == .gregorian || snapshot.selection.match == .hijri
         return !exact ? [] : snapshot.selection.days.compactMap { day in snapshot.days.first { $0.day == day } }
             .filter { $0.day < snapshot.today }
-            .filter { $0.hasSavedContent }
+            // Owner, 18 Dec 2026: a year with photos is a memory even when they are still in the shared iCloud copy.
+            .filter { $0.hasSavedContent || $0.media.contains { $0.contentType == "photo" && $0.availability == "waitingForCloud" } }
     }
     /// The owner's own words first; a room's line only when nothing was written that day.
     private func excerpt(_ page: DiaryDisplayDay) -> String? {

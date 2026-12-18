@@ -77,6 +77,19 @@ import XCTest
         XCTAssertTrue(app.staticTexts["١٥ أكتوبر ٢٠٢٥"].waitForExistence(timeout: 10), app.debugDescription)
     }
 
+    /// Owner, 18 Dec 2026: a year with photos and no words is still a memory, and it shows its photos.
+    func testPhotoOnlyYearsAreMemoriesWithTheirPhotos() throws {
+        continueAfterFailure = false
+        let app = launch("photoMemories")
+        let entryYear = app.buttons["diary-year-2025-10-15"], coverYear = app.buttons["diary-year-2024-10-15"]
+        for _ in 0..<6 where !entryYear.exists { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(entryYear.waitForExistence(timeout: 20), app.debugDescription)
+        for _ in 0..<4 where !coverYear.exists { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(coverYear.waitForExistence(timeout: 10), "A year with only a cover photo is a memory: " + app.debugDescription)
+        XCTAssertTrue(app.descendants(matching: .any)["diary-memory-photos-2025-10-15"].exists, "The two photos of that year show on its card: " + app.debugDescription)
+        capture(app, "diary-photo-memories-L")
+    }
+
     func testDockedWindowOpensTodayWithTheCursorAndIsRepeatable() throws {
         continueAfterFailure = false
         let app = launch("empty")

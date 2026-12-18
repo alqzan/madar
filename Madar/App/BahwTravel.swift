@@ -215,6 +215,29 @@ enum TravelRule {
         guard parts.count == 2, let other = try? ActivePlace(latitude: parts[0], longitude: parts[1], timeZoneID: place.timeZoneID) else { return false }
         return distanceKm(from: other, to: place) <= thresholdKm
     }
+    private static var askedKey: String {
+        #if DEBUG
+        if let store = ProcessInfo.processInfo.environment["MADAR_UI_STORE_ID"] { return "prayer.travelAskedAt." + store }
+        #endif
+        return "prayer.travelAskedAt"
+    }
+    /// The trip question was already raised on its own near this place (it is asked once per place, then waits in the pill).
+    static func asked(near place: ActivePlace, thresholdKm: Double) -> Bool {
+        guard let raw = UserDefaults.standard.string(forKey: askedKey) else { return false }
+        let parts = raw.split(separator: ",").compactMap { Double($0) }
+        guard parts.count == 2, let other = try? ActivePlace(latitude: parts[0], longitude: parts[1], timeZoneID: place.timeZoneID) else { return false }
+        return distanceKm(from: other, to: place) <= thresholdKm
+    }
+    /// The phone's zone is another place's (`Asia/Qatar` while home is `Asia/Riyadh`), asked once per zone. GMT/UTC and the
+    /// home zone never count.
+    static func zoneSuggestsTravel(_ current: String, home: String) -> Bool {
+        guard current != home, !current.isEmpty, !["GMT", "UTC"].contains(current) else { return false }
+        let key = askedKey + ".zone"
+        guard UserDefaults.standard.string(forKey: key) != current else { return false }
+        UserDefaults.standard.set(current, forKey: key)
+        return true
+    }
+    static func markAsked(_ place: ActivePlace) { UserDefaults.standard.set("\(place.latitude),\(place.longitude)", forKey: askedKey) }
     static func decline(_ place: ActivePlace) { UserDefaults.standard.set("\(place.latitude),\(place.longitude)", forKey: declinedKey) }
     static func clearDecline() { UserDefaults.standard.removeObject(forKey: declinedKey) }
 }

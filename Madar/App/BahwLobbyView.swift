@@ -231,6 +231,12 @@ struct BahwLobbyView: View {
         }
         .task { travel.refresh(session) }
         .onChange(of: session.string("core.travelMode")) { _, _ in travel.refresh(session) }
+        // Owner, 18 Dec 2026: a trip to Qatar and back went unnoticed; the only sign was a small pill. A fresh reading away from
+        // home now asks the trip question once for that place (no background tracking; «لا، أنا مقيم هنا» still silences it).
+        .onChange(of: travel.awayFix(session).map { "\($0.city)|\($0.country)" }) { _, key in
+            guard key != nil else { return }
+            askAboutTripIfNew()
+        }
         .sheet(isPresented: $searchOpen, onDismiss: {
             if let request = pendingSearchRequest {
                 pendingSearchRequest = nil
@@ -260,13 +266,33 @@ struct BahwLobbyView: View {
         // On opening, after the splash has settled: what waits (unlogged prayers, unsorted messages) appears once, never as a notification.
         .task { try? await Task.sleep(for: .seconds(1.4)); presentAttention(force: false) }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { travel.refresh(session); Task { try? await Task.sleep(for: .seconds(0.9)); presentAttention(force: false) } }
+            if phase == .active { travel.refresh(session); Task { try? await Task.sleep(for: .seconds(0.9)); presentAttention(force: false); askAboutTripIfNew() } }
         }
         .onChange(of: session.attentionRequest) { _, _ in presentAttention(force: true) }
         // FB-39: an app opened into another room (a widget, a notification) never showed what waits once the lobby came to the front.
         .onChange(of: session.selectedTab) { _, tab in
-            if tab == "foundation" { Task { try? await Task.sleep(for: .seconds(0.5)); presentAttention(force: false) } }
+            if tab == "foundation" { Task { try? await Task.sleep(for: .seconds(0.5)); presentAttention(force: false); askAboutTripIfNew() } }
         }
+    }
+
+    /// Asks «خارج مدينتك؟» on its own the first time the phone is read away from home at a place, when nothing else is on screen.
+    private func askAboutTripIfNew() {
+        guard scenePhase == .active, isFrontRoom, session.onboardingComplete, travelSheet == nil, attention == nil,
+              !searchOpen, !drawerOpen, !arranging, travel.trip == nil, !travel.isManual(session) else { return }
+        #if DEBUG
+        let environment = ProcessInfo.processInfo.environment
+        if environment["MADAR_UI_STORE_ID"] != nil && environment["MADAR_UI_TRAVEL_ASK"] != "1" { return }
+        #endif
+        if let fix = travel.awayFix(session) {
+            guard !TravelRule.asked(near: fix.place, thresholdKm: travel.thresholdKm(session)) else { return }
+            TravelRule.markAsked(fix.place)
+            travelSheet = .question(fix, max(0, TravelRule.distanceKm(from: session.activePlace, to: fix.place) - TravelRule.homeRadiusKm))
+            return
+        }
+        // Without a location reading (never allowed, or it failed), a phone clock in another country's zone is the sign:
+        // Qatar keeps Riyadh's hour but has its own zone. The sheet explains and offers the reading or a city by hand.
+        guard travel.locator.currentFix == nil, TravelRule.zoneSuggestsTravel(TimeZone.current.identifier, home: session.activePlace.timeZone.identifier) else { return }
+        travelSheet = .status
     }
 
     private func openTravel() {

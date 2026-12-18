@@ -32,9 +32,7 @@ struct DiaryHubView: View {
     @State private var searchOpen = false
     @State private var exportOpen = false
     @State private var bookOpen = false
-    @State private var photoDaysOpen = false
     /// The day chosen in the photo-days sheet opens once that sheet is gone, so two sheets never swap in one frame.
-    @State private var pendingPhotoDay: GregorianDay?
     @State private var failure: String?
     @State private var loadAttempt = 0
     @State private var injectedArchiveReadFailure = false
@@ -122,12 +120,6 @@ struct DiaryHubView: View {
                 // UI tests share one app's defaults across fresh stores: they always start on «السنين».
                 .onAppear { if initialTab == nil, !tabChosenByPerson, ProcessInfo.processInfo.environment["MADAR_UI_STORE_ID"] == nil { tab = savedView } }
             }.background(theme.background).foregroundStyle(theme.ink)
-                .sheet(isPresented: $photoDaysOpen, onDismiss: { if let day = pendingPhotoDay { pendingPhotoDay = nil; readerPhotoID = nil; reader = day } }) {
-                    if let archive {
-                        DiaryPhotoDaysSheet(app: app, written: Set(archive.days.filter(\.hasSavedContent).map(\.day)), today: archive.today) { day in pendingPhotoDay = day }
-                            .environment(\.roomTheme, theme)
-                    }
-                }
                 .fullScreenCover(isPresented: $bookOpen) { DiaryYearbookView(app: app).environment(\.roomTheme, theme) }
                 .fullScreenCover(isPresented: $exportOpen) { DiaryExportView(app: app).environment(\.roomTheme, theme) }
                 .fullScreenCover(isPresented: $searchOpen) { DiarySearchView(app: app, onReturnToToday: { onReturnToToday?(); dismiss() }).environment(\.roomTheme, theme) }
@@ -147,7 +139,6 @@ struct DiaryHubView: View {
                         // Shown once here, not under every tab (nothing to bind into a yearbook or export until a day is written).
                         ToolbarItem(placement: .topBarTrailing) {
                             Menu {
-                                Button { photoDaysOpen = true } label: { Label("استكشف أيامًا من صورك", systemImage: "photo.on.rectangle") }.accessibilityIdentifier("diary-photo-days")
                                 Button { surpriseMe() } label: { Label("فاجئني بيوم", systemImage: "shuffle") }.accessibilityIdentifier("diary-surprise")
                                 Button { bookOpen = true } label: { Label("كتاب السنة", systemImage: "book.closed") }.accessibilityIdentifier("diary-yearbook")
                                 Button { exportOpen = true } label: { Label("تصدير المذكرات", systemImage: "square.and.arrow.up") }.accessibilityIdentifier("diary-export")
@@ -185,7 +176,6 @@ struct DiaryHubView: View {
                     travelDays = []
                     reader = nil
                     bookOpen = false
-                    photoDaysOpen = false
                     exportOpen = false
                 }
                 .sheet(isPresented: Binding(get: { reader != nil }, set: { if !$0 { reader = nil; readerPhotoID = nil } }), onDismiss: {
