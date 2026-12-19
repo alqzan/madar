@@ -58,6 +58,12 @@ public struct QuranCoachProgress: Codable, Equatable, Sendable {
         default: break
         }
     }
+    /// Owner, 19 Dec 2026 («مرونة في كل شيء»): an ayah the reader already knows skips what is left of its learning steps and
+    /// moves to the next ayah, or to the covered recitation after the last one. Covered recitation and grading are never skipped.
+    public mutating func skipAyah(stage: inout HifzCoachStage, ayahID: inout Int, pageAyahs: [Int]) {
+        guard pageAyahs.contains(ayahID), [.repetition, .lineStarts, .promptedRecall].contains(stage) else { return }
+        nextAyah(stage: &stage, ayahID: &ayahID, pageAyahs: pageAyahs)
+    }
     private mutating func nextAyah(stage: inout HifzCoachStage, ayahID: inout Int, pageAyahs: [Int]) {
         repetitions = 0
         if let index = pageAyahs.firstIndex(of: ayahID), pageAyahs.indices.contains(index + 1) {

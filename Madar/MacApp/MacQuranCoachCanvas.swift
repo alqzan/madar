@@ -14,6 +14,8 @@ struct QuranCoachTextCanvas: View {
     let tint: NSColor
     let reveal: (Int) -> Void
     var markWord: ((Int, Int) -> Void)? = nil
+    /// Hold-to-peek is a touch gesture; the Mac click uncovers instead, so this stays unused here.
+    var peek: ((Int) -> Void)? = nil
     var readingTap: (() -> Void)? = nil
     var mark: NSColor = .red
     var blurredWordsOnly = false

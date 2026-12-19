@@ -173,6 +173,8 @@ enum QuranUISessionAction: Sendable {
     case mistake(ayahID: Int, wordIndex: Int?)
     /// Removes a slip logged by mistake in this session (owner, 18 Dec 2026: logging mistakes must be easy to correct).
     case clearMistake(ayahID: Int, wordIndex: Int?)
+    /// Hifz: «أحفظها» skips the rest of this ayah's learning steps (owner, 19 Dec 2026).
+    case skipAyah
     case chooseAnswer(String)
     case grade(page: Int, grade: QuranUIGrade)
     case changeMethod(String)

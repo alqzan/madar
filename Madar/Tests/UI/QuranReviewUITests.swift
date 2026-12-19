@@ -150,6 +150,26 @@ import XCTest
         XCTAssertTrue(app.buttons["quran-coach-grade-mastered"].isSelected)
         app.terminate()
     }
+    /// Owner 19 Dec 2026: a review is not all or nothing; after any graded face «اكتفِ هنا» records it and the rest stays due.
+    func testReviewStopsAfterTheFirstGradedFace() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-16T15:00:00+03:00", "MADAR_UI_QURAN_FIXTURE": "home"]
+        app.launch()
+        tapBegin(app)
+        let advance = app.buttons["quran-session-advance"]
+        XCTAssertTrue(advance.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertFalse(app.buttons["quran-review-stop-here"].exists, "nothing graded yet")
+        advance.tap()
+        let stop = app.buttons["quran-review-stop-here"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(stop.label.contains("هذا الوجه"), stop.label)
+        attach(app, "Q-1219-review-stop-here-L")
+        stop.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["quran-home"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(advance.exists, "the session closed")
+        app.terminate()
+    }
     /// Owner 18 Dec 2026: holding a covered ayah peeks under the cover; the peek counts as one slip, which the grade then shows.
     func testHoldingACoveredAyahPeeksAndCountsAsASlip() throws {
         continueAfterFailure = false

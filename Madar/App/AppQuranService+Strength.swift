@@ -39,7 +39,7 @@ extension AppQuranService {
         let (snapshots, catalog, _) = try await snapshotsOffMain(at: clock(), hifzLevels: [nil])
         try Task.checkCancellation()
         guard let snapshot = snapshots.first else { throw DataError.invalidValue("Quran strength snapshot") }
-        guard !app.maintenanceInProgress, app.storeGeneration == generation, app.container === container else {
+        guard !app.storeReadsBlocked, app.storeGeneration == generation, app.container === container else {
             throw CancellationError()
         }
         let projectionTask = Task.detached(priority: .userInitiated) {
@@ -51,7 +51,7 @@ extension AppQuranService {
             projectionTask.cancel()
         }
         try Task.checkCancellation()
-        guard !app.maintenanceInProgress, app.storeGeneration == generation, app.container === container else {
+        guard !app.storeReadsBlocked, app.storeGeneration == generation, app.container === container else {
             throw CancellationError()
         }
 

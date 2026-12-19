@@ -212,7 +212,7 @@ struct QuranHomeView: View {
         .environment(\.roomTheme, theme)
         .accessibilityIdentifier("quran-home")
         .task(id: roomVisit) { run(refresh: true) { try await refresh() } }
-        .onChange(of: service.app.maintenanceInProgress) { _, busyStore in
+        .onChange(of: service.app.storeReadsBlocked) { _, busyStore in
             guard !busyStore, refreshAfterMaintenance else { return }
             refreshAfterMaintenance = false
             run(refresh: true) { try await refresh() }
@@ -572,66 +572,81 @@ struct QuranHomeView: View {
         return service.numerals.string(steps.filter(\.completed).count) + "/" + service.numerals.string(steps.count)
     }
     private func stepRow(_ step: QuranUIStep, color: Color) -> some View {
-        HStack(spacing: 10) {
+        let inHand = step.id == next?.id
+        return HStack(alignment: .top, spacing: 10) {
             ZStack {
                 Circle().fill(theme.surface).frame(width: 16, height: 16)
                     .overlay { Circle().stroke(theme.color("track"), lineWidth: 2) }
-                if step.id == next?.id { Circle().stroke(color.opacity(0.7), lineWidth: 2).frame(width: 18, height: 18) }
-            }.frame(width: 20, height: 72).accessibilityHidden(true)
-            HStack(spacing: 10) {
-            Button { detail = .step(step) } label: {
-                HStack(spacing: 10) {
-                    Text(step.title).font(bodyFont(12, bold: true)).foregroundStyle(color)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(step.detail).font(serif(19)).foregroundStyle(theme.ink).fixedSize(horizontal: false, vertical: true)
-                        if let lead = step.lead {
-                            Text(lead).font(bodyFont(12)).foregroundStyle(theme.secondaryInk).fixedSize(horizontal: false, vertical: true)
-                                .accessibilityIdentifier("quran-step-lead")
+                if inHand { Circle().stroke(color.opacity(0.7), lineWidth: 2).frame(width: 18, height: 18) }
+            }.frame(width: 20, height: 50).accessibilityHidden(true)
+            // Owner, 19 Dec 2026: the step's name has the whole width; its actions sit under it (four controls in one row
+            // squeezed «الإسراء ٢٨–٣٨» into a letter-wide column on iPhone).
+            VStack(alignment: .leading, spacing: 10) {
+                Button { detail = .step(step) } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(step.title).font(bodyFont(12, bold: true)).foregroundStyle(color).fixedSize()
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(step.detail).font(serif(19)).foregroundStyle(theme.ink).fixedSize(horizontal: false, vertical: true)
+                            if let lead = step.lead {
+                                Text(lead).font(bodyFont(12)).foregroundStyle(theme.secondaryInk).fixedSize(horizontal: false, vertical: true)
+                                    .accessibilityIdentifier("quran-step-lead")
+                            }
+                            // DA-07: the step in hand says where it starts and what it is for, as R18 Home does.
+                            if inHand, let range = step.range, step.kind == .bridge || step.kind == .hifz {
+                                Text("من الوجه " + service.numerals.string(range.fromPage) + (step.kind == .bridge ? "، تمهيد للورد" : ""))
+                                    .font(bodyFont(12)).foregroundStyle(theme.secondaryInk).lineLimit(1)
+                                    .accessibilityIdentifier("quran-step-start")
+                            }
                         }
-                        // DA-07: the step in hand says where it starts and what it is for, as R18 Home does.
-                        if step.id == next?.id, let range = step.range, step.kind == .bridge || step.kind == .hifz {
-                            Text("من الوجه " + service.numerals.string(range.fromPage) + (step.kind == .bridge ? "، تمهيد للورد" : ""))
-                                .font(bodyFont(12)).foregroundStyle(theme.secondaryInk).lineLimit(1)
-                                .accessibilityIdentifier("quran-step-start")
+                        Spacer(minLength: 0)
+                        if step.completed { Image(systemName: "checkmark").foregroundStyle(color) }
+                    }.frame(minHeight: 50).strikethrough(step.completed).opacity(step.completed ? 0.55 : 1).contentShape(Rectangle())
+                }.buttonStyle(.madarPlain).accessibilityIdentifier("quran-step-" + step.id)
+                if inHand, state?.draft == nil {
+                    HStack(spacing: 8) {
+                        Button { run { active = try await beginSession(step) } } label: {
+                            Label("ابدأ", systemImage: "play.fill").labelStyle(.titleAndIcon)
+                                .font(bodyFont(15, bold: true)).foregroundStyle(theme.onAccent)
+                                .frame(maxWidth: .infinity, minHeight: 48).background(theme.color("accent"), in: Capsule()).contentShape(Capsule())
+                        }.buttonStyle(.madarPlain).disabled(busy).accessibilityLabel("ابدأ").accessibilityIdentifier("quran-begin")
+                        if step.kind == .hifz, step.range != nil, !step.completed {
+                            // 14 Nov owner: finish a wird you already know in one tap; the grade is asked every time.
+                            Button { wholeStep = step } label: {
+                                Text("أتممته").font(bodyFont(13, bold: true)).foregroundStyle(theme.ink).padding(.horizontal, 16)
+                                    .frame(minHeight: 48).background(theme.surface, in: Capsule())
+                                    .overlay { Capsule().stroke(theme.color("track"), lineWidth: 1) }.contentShape(Capsule())
+                            }.buttonStyle(.madarPlain).disabled(busy).accessibilityLabel("أتممته كاملًا").accessibilityIdentifier("quran-finish-whole")
                         }
                     }
-                    Spacer(minLength: 0)
-                    if step.completed { Image(systemName: "checkmark").foregroundStyle(color) }
-                }.frame(minHeight: 50).strikethrough(step.completed).opacity(step.completed ? 0.55 : 1).contentShape(Rectangle())
-            }.buttonStyle(.madarPlain).accessibilityIdentifier("quran-step-" + step.id)
-            if step.id == next?.id, state?.draft == nil {
-                Button("ابدأ") { run { active = try await beginSession(step) } }.disabled(busy)
-                    .font(bodyFont(14, bold: true)).foregroundStyle(theme.onAccent).padding(.horizontal, 20).frame(minHeight: 44)
-                    .background(theme.color("accent"), in: Capsule()).contentShape(Capsule()).contentShape(.capsule).disabled(busy).accessibilityIdentifier("quran-begin")
-                if step.kind == .hifz, step.range != nil, !step.completed, state?.draft == nil {
-                    // 14 Nov owner: finish a wird you already know in one tap; the grade is asked every time.
-                    Button("أتممته كاملًا") { wholeStep = step }.disabled(busy).font(bodyFont(13)).foregroundStyle(theme.secondaryInk)
-                        .frame(minHeight: 44).contentShape(Rectangle()).accessibilityIdentifier("quran-finish-whole")
                 }
-            }
-            if step.kind == .hifz, let ayahRange = step.ayahRange {
-                // FB-33: the wird's tafsir opens on the page itself, its first ayah lit and explained.
-                // «معي مصحفي»: the same button says where the wird is in the reader's own mushaf.
-                Button {
-                    if paper { paperCard = .init(range: ayahRange, title: step.title) }
-                    else { mushaf = .init(page: (try? QuranResources.catalog().ayah(id: ayahRange.first)?.page) ?? step.range?.fromPage ?? 1, ayah: ayahRange.first) }
-                } label: {
-                    Label(paper ? "موضع الورد" : "تفسير الورد", systemImage: "book.closed")
-                        .font(bodyFont(11, bold: true)).padding(.horizontal, 10).frame(minHeight: 44)
-                        .foregroundStyle(theme.color("hifzText"))
-                        .background(theme.color("hifzTint"), in: Capsule())
+                if step.kind == .hifz, let ayahRange = step.ayahRange {
+                    HStack(spacing: 8) {
+                        // FB-33: the wird's tafsir opens on the page itself, its first ayah lit and explained.
+                        // «معي مصحفي»: the same button says where the wird is in the reader's own mushaf.
+                        Button {
+                            if paper { paperCard = .init(range: ayahRange, title: step.title) }
+                            else { mushaf = .init(page: (try? QuranResources.catalog().ayah(id: ayahRange.first)?.page) ?? step.range?.fromPage ?? 1, ayah: ayahRange.first) }
+                        } label: {
+                            Label(paper ? "موضع الورد" : "تفسير الورد", systemImage: "book.closed")
+                                .font(bodyFont(12, bold: true)).padding(.horizontal, 12).frame(minHeight: 40)
+                                .foregroundStyle(theme.color("hifzText"))
+                                .background(theme.color("hifzTint"), in: Capsule()).frame(minHeight: 44).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.madarPlain)
+                        .accessibilityLabel((paper ? "موضع الورد، " : "مراجع الورد، ") + step.detail)
+                        .accessibilityIdentifier("quran-step-reference-" + step.id)
+                        // Owner order, 17 Dec: the memorization tools one tap from the wird itself.
+                        Button { showTools = true } label: {
+                            Label("أدوات الحفظ", systemImage: "repeat").font(bodyFont(12, bold: true)).padding(.horizontal, 12).frame(minHeight: 40)
+                                .foregroundStyle(theme.color("hifzText")).background(theme.color("hifzTint"), in: Capsule())
+                                .frame(minHeight: 44).contentShape(Rectangle())
+                        }.buttonStyle(.madarPlain).accessibilityIdentifier("quran-step-tools-" + step.id)
+                        Spacer(minLength: 0)
+                    }
                 }
-                .buttonStyle(.madarPlain)
-                .accessibilityLabel((paper ? "موضع الورد، " : "مراجع الورد، ") + step.detail)
-                .accessibilityIdentifier("quran-step-reference-" + step.id)
-                // Owner order, 17 Dec: the memorization tools one tap from the wird itself.
-                Button { showTools = true } label: {
-                    Label("أدوات الحفظ", systemImage: "repeat").font(bodyFont(11, bold: true)).padding(.horizontal, 10).frame(minHeight: 44)
-                        .foregroundStyle(theme.color("hifzText")).background(theme.color("hifzTint"), in: Capsule())
-                }.buttonStyle(.madarPlain).accessibilityIdentifier("quran-step-tools-" + step.id)
-            }
-            }.padding(.horizontal, step.id == next?.id ? 10 : 0).padding(.vertical, step.id == next?.id ? 6 : 0)
-                .overlay { if step.id == next?.id { RoundedRectangle(cornerRadius: 24).stroke(color.opacity(0.65), lineWidth: 1).allowsHitTesting(false) } }
+            }.padding(.horizontal, inHand ? 14 : 0).padding(.vertical, inHand ? 12 : 0)
+                .background { if inHand { RoundedRectangle(cornerRadius: 24).fill(color.opacity(0.06)) } }
+                .overlay { if inHand { RoundedRectangle(cornerRadius: 24).stroke(color.opacity(0.5), lineWidth: 1).allowsHitTesting(false) } }
         }
     }
     private func timedSessionMenu(_ step: QuranUIStep) -> some View {
@@ -941,7 +956,7 @@ struct QuranHomeView: View {
                 if runHold > 0 { try await Task.sleep(for: .milliseconds(Int64(runHold))) }
                 try await operation()
             } catch {
-                if isRefresh, error as? BackupOperationError == .busy, service.app.maintenanceInProgress {
+                if isRefresh, error as? BackupOperationError == .busy, service.app.storeReadsBlocked {
                     // A backup holds reads for a moment (the weekly one runs at launch); read again when it ends.
                     refreshAfterMaintenance = true
                 } else if isRefresh {

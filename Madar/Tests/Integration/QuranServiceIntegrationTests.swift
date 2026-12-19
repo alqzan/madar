@@ -374,6 +374,23 @@ import MadarQuran
         let events = try ModelContext(app.container).fetch(FetchDescriptor<MistakeEvent>()).filter { $0.deletedAt == nil && $0.kind == "mistake" }
         XCTAssertEqual(events.map(\.ayahId), [9]); XCTAssertEqual(events.map(\.wordIndex), [2])
     }
+    func testKnownAyahSkipsToTheNextOneButNeverTheCoveredRecitation() async throws {
+        let (app, service, root) = try fixture(); defer { try? FileManager.default.removeItem(at: root); withExtendedLifetime(app) {} }
+        try await service.perform(.savePlan(QuranUIPlanInput(startAyah: 1, unit: .page, amount: 1, rhythm: .balanced, restDay: "none", missPolicy: "ask")))
+        let start = try await service.start(kind: .hifz, stepID: nil, range: nil, rakaat: nil, spotID: nil)
+        XCTAssertEqual(start.stage, .repetition)
+        let first = try service.savedDraft(start.id).draft.ayahID
+        guard case .active(let skipped) = try await service.session(draftID: start.id, action: .skipAyah) else { return XCTFail("Skipping keeps the session") }
+        XCTAssertEqual(skipped.stage, .repetition)
+        XCTAssertEqual(try service.savedDraft(start.id).draft.ayahID, first + 1)
+        var state = skipped
+        for _ in 0..<10 where state.stage != .covered {
+            guard case .active(let next) = try await service.session(draftID: start.id, action: .skipAyah) else { return XCTFail("Skipping keeps the session") }
+            state = next
+        }
+        XCTAssertEqual(state.stage, .covered, "after the last ayah the page is recited covered")
+        do { _ = try await service.session(draftID: start.id, action: .skipAyah); XCTFail("The covered recitation is not skipped") } catch {}
+    }
     private func seedTwoPages(_ service: AppQuranService) async throws {
         try await service.perform(.savePlan(QuranUIPlanInput(startAyah: 1, unit: .page, amount: 2, rhythm: .balanced, restDay: "none", missPolicy: "ask")))
         let start = try await service.start(kind: .hifz, stepID: nil, range: nil, rakaat: nil, spotID: nil)
@@ -434,5 +451,24 @@ import MadarQuran
             state = next
         }
         XCTFail("The page never reached blind recitation")
+    }
+
+    /// Owner, 19 Dec 2026: the Quran room sat on a spinner for minutes while the weekly backup copied the store at launch.
+    /// A copy only reads, so the room reads with it; a restore still holds every read until it ends.
+    func testRoomReadsWhileABackupCopiesButNotWhileTheStoreIsReplaced() async throws {
+        let (app, service, root) = try fixture(); defer { try? FileManager.default.removeItem(at: root) }
+        try await app.copyingBackup {
+            try await app.quiesceWriters()
+            defer { app.resumeWriters() }
+            XCTAssertFalse(app.storeReadsBlocked)
+            XCTAssertFalse(app.roomReadBlocked)
+            _ = try await service.load()
+        }
+        try await app.quiesceWriters()
+        XCTAssertTrue(app.storeReadsBlocked)
+        do { _ = try await service.load(); XCTFail("A restore must hold room reads.") }
+        catch { XCTAssertEqual(error as? BackupOperationError, .busy) }
+        app.resumeWriters()
+        XCTAssertFalse(app.storeReadsBlocked)
     }
 }

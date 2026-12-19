@@ -134,7 +134,7 @@ extension AppQuranService {
     }
     func sessionLogOffMain(at instant: Date? = nil) async throws -> QuranUISessionLog {
         let app = app, evaluatedAt = instant ?? clock()
-        guard !app.maintenanceInProgress else { throw BackupOperationError.busy }
+        guard !app.storeReadsBlocked else { throw BackupOperationError.busy }
         let container = app.container, revision = app.quranRevision
         let configuration = QuranSessionLogProjectionConfiguration(timeZone: app.activePlace.timeZone,
             firstCalendar: FirstCalendar(rawValue: app.string("core.firstCalendar")) ?? .hijri,

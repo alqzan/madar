@@ -53,6 +53,10 @@ import WidgetKit
         coordinator = BackupCoordinator(store: store, backupDirectory: backupDirectory,
             keyStore: keyStore, lifecycle: lifecycle, deriveCredential: deriveCredential)
     }
+    private func copying<T>(_ operation: () async throws -> T) async throws -> T {
+        guard let session else { return try await operation() }
+        return try await session.copyingBackup(operation)
+    }
     func status() async throws -> BackupUIStatus {
         guard let session else { throw DataError.invalidValue("session unavailable") }
         let actual = try coordinator.status(), catalog = try coordinator.catalog()
@@ -130,9 +134,9 @@ import WidgetKit
         do {
             let file: URL
             if let passphrase {
-                file = try await coordinator.export(kind: .manual, passphrase: passphrase, progress: reporter(guardedProgress), cancellation: token, authorization: authorization).fileURL
+                file = try await copying { try await coordinator.export(kind: .manual, passphrase: passphrase, progress: reporter(guardedProgress), cancellation: token, authorization: authorization) }.fileURL
             } else {
-                file = try await coordinator.exportPlain(progress: reporter(guardedProgress), cancellation: token, authorization: authorization)
+                file = try await copying { try await coordinator.exportPlain(progress: reporter(guardedProgress), cancellation: token, authorization: authorization) }
                 uncommittedPlainExport = file
                 await didCreatePlainExport(file)
             }
@@ -230,7 +234,7 @@ import WidgetKit
             guard let self, exportID == id else { return }
             progress(update)
         }
-        _ = try await coordinator.export(kind: .automatic, progress: reporter(guarded), cancellation: token)
+        _ = try await copying { try await coordinator.export(kind: .automatic, progress: reporter(guarded), cancellation: token) }
         try token.check()
         // The copy on this phone is made; a failed iCloud delivery is told apart instead of claimed as an upload.
         let delivered = (try? await retryFolderDelivery()) != nil

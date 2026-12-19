@@ -16,6 +16,21 @@ final class CoachProgressTests: XCTestCase {
             XCTAssertEqual(stage, .repetition); XCTAssertEqual(ayah, 2); XCTAssertEqual(progress.repetitions, 0)
         }
     }
+    /// Owner, 19 Dec 2026: an ayah already known moves on in one tap; the covered recitation of the page is never skipped.
+    func testAKnownAyahSkipsItsLearningStepsButNeverTheCoveredRecitation() {
+        var progress = QuranCoachProgress(), stage = HifzCoachStage.repetition, ayah = 1
+        progress.advanceLearning(stage: &stage, ayahID: &ayah, pageAyahs: [1, 2, 3], intensity: .balanced, method: .coach)
+        XCTAssertEqual(progress.repetitions, 1)
+        progress.skipAyah(stage: &stage, ayahID: &ayah, pageAyahs: [1, 2, 3])
+        XCTAssertEqual(stage, .repetition); XCTAssertEqual(ayah, 2); XCTAssertEqual(progress.repetitions, 0)
+        stage = .lineStarts
+        progress.skipAyah(stage: &stage, ayahID: &ayah, pageAyahs: [1, 2, 3])
+        XCTAssertEqual(stage, .repetition); XCTAssertEqual(ayah, 3)
+        progress.skipAyah(stage: &stage, ayahID: &ayah, pageAyahs: [1, 2, 3])
+        XCTAssertEqual(stage, .blindRecitation); XCTAssertEqual(ayah, 1)
+        progress.skipAyah(stage: &stage, ayahID: &ayah, pageAyahs: [1, 2, 3])
+        XCTAssertEqual(stage, .blindRecitation, "the covered recitation stays"); XCTAssertEqual(ayah, 1)
+    }
     func testFatihaHasSevenAyahsAndFortyNineBalancedLearningActionsBeforeBlindRecitation() {
         var progress = QuranCoachProgress(), stage = HifzCoachStage.repetition, ayah = 1
         for _ in 0..<48 { progress.advanceLearning(stage: &stage, ayahID: &ayah, pageAyahs: Array(1...7), intensity: .balanced, method: .coach) }

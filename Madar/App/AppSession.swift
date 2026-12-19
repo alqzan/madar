@@ -77,6 +77,15 @@ final class AppSession {
     let managedStore: ManagedDataStore?
     let snapshotStore: SnapshotStore
     private(set) var maintenanceInProgress = false
+    /// A backup copy (weekly or manual) reads the store and never swaps it, so room reads go on while it runs (owner, 19 Dec 2026:
+    /// the Quran room sat on a blank spinner for minutes while the weekly backup ran at launch). Writes and restores still wait.
+    private(set) var maintenanceIsCopyOnly = false
+    var storeReadsBlocked: Bool { maintenanceInProgress && !maintenanceIsCopyOnly }
+    func copyingBackup<T>(_ operation: () async throws -> T) async rethrows -> T {
+        maintenanceIsCopyOnly = true
+        defer { maintenanceIsCopyOnly = false }
+        return try await operation()
+    }
     /// Every decrement path (`endWrite`, `endNotificationStoreAccess`, the drain's `defer`) passes through here, so a waiting
     /// `quiesceWriters` is woken exactly when the last writer leaves instead of spinning the main actor.
     private var pendingWrites = 0 { didSet { if pendingWrites <= 0 { resumeQuiesceWaiters() } } }
@@ -622,7 +631,7 @@ final class AppSession {
     var settingsWriteInProgress: Bool { pendingWrites > 0 || maintenanceInProgress }
     /// What a room read must wait for (30 Nov 2026): a user's own write or a backup. Notification bookkeeping and the widget inbox drain also
     /// count as writers for the backup's sake, but they can run for a long while at launch and must not keep a room on a read error.
-    var roomReadBlocked: Bool { userWritesInFlight > 0 || maintenanceInProgress }
+    var roomReadBlocked: Bool { userWritesInFlight > 0 || storeReadsBlocked }
     func string(_ key: String) -> String { if case .string(let v) = values[key] { v } else { "" } }
     func bool(_ key: String) -> Bool { if case .bool(let v) = values[key] { v } else { false } }
     func number(_ key: String) -> Double { if case .number(let v) = values[key] { v } else { 0 } }

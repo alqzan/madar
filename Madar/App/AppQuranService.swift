@@ -27,6 +27,11 @@ import MadarPrayer
         guard !app.maintenanceInProgress else { throw BackupOperationError.busy }
         return try QuranRepository(context: ModelContext(app.container), catalog: QuranResources.catalog())
     }
+    /// A read that a backup copy does not hold up (see `AppSession.storeReadsBlocked`).
+    func readRepository() throws -> QuranRepository {
+        guard !app.storeReadsBlocked else { throw BackupOperationError.busy }
+        return try QuranRepository(context: ModelContext(app.container), catalog: QuranResources.catalog())
+    }
     /// B1-2: one read per user action. `session(draftID:action:)` sets this for the length of the action, so the day check,
     /// coverage checks and the returned state share one snapshot instead of rebuilding it for every call. A command clears it.
     var scopedSnapshot: QuranDataSnapshot?
@@ -35,11 +40,11 @@ import MadarPrayer
     func snapshot() throws -> QuranDataSnapshot {
         if let scopedSnapshot { return scopedSnapshot }
         snapshotReads += 1
-        return try repository().snapshot(at: clock())
+        return try readRepository().snapshot(at: clock())
     }
     func snapshotsOffMain(at instant: Date, hifzLevels: [QuranDayLevel?], includePreHifzDaySnapshot: Bool = false,
                           priority: TaskPriority = .userInitiated) async throws -> (snapshots: [QuranDataSnapshot], catalog: QuranResourceCatalog, preHifzDay: QuranDataSnapshot?) {
-        guard !app.maintenanceInProgress else { throw BackupOperationError.busy }
+        guard !app.storeReadsBlocked else { throw BackupOperationError.busy }
         let container = app.container, generation = app.storeGeneration
         let worker = Task.detached(priority: priority) {
             try Task.checkCancellation()
@@ -66,13 +71,13 @@ import MadarPrayer
         } onCancel: {
             worker.cancel()
         }
-        guard !app.maintenanceInProgress else { throw BackupOperationError.busy }
+        guard !app.storeReadsBlocked else { throw BackupOperationError.busy }
         guard app.storeGeneration == generation, app.container === container else { throw CancellationError() }
         return result
     }
     /// D8: named Mushaf bookmarks, read off the main thread.
     func bookmarks() async throws -> [QuranBookmark] {
-        guard !app.maintenanceInProgress else { throw BackupOperationError.busy }
+        guard !app.storeReadsBlocked else { throw BackupOperationError.busy }
         let container = app.container
         return try await Task.detached(priority: .userInitiated) {
             try QuranRepository(context: ModelContext(container), catalog: QuranResources.catalog()).bookmarks()

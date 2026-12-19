@@ -80,6 +80,14 @@ struct QuranHifzCoachView: View {
                                 .frame(minHeight: 44).padding(.horizontal, 16).contentShape(Capsule())
                         }.buttonStyle(.madarPlain).disabled(busy).accessibilityIdentifier("quran-readgrade-to-coach")
                     }
+                    if canStopReviewHere {
+                        // Owner, 19 Dec 2026: a review is never all or nothing; stop after any graded face and the rest stays due.
+                        Button { action(.commitPartial) } label: {
+                            Text(stopHereTitle)
+                                .font(font(12, bold: true)).foregroundStyle(theme.secondaryInk)
+                                .frame(minHeight: 44).padding(.horizontal, 16).contentShape(Capsule())
+                        }.buttonStyle(.madarPlain).disabled(busy).accessibilityIdentifier("quran-review-stop-here")
+                    }
                     HStack(spacing: 8) {
                         VStack(spacing: 4) {
                             ForEach(state.grades) { grade in
@@ -109,7 +117,16 @@ struct QuranHifzCoachView: View {
                 } else if paper {
                     paperControls.padding(.top, 12).padding(.horizontal, 12).padding(.bottom, 10)
                 } else {
-                    controls.padding(.top, 12).padding(.horizontal, 12).padding(.bottom, 10)
+                    VStack(spacing: 4) {
+                        if canSkipAyah {
+                            // Owner, 19 Dec 2026: an ayah already known moves on in one tap instead of every repetition.
+                            Button { action(.skipAyah) } label: {
+                                Label("أحفظها، التالية", systemImage: "forward.end").font(font(12, bold: true))
+                                    .foregroundStyle(theme.secondaryInk).padding(.horizontal, 16).frame(minHeight: 44).contentShape(Capsule())
+                            }.buttonStyle(.madarPlain).disabled(busy).accessibilityIdentifier("quran-session-skip-ayah")
+                        }
+                        controls
+                    }.padding(.top, canSkipAyah ? 2 : 12).padding(.horizontal, 12).padding(.bottom, 10)
                 }
             }
         }
@@ -208,6 +225,18 @@ struct QuranHifzCoachView: View {
             }
         }.padding(.horizontal, 12).padding(.bottom, 10)
             .accessibilityElement(children: .contain)
+    }
+    private var canSkipAyah: Bool {
+        !coach.review && !coach.bridge && state.method != "readGrade" && [.repetition, .lineStarts, .recall].contains(state.stage)
+    }
+    private var stopHereTitle: String {
+        let n = state.grades.count
+        return "اكتفِ هنا وسجّل " + (n == 1 ? "هذا الوجه" : n == 2 ? "الوجهين" : digits.string(n) + (n <= 10 ? " أوجه" : " وجهًا"))
+    }
+    private var canStopReviewHere: Bool {
+        guard coach.review, !coach.pastDay, state.method != "readGrade", !state.grades.isEmpty,
+              let page = state.page?.page, let last = coach.pages.last else { return false }
+        return page != last
     }
     private var wholePageCheck: Bool {
         // Once the reader uncovers an ayah by hand, the page stays ayah by ayah.

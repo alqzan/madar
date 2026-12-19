@@ -196,6 +196,12 @@ extension AppQuranService {
             try rescoringGrade(&draft, planned: planned, catalog: catalog) {
                 $0.mistakes.removeAll { $0.kind == .mistake && $0.key == QuranMistakeKey(ayahID: ayah, wordIndex: word) }
             }
+        case .skipAyah:
+            guard draft.kind == .hifz, var coach = value.coach, !coach.bridgePending,
+                  [.repetition, .lineStarts, .promptedRecall].contains(draft.coachStage) else { throw QuranPlanError.invalidSession }
+            let pageAyahs = catalog.ayahs(on: draft.page).map(\.id).filter { planned.contains($0) }
+            coach.skipAyah(stage: &draft.coachStage, ayahID: &draft.ayahID, pageAyahs: pageAyahs)
+            value.coach = coach; value.revealedAyahs = []
         case .chooseAnswer(let answer):
             guard draft.kind == .drill, ["pass", "fail"].contains(answer) else { throw QuranPlanError.invalidSession }
             // One result per drill session: a second tap replaces the first, it never counts as a second success.

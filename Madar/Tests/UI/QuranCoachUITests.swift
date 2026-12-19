@@ -26,6 +26,12 @@ import XCTest
         let resume = app.buttons["quran-resume"]
         XCTAssertTrue(resume.waitForExistence(timeout: 20)); resume.tap()
         waitLabel(advance, contains: "٢ من ٥")
+        // Owner 19 Dec 2026: an ayah already known moves on in one tap.
+        let skip = app.buttons["quran-session-skip-ayah"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 5), app.debugDescription)
+        attach(app, "Q-1219-hifz-skip-ayah-L")
+        skip.tap()
+        waitLabel(advance, contains: "٠ من ٥")
         app.buttons["quran-session-hint"].tap()
         let method = app.buttons["quran-session-method"]
         // The hint is saved before the controls take taps again.
@@ -108,6 +114,16 @@ import XCTest
         XCTAssertTrue(begin.waitForExistence(timeout: 20), app.debugDescription)
         let bar = app.tabBars.firstMatch
         for _ in 0..<4 where bar.exists && begin.frame.maxY > bar.frame.minY - 4 { app.swipeUp(velocity: .slow) }
+        attach(app, "Q-1219-home-wird-L")
         begin.tap()
+        // The wird opens on the bridge from yesterday's wird when there is one; «ابدأ الورد» moves on to today's.
+        let advance = app.buttons["quran-session-advance"]
+        XCTAssertTrue(advance.waitForExistence(timeout: 15), app.debugDescription)
+        if advance.label == "ابدأ الورد" {
+            attach(app, "Q-1219-bridge-L")
+            advance.tap()
+            let moved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@ AND enabled == true", "ابدأ الورد"), object: advance)
+            XCTAssertEqual(XCTWaiter.wait(for: [moved], timeout: 10), .completed, app.debugDescription)
+        }
     }
 }
