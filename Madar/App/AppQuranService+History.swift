@@ -156,7 +156,7 @@ extension AppQuranService {
         }
         let result = try await withTaskCancellationHandler { try await readTask.value } onCancel: { readTask.cancel() }
         try Task.checkCancellation()
-        guard !app.maintenanceInProgress else { throw BackupOperationError.busy }
+        guard !app.storeReadsBlocked else { throw BackupOperationError.busy }
         guard app.quranRevision == revision, app.container === container else { throw CancellationError() }
         return result
     }

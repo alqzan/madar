@@ -27,6 +27,7 @@ extension AppQuranService {
         try await command("quran.saveDraft", ["draft": .string(JSONEncoder().encode(value).base64EncodedString())])
     }
     func start(kind: QuranUIKind, stepID: String?, range: QuranUIRange?, rakaat: Int?, spotID: String?) async throws -> QuranUISessionState {
+        await app.waitOutBackupCopy()
         let snapshot = try snapshot(), catalog = try QuranResources.catalog()
         guard snapshot.drafts.isEmpty else { throw DataError.invalidValue("تابع المسودة الحالية أو تجاهلها أولًا") }
         var portions: [QuranAyahRange] = []
@@ -93,6 +94,7 @@ extension AppQuranService {
     }
     func resume(draftID: UUID) async throws -> QuranUISessionState { try await sessionState(savedDraft(draftID)) }
     func session(draftID: UUID, action: QuranUISessionAction) async throws -> QuranUISessionResult {
+        await app.waitOutBackupCopy()
         var value = try savedDraft(draftID), draft = value.draft
         let catalog = try QuranResources.catalog()
         scopedSnapshot = nil

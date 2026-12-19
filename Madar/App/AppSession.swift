@@ -81,6 +81,11 @@ final class AppSession {
     /// the Quran room sat on a blank spinner for minutes while the weekly backup ran at launch). Writes and restores still wait.
     private(set) var maintenanceIsCopyOnly = false
     var storeReadsBlocked: Bool { maintenanceInProgress && !maintenanceIsCopyOnly }
+    /// A write asked for while a backup copy runs waits for the copy instead of failing (the room is open during it).
+    /// A restore still refuses writes as before.
+    func waitOutBackupCopy() async {
+        while maintenanceInProgress && maintenanceIsCopyOnly { await withCheckedContinuation { maintenanceWaiters.append($0) } }
+    }
     func copyingBackup<T>(_ operation: () async throws -> T) async rethrows -> T {
         maintenanceIsCopyOnly = true
         defer { maintenanceIsCopyOnly = false }
@@ -563,7 +568,7 @@ final class AppSession {
     /// Day-boundary checks use PrayerRepository too. Plan timelines and the Quran room share one read per minute
     /// so checking whether the day changed never scans prayer history on the main actor.
     func madarDayOffMain(at now: Date) async throws -> GregorianDay? {
-        guard !maintenanceInProgress else { throw BackupOperationError.busy }
+        guard !storeReadsBlocked else { throw BackupOperationError.busy }
         let revision = prayerRevision, generation = storeGeneration, container = self.container
         let key = [Int(now.timeIntervalSince1970 / 60), revision, generation]
         if madarDayCache.key == key { return madarDayCache.day }
@@ -584,7 +589,7 @@ final class AppSession {
 
         do {
             let day = try await worker.value
-            guard !maintenanceInProgress else { throw BackupOperationError.busy }
+            guard !storeReadsBlocked else { throw BackupOperationError.busy }
             let isCurrent = prayerRevision == revision && storeGeneration == generation && self.container === container
             if isCurrent { madarDayCache = (key, day) }
             if madarDayLoad?.key == key { madarDayLoad = nil }
@@ -1058,6 +1063,7 @@ final class AppSession {
                      previousSchemaGenerationID: pointer.previousGenerationIsSchemaMigration == true ? pointer.previousGenerationID : nil)
     }
     func executeQuranCommand(_ name: String, payload: [String: MadarCore.JSONValue]) async throws -> CommandOutcome {
+        await waitOutBackupCopy()
         guard beginWrite() else { throw BackupOperationError.busy }
         defer { endWrite() }
 #if DEBUG

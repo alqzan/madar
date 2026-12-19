@@ -457,18 +457,44 @@ import MadarQuran
     /// A copy only reads, so the room reads with it; a restore still holds every read until it ends.
     func testRoomReadsWhileABackupCopiesButNotWhileTheStoreIsReplaced() async throws {
         let (app, service, root) = try fixture(); defer { try? FileManager.default.removeItem(at: root) }
+        try await seedTwoPages(service)
+        let review = AppQuranService(session: app, clock: service.clock)
+        var started: Task<QuranUISessionState, Error>?
         try await app.copyingBackup {
             try await app.quiesceWriters()
-            defer { app.resumeWriters() }
             XCTAssertFalse(app.storeReadsBlocked)
             XCTAssertFalse(app.roomReadBlocked)
-            _ = try await service.load()
+            let state = try await review.load()
+            XCTAssertFalse(state.steps.isEmpty, "the room shows today's path during the copy")
+            // A session begun during the copy waits for it, then starts; it never fails with «busy».
+            started = Task { try await review.start(kind: .review, stepID: nil, range: nil, rakaat: nil, spotID: nil) }
+            try await Task.sleep(for: .milliseconds(200))
+            XCTAssertTrue(try review.snapshot().drafts.isEmpty, "nothing is written while the copy runs")
+            app.resumeWriters()
         }
+        let session = try await XCTUnwrap(started).value
+        XCTAssertEqual(session.page?.page, 2)
         try await app.quiesceWriters()
         XCTAssertTrue(app.storeReadsBlocked)
-        do { _ = try await service.load(); XCTFail("A restore must hold room reads.") }
+        do { _ = try await review.load(); XCTFail("A restore must hold room reads.") }
         catch { XCTAssertEqual(error as? BackupOperationError, .busy) }
         app.resumeWriters()
         XCTAssertFalse(app.storeReadsBlocked)
+    }
+    /// Owner, 19 Dec 2026: «اكتفِ هنا» records the graded face only; the other face stays due and opens the next review.
+    func testStoppingAReviewAfterOneFaceKeepsTheRestDue() async throws {
+        let (app, service, root) = try fixture(); defer { try? FileManager.default.removeItem(at: root) }
+        try await seedTwoPages(service)
+        let review = AppQuranService(session: app, clock: service.clock)
+        let state = try await review.start(kind: .review, stepID: nil, range: nil, rakaat: nil, spotID: nil)
+        XCTAssertEqual(state.page?.page, 2)
+        let before = try ModelContext(app.container).fetchCount(FetchDescriptor<PageGrade>())
+        guard case .active(let grading) = try await review.session(draftID: state.id, action: .advance) else { return XCTFail("grading opens") }
+        XCTAssertEqual(grading.grades.map(\.page), [2])
+        _ = try await review.session(draftID: state.id, action: .commitPartial)
+        let grades = try ModelContext(app.container).fetch(FetchDescriptor<PageGrade>())
+        XCTAssertEqual(grades.count - before, 1, "only the graded face is recorded")
+        let again = try await review.start(kind: .review, stepID: nil, range: nil, rakaat: nil, spotID: nil)
+        XCTAssertEqual(again.page?.page, 1, "the face not reviewed is still due")
     }
 }

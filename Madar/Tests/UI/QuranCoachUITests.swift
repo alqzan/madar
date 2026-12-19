@@ -26,12 +26,6 @@ import XCTest
         let resume = app.buttons["quran-resume"]
         XCTAssertTrue(resume.waitForExistence(timeout: 20)); resume.tap()
         waitLabel(advance, contains: "٢ من ٥")
-        // Owner 19 Dec 2026: an ayah already known moves on in one tap.
-        let skip = app.buttons["quran-session-skip-ayah"]
-        XCTAssertTrue(skip.waitForExistence(timeout: 5), app.debugDescription)
-        attach(app, "Q-1219-hifz-skip-ayah-L")
-        skip.tap()
-        waitLabel(advance, contains: "٠ من ٥")
         app.buttons["quran-session-hint"].tap()
         let method = app.buttons["quran-session-method"]
         // The hint is saved before the controls take taps again.
@@ -63,6 +57,26 @@ import XCTest
         app.buttons["quran-session-discard"].tap()
         XCTAssertTrue(app.staticTexts["quran-coverage-title"].waitForExistence(timeout: 15))
         XCTAssertFalse(app.buttons["quran-resume"].exists)
+        app.terminate()
+    }
+    /// Owner 19 Dec 2026: in the ayah-by-ayah coach an ayah already known moves on in one tap («أحفظها، التالية»).
+    func testKnownAyahSkipsItsRepetitions() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-15T15:00:00+03:00", "MADAR_UI_QURAN_FIXTURE": "home"]
+        app.launch()
+        tapBegin(app)
+        let toCoach = app.buttons["quran-readgrade-to-coach"]
+        XCTAssertTrue(toCoach.waitForExistence(timeout: 15), app.debugDescription); toCoach.tap()
+        let advance = app.buttons["quran-session-advance"]
+        waitLabel(advance, contains: "٠ من ٥")
+        advance.tap()
+        waitLabel(advance, contains: "١ من ٥")
+        let skip = app.buttons["quran-session-skip-ayah"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 5), app.debugDescription)
+        attach(app, "Q-1219-hifz-skip-ayah-L")
+        skip.tap()
+        waitLabel(advance, contains: "٠ من ٥")
         app.terminate()
     }
     /// Owner 22 Nov: «ابدأ» opens read-then-grade: the passage in front, one grade, then «أنهِ وسجّل».

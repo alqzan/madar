@@ -23,11 +23,11 @@ import MadarPrayer
     func forecastDayOffMain(at instant: Date) async throws -> GregorianDay? {
         try await app.madarDayOffMain(at: instant)
     }
+    /// Reads only (every Quran write goes through `command`), so a backup copy does not hold it up (see `AppSession.storeReadsBlocked`).
     func repository() throws -> QuranRepository {
-        guard !app.maintenanceInProgress else { throw BackupOperationError.busy }
+        guard !app.storeReadsBlocked else { throw BackupOperationError.busy }
         return try QuranRepository(context: ModelContext(app.container), catalog: QuranResources.catalog())
     }
-    /// A read that a backup copy does not hold up (see `AppSession.storeReadsBlocked`).
     func readRepository() throws -> QuranRepository {
         guard !app.storeReadsBlocked else { throw BackupOperationError.busy }
         return try QuranRepository(context: ModelContext(app.container), catalog: QuranResources.catalog())
@@ -302,6 +302,7 @@ import MadarPrayer
             dayCloseAvailable: snapshot.sessions.contains { $0.dayKey == today }, unreadableDraftCount: snapshot.unreadableDraftCount, unreadableRowCount: snapshot.unreadableRowCount)
     }
     func perform(_ value: QuranUICommand) async throws {
+        await app.waitOutBackupCopy()
         switch value {
         case .setTodayLevel(let kind, let level): try await command("quran.setTodayLevel", ["kind": .string(kind.rawValue), "level": .string(level.rawValue)])
         case .forceNewHifz: try await command("quran.forceNewHifz")

@@ -480,6 +480,12 @@ struct QuranHomeView: View {
         card {
             VStack(alignment: .leading, spacing: 18) {
                 Text("مسار اليوم").font(bodyFont(13)).foregroundStyle(theme.secondaryInk).frame(maxWidth: .infinity, alignment: .leading)
+                if service.app.maintenanceInProgress && !service.app.storeReadsBlocked {
+                    // A backup copy runs (the weekly one at launch): the room reads, and a tap that saves waits for it quietly.
+                    Label("تُحفظ نسخة احتياطية الآن؛ ما تبدؤه يُحفظ حين تنتهي", systemImage: "externaldrive.badge.timemachine")
+                        .font(bodyFont(12)).foregroundStyle(theme.secondaryInk).frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("quran-backup-copy-line")
+                }
                 if state.plan != nil {
                 level("الحفظ الجديد", kind: .hifz, value: state.hifzLevel, color: theme.color("hifz"), text: theme.color("hifzText"), badge: "الآن", progress: progress(state, kinds: [.bridge, .hifz]))
                 HStack(spacing: 7) {
