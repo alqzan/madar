@@ -2,6 +2,8 @@ import Foundation
 import MadarCore
 import MadarCommands
 import MadarQuran
+import MadarData
+import SwiftData
 
 extension AppQuranService {
     /// §7.4 Q07: both strength caches are evaluated on today's stored Madar day.
@@ -50,6 +52,18 @@ extension AppQuranService {
         formatter.calendar = calendar; formatter.timeZone = calendar.timeZone; formatter.dateFormat = "EEEE"
         let weekday = formatter.string(from: dayInstant)
         let labels = date.labels(firstCalendar: firstCalendar, numerals: numerals.style)
+        // Today's mistakes by spot: one line each, the most repeated first.
+        let todayIDs = Set(today.map(\.id))
+        let slipRows = try repository.context.fetch(FetchDescriptor<MistakeEvent>()).filter {
+            $0.deletedAt == nil && $0.mergedInto == nil && $0.kind == QuranMistakeEventKind.mistake.rawValue && $0.sessionID.map(todayIDs.contains) == true
+        }
+        let bySpot = Dictionary(grouping: slipRows) { QuranMistakeKey(ayahID: $0.ayahId, wordIndex: $0.wordIndex) }
+        let slips = bySpot.sorted { $0.value.count != $1.value.count ? $0.value.count > $1.value.count : $0.key.ayahID < $1.key.ayahID }.prefix(3)
+            .compactMap { key, rows -> String? in
+                guard let ayah = catalog.ayah(id: key.ayahID) else { return nil }
+                return ayah.surahNameArabic + " " + numerals.string(ayah.ayahNumber) + (Self.placeLabel(key, catalog: catalog).map { "، " + $0 } ?? "")
+                    + (rows.count > 1 ? " (" + (rows.count == 2 ? "مرتين" : numerals.string(rows.count) + " مرات") + ")" : "")
+            }
         return QuranUIDayClose(title: complete ? "أتممت يومك" : "حصيلة يومك",
             date: MadarDateLabels(primary: weekday + " " + labels.primary, secondary: labels.secondary),
             streak: streak.days > 0 ? "سلسلتك " + PrayerCopy.days(streak.days, digits: numerals) : "",
@@ -57,7 +71,7 @@ extension AppQuranService {
             addedFaces: after.coverage.completedPages.subtracting(before.coverage.completedPages).count,
             addedAyahs: after.coverage.coveredAyahs.subtracting(before.coverage.coveredAyahs).count,
             reviewedFaces: reviewed.count, strengthBefore: mean(before.pages), strengthAfter: mean(after.pages),
-            strengths: strengths, tomorrow: tomorrow, isKhatm: after.coverage.isKhatm)
+            strengths: strengths, tomorrow: tomorrow, isKhatm: after.coverage.isKhatm, slips: Array(slips), slipCount: slipRows.count)
     }
 }
 

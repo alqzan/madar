@@ -98,6 +98,8 @@ struct QuranUIDayClose: Sendable {
     var beforeFaces: Int; var afterFaces: Int; var addedFaces: Int; var addedAyahs: Int
     var reviewedFaces: Int; var strengthBefore: Int?; var strengthAfter: Int?
     var strengths: [QuranUIDayCloseStrength]; var tomorrow: String; var isKhatm: Bool
+    /// Owner 19 Dec 2026: where today's mistakes were, most repeated first (at most three), with the spot's place.
+    var slips: [String] = []; var slipCount = 0
 }
 struct QuranRoomState: Sendable {
     var coverageTitle: String

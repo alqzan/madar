@@ -92,6 +92,7 @@ struct QuranDayCloseView: View {
             Color.clear.frame(height: 4)
             coverage(value)
             review(value)
+            if !value.slips.isEmpty { slips(value) }
             VStack(alignment: .leading, spacing: 8) {
                 Text("غدًا").font(font(14, bold: true))
                 Text(value.tomorrow).font(font(13)).foregroundStyle(theme.secondaryInk)
@@ -137,6 +138,24 @@ struct QuranDayCloseView: View {
             }
         }.padding(.horizontal, 14).padding(.bottom, 16).padding(.top, 4)
             .background(theme.color("reviewTint"), in: .rect(cornerRadius: 17))
+    }
+    /// Owner 19 Dec 2026: the day's mistakes by place, so tomorrow's drill is no surprise.
+    private func slips(_ value: QuranUIDayClose) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("أخطاء اليوم").font(font(14, bold: true)); Spacer(minLength: 8)
+                Text(service.numerals.string(value.slipCount)).font(font(12, bold: true)).foregroundStyle(theme.secondaryInk)
+            }
+            ForEach(value.slips, id: \.self) { line in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Circle().fill(theme.color("review")).frame(width: 5, height: 5).accessibilityHidden(true)
+                    Text(line).font(font(13)).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Text("تعود إليك في تدريب «مواضع الخطأ» حتى تثبت.").font(font(11)).foregroundStyle(theme.secondaryInk)
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
+            .overlay { RoundedRectangle(cornerRadius: 17).stroke(theme.line, lineWidth: 1) }
+            .accessibilityElement(children: .combine).accessibilityIdentifier("quran-day-close-slips")
     }
     private func strengthRow(_ row: QuranUIDayCloseStrength) -> some View {
         HStack(spacing: 12) {

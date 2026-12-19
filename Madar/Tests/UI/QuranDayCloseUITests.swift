@@ -33,6 +33,21 @@ import XCTest
         XCTAssertFalse(app.buttons["quran-resume"].exists)
         app.terminate()
     }
+    /// Owner 19 Dec 2026: the day close lists today's mistakes by place, the repeated one first.
+    func testDayCloseListsTodaysMistakesByPlace() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-15T15:00:00+03:00", "MADAR_UI_QURAN_FIXTURE": "dayCloseSlips"]
+        app.launch()
+        openSummary(app)
+        let slips = app.descendants(matching: .any)["quran-day-close-slips"]
+        for _ in 0..<3 where !slips.isHittable { app.swipeUp() }
+        XCTAssertTrue(slips.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(slips.label.contains("فتحة الآية (مرتين)"), slips.label)
+        XCTAssertTrue(slips.label.hasPrefix("أخطاء اليوم"), slips.label)
+        attach(app, "Q-1219-day-close-slips-L")
+        app.terminate()
+    }
     func testDayCloseCoverageStrengthTomorrowAndReopenAtDefaultSize() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -43,6 +58,7 @@ import XCTest
         XCTAssertEqual(plain(app.staticTexts["quran-day-close-coverage"].label), "٢٨٤ وجهًا ← ٢٨٥ وجهًا")
         XCTAssertTrue(app.staticTexts["quran-day-close-tomorrow"].label.contains("يوم راحة، مراجعة فقط"))
         attach(app, "M2-V05-day-close-L")
+        XCTAssertFalse(app.descendants(matching: .any)["quran-day-close-slips"].exists, "no mistakes, no card")
         app.swipeUp()
         attach(app, "M2-V05-day-close-scrolled-L")
         app.buttons["المتانة قبل وبعد، على أي أساس"].tap()

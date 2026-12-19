@@ -391,6 +391,23 @@ import MadarQuran
         XCTAssertEqual(state.stage, .covered, "after the last ayah the page is recited covered")
         do { _ = try await service.session(draftID: start.id, action: .skipAyah); XCTFail("The covered recitation is not skipped") } catch {}
     }
+    /// UI tests stop at the grade after read-then-grade → coach → «أكمل الآية»; the service path must reach a saved session.
+    func testCompleteAyahAfterReadThenGradeCommits() async throws {
+        let (app, service, root) = try fixture(); defer { try? FileManager.default.removeItem(at: root); withExtendedLifetime(app) {} }
+        try await service.perform(.savePlan(QuranUIPlanInput(startAyah: 1, unit: .page, amount: 1, rhythm: .balanced, restDay: "none", missPolicy: "ask")))
+        let start = try await service.start(kind: .hifz, stepID: nil, range: nil, rakaat: nil, spotID: nil)
+        for method in ["readGrade", "coach", "completeAyah"] {
+            guard case .active = try await service.session(draftID: start.id, action: .changeMethod(method)) else { return XCTFail(method) }
+        }
+        var state = start
+        for _ in 0..<40 where state.stage != .grading {
+            guard case .active(let next) = try await service.session(draftID: start.id, action: .advance) else { return XCTFail("advance") }
+            state = next
+        }
+        XCTAssertEqual(state.stage, .grading, state.primaryTitle)
+        XCTAssertEqual(state.primaryTitle, "أنهِ وسجّل")
+        guard case .completed = try await service.session(draftID: start.id, action: state.primaryAction) else { return XCTFail("the wird is saved") }
+    }
     /// Owner, 19 Dec 2026: a drill names where the slip sits: the page's start, an ayah's opening or its end.
     func testDrillSpotsNameTheirPlace() throws {
         let catalog = try QuranResources.catalog()
