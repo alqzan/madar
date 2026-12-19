@@ -92,7 +92,7 @@ struct QuranHifzCoachView: View {
                                 .font(font(amountMet ? 14 : 12, bold: true)).foregroundStyle(amountMet ? theme.onAccent : theme.secondaryInk)
                                 .frame(minHeight: 44).padding(.horizontal, 16)
                                 .background { if amountMet { Capsule().fill(theme.color("accent")) } }
-                                .contentShape(Capsule())
+                                .contentShape(Capsule()).padding(.top, amountMet ? 12 : 0)
                         }.buttonStyle(.madarPlain).disabled(busy).accessibilityIdentifier("quran-review-stop-here")
                     }
                     HStack(spacing: 8) {
@@ -220,7 +220,7 @@ struct QuranHifzCoachView: View {
                     .frame(width: 44, height: 44).glassEffect(.regular.interactive(), in: .circle)
             }.buttonStyle(.madarPlain).disabled(busy).accessibilityLabel("إغلاق الجلسة").accessibilityIdentifier("quran-session-close")
             VStack(spacing: 4) {
-                Text(state.title).font(font(14, bold: true)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(sessionTitle).font(font(14, bold: true)).lineLimit(1).minimumScaleFactor(0.8)
                 Text(pageProgressTitle + "، " + state.segmentTitle).font(font(11)).foregroundStyle(theme.secondaryInk)
                     .multilineTextAlignment(.center).lineLimit(2)
                 if let timedGoal, timedGoal.durationMinutes > 0 { timedGoalStatus(timedGoal) }
@@ -255,6 +255,11 @@ struct QuranHifzCoachView: View {
         return "اكتفِ هنا وسجّل " + (n == 1 ? "هذا الوجه" : n == 2 ? "الوجهين" : digits.string(n) + (n <= 10 ? " أوجه" : " وجهًا"))
     }
     /// The amount chosen before starting is graded: «اكتفِ هنا» becomes the main way out.
+    /// A review started with a chosen amount names that amount, not the whole due set.
+    private var sessionTitle: String {
+        guard let faces = timedGoal?.faces, coach.review else { return state.title }
+        return "المراجعة: " + QuranDayCloseCopy.faces(min(faces, max(1, coach.pages.count)), digits: digits) + " من " + QuranDayCloseCopy.faces(coach.pages.count, digits: digits)
+    }
     private var amountMet: Bool { timedGoal?.faces.map { state.grades.count >= $0 } ?? false }
     private var canStopReviewHere: Bool {
         guard coach.review, !coach.pastDay, state.method != "readGrade", !state.grades.isEmpty,

@@ -189,6 +189,7 @@ import XCTest
         let status = app.staticTexts["quran-review-amount-status"]
         XCTAssertTrue(status.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(status.label.contains("مقدارك"), status.label)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "المراجعة: وجه واحد من ")).firstMatch.exists, "the title names the chosen amount")
         app.buttons["quran-session-advance"].tap()
         let stop = app.buttons["quran-review-stop-here"]
         XCTAssertTrue(stop.waitForExistence(timeout: 10), app.debugDescription)
