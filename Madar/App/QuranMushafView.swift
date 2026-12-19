@@ -102,7 +102,7 @@ struct QuranMushafView: View {
                     .padding(.bottom, page == nil ? 0 : tools ? 76 : 12)
                 }
                 if hint && !tools && failedFace == nil && page != nil {
-                    VStack { Spacer(); Text("اضغط مطوّلًا على آية لتفسيرها، والمس الصفحة للأدوات").font(MadarTypography.caption()).padding(.horizontal, 16).padding(.vertical, 10).glassEffect(.regular, in: .capsule).padding(.bottom, 28) }
+                    VStack { Spacer(); Text("اضغط مطوّلًا على آية لتفسيرها، والمس الوجه للأدوات").font(MadarTypography.caption()).padding(.horizontal, 16).padding(.vertical, 10).glassEffect(.regular, in: .capsule).padding(.bottom, 28) }
                         .allowsHitTesting(false).transition(.opacity).accessibilityHidden(true)
                 }
             }
@@ -163,9 +163,9 @@ struct QuranMushafView: View {
             }.padding(8).glassEffect(.regular, in: .capsule)
             Spacer()
             HStack(spacing: 4) {
-                icon("chevron.right", label: twoUp ? "الصفحتان السابقتان" : "الوجه السابق", id: "quran-mushaf-previous") { turn(forward: false) }
+                icon("chevron.right", label: twoUp ? "الوجهان السابقان" : "الوجه السابق", id: "quran-mushaf-previous") { turn(forward: false) }
                     .disabled(turnTarget(forward: false) == nil)
-                icon("chevron.left", label: twoUp ? "الصفحتان التاليتان" : "الوجه التالي", id: "quran-mushaf-next") { turn(forward: true) }
+                icon("chevron.left", label: twoUp ? "الوجهان التاليان" : "الوجه التالي", id: "quran-mushaf-next") { turn(forward: true) }
                     .disabled(turnTarget(forward: true) == nil)
                 Spacer(minLength: 0)
                 Button { selectedAyah = page?.semanticAyat.first?.id; tools = false } label: { Label("التفسير", systemImage: "text.book.closed") }

@@ -391,6 +391,17 @@ import MadarQuran
         XCTAssertEqual(state.stage, .covered, "after the last ayah the page is recited covered")
         do { _ = try await service.session(draftID: start.id, action: .skipAyah); XCTFail("The covered recitation is not skipped") } catch {}
     }
+    /// Owner, 19 Dec 2026: a drill names where the slip sits: the page's start, an ayah's opening or its end.
+    func testDrillSpotsNameTheirPlace() throws {
+        let catalog = try QuranResources.catalog()
+        let last9 = try XCTUnwrap(catalog.ayah(id: 9)).wordTokens.count - 1
+        XCTAssertEqual(AppQuranService.placeLabel(QuranMistakeKey(ayahID: 8, wordIndex: 0), catalog: catalog), "بداية الوجه")
+        XCTAssertEqual(AppQuranService.placeLabel(QuranMistakeKey(ayahID: 8, wordIndex: nil), catalog: catalog), "بداية الوجه")
+        XCTAssertEqual(AppQuranService.placeLabel(QuranMistakeKey(ayahID: 9, wordIndex: 0), catalog: catalog), "فتحة الآية")
+        XCTAssertEqual(AppQuranService.placeLabel(QuranMistakeKey(ayahID: 9, wordIndex: last9), catalog: catalog), "خاتمة الآية")
+        XCTAssertNil(AppQuranService.placeLabel(QuranMistakeKey(ayahID: 9, wordIndex: 1), catalog: catalog))
+        XCTAssertNil(AppQuranService.placeLabel(QuranMistakeKey(ayahID: 9, wordIndex: nil), catalog: catalog))
+    }
     private func seedTwoPages(_ service: AppQuranService) async throws {
         try await service.perform(.savePlan(QuranUIPlanInput(startAyah: 1, unit: .page, amount: 2, rhythm: .balanced, restDay: "none", missPolicy: "ask")))
         let start = try await service.start(kind: .hifz, stepID: nil, range: nil, rakaat: nil, spotID: nil)

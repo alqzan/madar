@@ -245,8 +245,12 @@ public enum QuranMistakeEngine {
     ) -> [QuranMistakeSpotSummary] {
         let remaining = max(0, intensity.preset.drillsPerDay - alreadyDrilledToday.count)
         guard remaining > 0 else { return [] }
+        // Owner, 19 Dec 2026 («بعضها تتكرر»): one ayah is drilled once a day. Its opening, a word in it and the whole ayah are
+        // separate spots, but a day offers the ayah once (its strongest spot), and an ayah drilled today is not offered again.
+        let drilledAyahs = Set(alreadyDrilledToday.map(\.ayahID))
+        var offeredAyahs = Set<Int>()
         let eligible = openSpots
-            .filter { $0.isOpen && $0.hits > 0 && !alreadyDrilledToday.contains($0.key) }
+            .filter { $0.isOpen && $0.hits > 0 && !alreadyDrilledToday.contains($0.key) && !drilledAyahs.contains($0.key.ayahID) }
             .sorted {
                 if $0.returnedAfterClosure != $1.returnedAfterClosure { return $0.returnedAfterClosure }
                 if $0.recentMistakes != $1.recentMistakes { return $0.recentMistakes > $1.recentMistakes }
@@ -254,7 +258,7 @@ public enum QuranMistakeEngine {
                 if $0.lastSeenAt != $1.lastSeenAt { return ($0.lastSeenAt ?? .distantPast) > ($1.lastSeenAt ?? .distantPast) }
                 return keyOrder($0, $1)
             }
-        return Array(eligible.prefix(remaining))
+        return Array(eligible.filter { offeredAyahs.insert($0.key.ayahID).inserted }.prefix(remaining))
     }
 
     /// §7.4 «اليوم» و«أخطائي»: one daily drill allowance (3/5/8 by intensity) shared by both tabs.

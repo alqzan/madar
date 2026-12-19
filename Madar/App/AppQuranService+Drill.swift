@@ -23,6 +23,16 @@ extension AppQuranService {
         return "إجمالي التعثرات: " + count(max(1, summary.hits), singular: "مرة", dual: "مرتين", plural: "مرات")
     }
 
+    /// Where a spot sits, in the reader's words (owner, 19 Dec 2026): the page's start, an ayah's opening or its end.
+    static func placeLabel(_ key: QuranMistakeKey, catalog: QuranResourceCatalog) -> String? {
+        guard let ayah = catalog.ayah(id: key.ayahID) else { return nil }
+        let opensPage = catalog.ayahs(on: ayah.page).first?.id == ayah.id
+        switch key.wordIndex {
+        case 0?, nil where opensPage: return opensPage ? "بداية الوجه" : "فتحة الآية"
+        case let word? where word == ayah.wordTokens.count - 1 && word > 0: return "خاتمة الآية"
+        default: return nil
+        }
+    }
     func drillCard(_ value: QuranDraftPayload, catalog: QuranResourceCatalog) async throws -> QuranUIDrillCard? {
         let draft = value.draft
         guard draft.kind == .drill, let key = value.drillKey, let ayah = catalog.ayah(id: key.ayahID) else { return nil }
@@ -38,7 +48,8 @@ extension AppQuranService {
         return QuranUIDrillCard(tab: tab, todayLabel: "اليوم " + numerals.string(board.todayMistakes), mineLabel: "أخطائي " + numerals.string(board.openCount),
             done: board.drilledToday, todayTotal: min(board.dailyAllowance, board.drilledToday + max(1, board.todayQueue.count)),
             mineTotal: min(board.dailyAllowance, board.drilledToday + max(1, board.mineQueue.count)),
-            title: ayah.surahNameArabic + " " + numerals.string(ayah.ayahNumber) + "، الوجه " + numerals.string(ayah.page),
+            title: ayah.surahNameArabic + " " + numerals.string(ayah.ayahNumber) + "، الوجه " + numerals.string(ayah.page)
+                + (Self.placeLabel(key, catalog: catalog).map { "، " + $0 } ?? ""),
             timesLabel: timesLabel(summary), prompt: previous.map { "… " + $0.joined(separator: " ") },
             words: words, hiddenIndex: hidden, continues: hidden.map { $0 < tokens.count - 1 } ?? false,
             revealed: value.revealedAyahs?.contains(ayah.id) == true, answered: answered,

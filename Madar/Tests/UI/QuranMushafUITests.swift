@@ -195,7 +195,7 @@ import XCTest
         XCTAssertEqual(next.label, "الوجه التالي")
 
         XCUIDevice.shared.orientation = .landscapeLeft
-        expectation(for: NSPredicate(format: "label == %@", "الصفحتان التاليتان"), evaluatedWith: next)
+        expectation(for: NSPredicate(format: "label == %@", "الوجهان التاليان"), evaluatedWith: next)
         waitForExpectations(timeout: 10)
         let title = app.staticTexts["quran-mushaf-number"]
         XCTAssertEqual(title.label, "الوجه ١٢٨")

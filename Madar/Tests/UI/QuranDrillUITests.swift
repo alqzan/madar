@@ -16,8 +16,8 @@ import XCTest
         let reveal = app.buttons["quran-drill-reveal"]
         XCTAssertTrue(reveal.waitForExistence(timeout: 15), app.debugDescription)
         let title = app.staticTexts["quran-drill-title"]
-        XCTAssertTrue(title.label.hasSuffix("١١٤، الوجه ١٤٢"), title.label)
-        XCTAssertTrue(app.staticTexts["تعثّرت هنا مرتين"].exists)
+        XCTAssertTrue(title.label.contains("١١٤، الوجه ١٤٢"), title.label)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label == %@", "خلال آخر أسبوعين: مرة")).firstMatch.exists, app.debugDescription)
         XCTAssertEqual(app.descendants(matching: .any)["quran-drill-ayah"].label, "الكلمة مستورة")
         attach(app, "M2-V04-drill-L")
         reveal.tap()

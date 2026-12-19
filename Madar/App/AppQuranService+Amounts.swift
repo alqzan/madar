@@ -14,11 +14,21 @@ extension AppQuranService {
         let lines = catalog.layout?.pages.filter { partial.contains($0.page) }.reduce(0) { total, page in
             total + page.lines.filter { $0.words.contains { (range.first...range.last).contains($0.ayahID) } }.count
         } ?? 0
-        return [whole > 0 ? QuranMemorizationCopy.pages(whole, digits: numerals) : nil,
-                lines > 0 ? QuranMemorizationCopy.lines(lines, digits: numerals) : nil].compactMap { $0 }.joined(separator: " و")
+        // Owner, 19 Dec 2026: «لا تكتب صفحة، اكتب وجه أو نص وجه أو ربع وجه».
+        return QuranMemorizationCopy.faceShare(lines: whole * QuranMemorizationCopy.linesPerFace + lines, digits: numerals)
     }
 }
 enum QuranMemorizationCopy {
+    static let linesPerFace = 15
+    /// An amount in faces to the nearest quarter: «ربع وجه»، «نصف وجه»، «وجه»، «وجه وربع»، «وجهان ونصف»، «٣ أوجه». Never below a quarter.
+    static func faceShare(lines: Int, digits: MadarNumberFormatter) -> String {
+        guard lines > 0 else { return "" }
+        let quarters = max(1, Int((Double(lines) * 4 / Double(linesPerFace)).rounded()))
+        let whole = quarters / 4, fraction = ["", "ربع", "نصف", "ثلاثة أرباع"][quarters % 4]
+        if whole == 0 { return fraction + " وجه" }
+        let faces = whole == 1 ? "وجه" : QuranDayCloseCopy.faces(whole, digits: digits)
+        return fraction.isEmpty ? faces : faces + " و" + fraction
+    }
     static func pages(_ count: Int, digits: MadarNumberFormatter) -> String {
         let formatted = digits.string(count)
         return String(localized: "quran.newHifzPages", defaultValue: "\(count) \(formatted)", table: "Quran", locale: Locale(identifier: "ar"))

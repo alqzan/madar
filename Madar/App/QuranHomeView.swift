@@ -126,7 +126,7 @@ struct QuranHomeView: View {
         ScrollView {
             if homeReadFailed {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("تعذّرت قراءة صفحة القرآن.").font(bodyFont(14)).fixedSize(horizontal: false, vertical: true)
+                    Text("تعذّر عرض هذا الوجه.").font(bodyFont(14)).fixedSize(horizontal: false, vertical: true)
                     Button {
                         run(refresh: true) { try await refresh() }
                     } label: {

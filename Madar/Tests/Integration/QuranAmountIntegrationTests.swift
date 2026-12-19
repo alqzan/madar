@@ -1,6 +1,7 @@
 import XCTest
 import SwiftData
 import MadarData
+import MadarCore
 @testable import Madar
 
 @MainActor final class QuranAmountIntegrationTests: XCTestCase {
@@ -18,9 +19,16 @@ import MadarData
         XCTAssertEqual(app.string("quran.hifzLevel"), "medium")
         plan.unit = "page"; plan.amount = 1; try context.save()
         let pageState = try await service.load()
-        XCTAssertEqual(pageState.hifzAmounts["medium"], "صفحة")
+        XCTAssertEqual(pageState.hifzAmounts["medium"].map(plain), "وجه")
     }
     private func plain(_ text: String) -> String { String(text.unicodeScalars.filter { !(0x2066...0x2069).contains($0.value) }) }
+    /// Owner, 19 Dec 2026: amounts are faces and their quarters, never «صفحة» or a count of lines.
+    func testAmountsAreFacesAndQuarters() {
+        let digits = MadarNumberFormatter()
+        let cases: [(Int, String)] = [(2, "ربع وجه"), (4, "ربع وجه"), (7, "نصف وجه"), (11, "ثلاثة أرباع وجه"), (15, "وجه"), (19, "وجه وربع"),
+                                      (23, "وجه ونصف"), (30, "وجهان"), (38, "وجهان ونصف"), (45, "٣ أوجه"), (165, "١١ وجهًا")]
+        for (lines, text) in cases { XCTAssertEqual(plain(QuranMemorizationCopy.faceShare(lines: lines, digits: digits)), text, "\(lines) lines") }
+    }
     func testPhysicalAmountsUseArabicPlurals() {
         XCTAssertEqual(QuranMemorizationCopy.pages(2, digits: .init()), "صفحتان")
         XCTAssertEqual(plain(QuranMemorizationCopy.lines(5, digits: .init())), "٥ أسطر")

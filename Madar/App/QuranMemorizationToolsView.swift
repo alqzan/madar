@@ -126,8 +126,8 @@ private struct ToolsOverviewPanel: View {
                 if !overview.overdue.isEmpty {
                     QuranPaperCard {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("تنبيه: " + service.numerals.string(overview.overdue.count) + " صفحة مضى على مراجعتها أسبوع أو أكثر").font(quranFont(15, bold: true)).foregroundStyle(theme.color("dueText"))
-                            Text(overview.overdue.prefix(7).map { "ص " + service.numerals.string($0) }.joined(separator: "، ")).font(quranFont(13))
+                            Text("تنبيه: " + QuranDayCloseCopy.faces(overview.overdue.count, digits: service.numerals) + " مضى على مراجعتها أسبوع أو أكثر").font(quranFont(15, bold: true)).foregroundStyle(theme.color("dueText"))
+                            Text(overview.overdue.prefix(7).map { "الوجه " + service.numerals.string($0) }.joined(separator: "، ")).font(quranFont(13))
                         }
                     }.accessibilityIdentifier("quran-tools-overdue")
                 }
@@ -141,10 +141,10 @@ private struct ToolsOverviewPanel: View {
                 }
                 QuranPaperCard {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("المراجعة الصغرى: آخر " + service.numerals.string(overview.minorPages.count) + " صفحة حفظتها").font(quranFont(15, bold: true))
-                        Text(overview.minorPages.isEmpty ? "لا صفحات محفوظة بعد." : overview.minorPages.map { service.numerals.string($0) }.joined(separator: "، ")).font(quranFont(13)).accessibilityIdentifier("quran-tools-minor")
+                        Text("المراجعة الصغرى: آخر " + QuranDayCloseCopy.faces(overview.minorPages.count, digits: service.numerals) + " حفظتها").font(quranFont(15, bold: true))
+                        Text(overview.minorPages.isEmpty ? "لا أوجه محفوظة بعد." : overview.minorPages.map { service.numerals.string($0) }.joined(separator: "، ")).font(quranFont(13)).accessibilityIdentifier("quran-tools-minor")
                         if overview.memorizedCount > 0 {
-                            Button(randomPage.map { "صفحة " + service.numerals.string($0) + ": اقرأها من الذاكرة" } ?? "ابدأ من صفحة عشوائية") {
+                            Button(randomPage.map { "الوجه " + service.numerals.string($0) + ": اقرأه من الذاكرة" } ?? "ابدأ من وجه عشوائي") {
                                 randomPage = overview.layers.values.flatMap { $0 }.randomElement()
                             }.font(quranFont(15, bold: true)).frame(minHeight: 48).accessibilityIdentifier("quran-tools-random")
                         }
@@ -158,7 +158,7 @@ private struct ToolsOverviewPanel: View {
         }.task { load() }
     }
     @ViewBuilder private func layer(_ title: String, _ pages: [Int]?) -> some View {
-        HStack { Text(title).font(quranFont(13)); Spacer(); Text(service.numerals.string(pages?.count ?? 0) + " صفحة").font(quranFont(13, bold: true)) }
+        HStack { Text(title).font(quranFont(13)); Spacer(); Text(QuranDayCloseCopy.faces(pages?.count ?? 0, digits: service.numerals)).font(quranFont(13, bold: true)) }
     }
     private func load() {
         Task { do { overview = try await service.toolsOverview(graceDay: grace) } catch { failed = true } }
@@ -176,7 +176,7 @@ private struct ReadyPlansPanel: View {
                     HStack {
                         Text(plan.title).font(quranFont(16, bold: true))
                         Spacer()
-                        Text(plan.pagesPerDay == 20 ? "جزء كل يوم" : plan.pagesPerDay == 1 ? "صفحة" : digits.string(plan.pagesPerDay) + (plan.pagesPerDay <= 10 ? " صفحات" : " صفحة") + " كل يوم").font(quranFont(13)).foregroundStyle(theme.secondaryInk)
+                        Text(plan.pagesPerDay == 20 ? "جزء كل يوم" : (plan.pagesPerDay == 1 ? "وجه" : QuranDayCloseCopy.faces(plan.pagesPerDay, digits: digits)) + " كل يوم").font(quranFont(13)).foregroundStyle(theme.secondaryInk)
                     }
                 }.accessibilityIdentifier("quran-ready-plan-" + plan.id)
             }

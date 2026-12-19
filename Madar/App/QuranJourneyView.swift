@@ -119,7 +119,7 @@ struct QuranJourneyView: View {
         if value.forecastDay != nil {
             return "بوتيرتك في آخر " + service.numerals.string(28) + " يومًا، تختم بإذن الله نحو " + value.actual
         }
-        if value.actual == "ختمت القرآن" { return "حفظت صفحات القرآن كلها" }
+        if value.actual == "ختمت القرآن" { return "حفظت أوجه القرآن كلها" }
         return value.actual
     }
 

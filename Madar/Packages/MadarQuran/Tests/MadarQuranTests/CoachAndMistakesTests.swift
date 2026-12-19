@@ -200,6 +200,23 @@ final class CoachAndMistakesTests: XCTestCase {
         XCTAssertEqual(QuranMistakeEngine.drillsForToday(openSpots: open, alreadyDrilledToday: [returnedKey, frequentKey], intensity: .balanced).count, 3)
     }
 
+    /// Owner, 19 Dec 2026 («بعضها تتكرر»): one ayah is drilled once a day, whichever of its spots (opening, word, whole) is strongest.
+    func testAnAyahWithSeveralSpotsIsDrilledOnceADay() throws {
+        let opening = QuranMistakeKey(ayahID: 7, wordIndex: 0), word = QuranMistakeKey(ayahID: 7, wordIndex: 3)
+        let whole = QuranMistakeKey(ayahID: 7, wordIndex: nil), other = QuranMistakeKey(ayahID: 9, wordIndex: 0)
+        var events: [QuranMistakeEvent] = [], sessions: [QuranMistakeSession] = []
+        for (index, key) in [opening, opening, word, whole, other].enumerated() {
+            let id = UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", index + 1))!
+            events.append(QuranMistakeEvent(key: key, sessionID: id, at: instant(index + 1), kind: .mistake))
+            sessions.append(QuranMistakeSession(id: id, dayKey: try day(String(format: "2026-01-%02d", index + 1))))
+        }
+        let open = QuranMistakeEngine.openSpots(seeds: [], events: events, sessions: sessions)
+        XCTAssertEqual(open.count, 4, "each spot stays its own record")
+        let drills = QuranMistakeEngine.drillsForToday(openSpots: open, alreadyDrilledToday: [], intensity: .intense)
+        XCTAssertEqual(drills.map(\.key), [opening, other], "the ayah comes once, at its strongest spot")
+        let after = QuranMistakeEngine.drillsForToday(openSpots: open, alreadyDrilledToday: [opening], intensity: .intense)
+        XCTAssertEqual(after.map(\.key), [other], "an ayah drilled today is not offered again through another spot")
+    }
     // §7.4: today's mistakes = mistake events of today's sessions; drills 3/5/8 by intensity;
     // order: returned-after-closure first, then most hits, then most recent; a spot drilled today is not offered again.
     func testDrillBoardSharesTheDailyAllowanceAndSplitsTodayFromMine() throws {

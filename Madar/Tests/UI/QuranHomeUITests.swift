@@ -50,7 +50,9 @@ import XCTest
         for level in ["simple", "medium", "deep", "max"] {
             let option = app.buttons["quran-level-hifz-" + level]
             XCTAssertFalse(option.label.contains("×"), option.label)
-            XCTAssertTrue(option.label.contains("صفح") || option.label.contains("سطر") || option.label.contains("آي"), option.label)
+            // Owner 19 Dec 2026: amounts are faces and quarters, never «صفحة» or lines.
+            XCTAssertTrue(option.label.contains("وجه") || option.label.contains("آي"), option.label)
+            XCTAssertFalse(option.label.contains("صفح") || option.label.contains("سطر"), option.label)
         }
         let coverageLabel = app.staticTexts["quran-coverage-label"]
         let hadith = app.buttons["quran-coverage-hadith"]

@@ -52,7 +52,9 @@ struct QuranHifzCoachView: View {
                     markWord: { ayah, word in
                         action(coach.flaggedWords.contains(QuranUICoach.wordKey(ayah, word)) ? .clearMistake(ayahID: ayah, wordIndex: word) : .mistake(ayahID: ayah, wordIndex: word))
                     }, peek: { ayah in
-                        if !coach.flaggedAyahs.contains(ayah) { action(.mistake(ayahID: ayah, wordIndex: nil)) }
+                        // Owner 19 Dec 2026: a peek is a forgotten opening, so it is caught on the ayah's first word (the page's start when
+                        // the ayah opens the page), where the drill can ask about it.
+                        if !coach.flaggedAyahs.contains(ayah), !coach.flaggedWords.contains(QuranUICoach.wordKey(ayah, 0)) { action(.mistake(ayahID: ayah, wordIndex: 0)) }
                     }, medinaStyle: true)
                     .allowsHitTesting(!fullPage).accessibilityHidden(fullPage)
                     .overlay {
@@ -220,7 +222,7 @@ struct QuranHifzCoachView: View {
             Button { fullPage = true } label: {
                 Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 15))
                     .frame(width: 44, height: 44)
-            }.buttonStyle(.madarPlain).accessibilityLabel("عرض الصفحة كاملة")
+            }.buttonStyle(.madarPlain).accessibilityLabel("عرض الوجه كاملًا")
                 .accessibilityIdentifier("quran-session-full-page")
             }
         }.padding(.horizontal, 12).padding(.bottom, 10)
