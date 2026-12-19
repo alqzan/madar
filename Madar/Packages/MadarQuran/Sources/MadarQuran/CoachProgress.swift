@@ -13,12 +13,15 @@ public struct QuranCoachProgress: Codable, Equatable, Sendable {
     public var bridgeAyahs: [Int]
     public var bridgePending: Bool
     public var learningHints: Int
+    /// Owner, 19 Dec 2026 («التكرار سهل… مرونة»): repetitions the reader added to the current ayah; cleared on the next ayah.
+    public var extraRepetitions: Int
+    public static let maxExtraRepetitions = 10
     public let intensity: QuranReviewIntensity
     public init(bridgeAyahs: [Int] = [], intensity: QuranReviewIntensity = .balanced) {
-        repetitions = 0; self.bridgeAyahs = bridgeAyahs; bridgePending = !bridgeAyahs.isEmpty; learningHints = 0
+        repetitions = 0; self.bridgeAyahs = bridgeAyahs; bridgePending = !bridgeAyahs.isEmpty; learningHints = 0; extraRepetitions = 0
         self.intensity = intensity
     }
-    private enum CodingKeys: String, CodingKey { case repetitions, bridgeAyahs, bridgePending, learningHints, intensity }
+    private enum CodingKeys: String, CodingKey { case repetitions, bridgeAyahs, bridgePending, learningHints, intensity, extraRepetitions }
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         repetitions = try values.decodeIfPresent(Int.self, forKey: .repetitions) ?? 0
@@ -26,6 +29,16 @@ public struct QuranCoachProgress: Codable, Equatable, Sendable {
         bridgePending = try values.decodeIfPresent(Bool.self, forKey: .bridgePending) ?? false
         learningHints = try values.decodeIfPresent(Int.self, forKey: .learningHints) ?? 0
         intensity = try values.decodeIfPresent(QuranReviewIntensity.self, forKey: .intensity) ?? .balanced
+        extraRepetitions = try values.decodeIfPresent(Int.self, forKey: .extraRepetitions) ?? 0
+    }
+    /// How many repetitions the current ayah asks for with this method, including the ones the reader added.
+    public func repetitionTarget(method: QuranLearningMethod, intensity: QuranReviewIntensity? = nil) -> Int {
+        (method == .coach ? Self.repetitionTarget(intensity ?? self.intensity) : method == .gradual ? 4 : 1) + extraRepetitions
+    }
+    /// One more repetition of the current ayah, only while it is being repeated.
+    public mutating func addRepetition(stage: HifzCoachStage) {
+        guard stage == .repetition, extraRepetitions < Self.maxExtraRepetitions else { return }
+        extraRepetitions += 1
     }
     public static func repetitionTarget(_ intensity: QuranReviewIntensity) -> Int {
         switch intensity { case .light: 3; case .balanced: 5; case .intense: 7 }
@@ -47,9 +60,8 @@ public struct QuranCoachProgress: Codable, Equatable, Sendable {
         switch stage {
         case .repetition:
             repetitions += 1
-            let target = method == .coach ? Self.repetitionTarget(intensity) : method == .gradual ? 4 : 1
-            if repetitions >= target {
-                if method == .link { ayahID = pageAyahs[0]; repetitions = 0; stage = .blindRecitation }
+            if repetitions >= repetitionTarget(method: method, intensity: intensity) {
+                if method == .link { ayahID = pageAyahs[0]; repetitions = 0; extraRepetitions = 0; stage = .blindRecitation }
                 else if method == .coach { stage = .lineStarts }
                 else { nextAyah(stage: &stage, ayahID: &ayahID, pageAyahs: pageAyahs) }
             }
@@ -65,7 +77,7 @@ public struct QuranCoachProgress: Codable, Equatable, Sendable {
         nextAyah(stage: &stage, ayahID: &ayahID, pageAyahs: pageAyahs)
     }
     private mutating func nextAyah(stage: inout HifzCoachStage, ayahID: inout Int, pageAyahs: [Int]) {
-        repetitions = 0
+        repetitions = 0; extraRepetitions = 0
         if let index = pageAyahs.firstIndex(of: ayahID), pageAyahs.indices.contains(index + 1) {
             ayahID = pageAyahs[index + 1]; stage = .repetition
         } else { ayahID = pageAyahs[0]; stage = .blindRecitation }

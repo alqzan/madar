@@ -27,9 +27,11 @@ import XCTest
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: advance)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed, advance.debugDescription)
         // Uncovering one ayah by hand keeps this page ayah by ayah.
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "اكشف ")).firstMatch.tap()
-        let one = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "كشفت ١"), object: app.staticTexts["quran-session-stage"])
-        XCTAssertEqual(XCTWaiter.wait(for: [one], timeout: 8), .completed, app.staticTexts["quran-session-stage"].label)
+        // Owner 19 Dec 2026: a tap uncovers one word, so the same spot is tapped until the whole ayah shows.
+        let firstCovered = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "اكشف ")).firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let stageLabel = app.staticTexts["quran-session-stage"]
+        for _ in 0..<40 where !stageLabel.label.contains("كشفت ١") { firstCovered.tap() }
+        XCTAssertTrue(stageLabel.label.contains("كشفت ١"), stageLabel.label)
         app.terminate(); app.launch()
         XCTAssertTrue(app.buttons["quran-resume"].waitForExistence(timeout: 20)); app.buttons["quran-resume"].tap()
         XCTAssertTrue(advance.waitForExistence(timeout: 15))
@@ -170,6 +172,32 @@ import XCTest
         XCTAssertFalse(advance.exists, "the session closed")
         app.terminate()
     }
+    /// Owner 19 Dec 2026 («مرونة»): a review can start with a smaller amount in faces; once it is graded, «اكتفِ هنا» leads.
+    func testReviewStartsWithAChosenAmountOfFaces() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-16T15:00:00+03:00", "MADAR_UI_QURAN_FIXTURE": "home"]
+        app.launch()
+        let amount = app.buttons["quran-review-amount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 20), app.debugDescription)
+        let bar = app.tabBars.firstMatch
+        for _ in 0..<4 where bar.exists && amount.frame.maxY > bar.frame.minY - 4 { app.swipeUp(velocity: .slow) }
+        attach(app, "Q-1219-review-amount-home-L")
+        amount.tap()
+        let one = app.buttons["quran-review-amount-1"]
+        XCTAssertTrue(one.waitForExistence(timeout: 5), app.debugDescription); one.tap()
+        let status = app.staticTexts["quran-review-amount-status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(status.label.contains("مقدارك"), status.label)
+        app.buttons["quran-session-advance"].tap()
+        let stop = app.buttons["quran-review-stop-here"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(status.label.hasPrefix("أتممت مقدارك"), status.label)
+        attach(app, "Q-1219-review-amount-met-L")
+        stop.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["quran-home"].waitForExistence(timeout: 10), app.debugDescription)
+        app.terminate()
+    }
     /// Owner 18 Dec 2026: holding a covered ayah peeks under the cover; the peek counts as one slip, which the grade then shows.
     func testHoldingACoveredAyahPeeksAndCountsAsASlip() throws {
         continueAfterFailure = false
@@ -188,6 +216,32 @@ import XCTest
         let slipped = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "تعثّرت مرة"), object: stage)
         XCTAssertEqual(XCTWaiter.wait(for: [slipped], timeout: 10), .completed, stage.label)
         XCTAssertTrue(app.buttons["quran-coach-grade-good"].isSelected)
+        app.terminate()
+    }
+    /// Owner 19 Dec 2026 («كشف الآيات سيء»): a tap on a covered ayah uncovers one word; the ayah counts as revealed only
+    /// once its last word shows, so it takes several taps on the same spot.
+    func testTappingACoveredAyahUncoversItWordByWord() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["MADAR_UI_STORE_ID": UUID().uuidString, "MADAR_UI_SIZE": "L", "MADAR_UI_THEME": "light", "MADAR_UI_NOW": "2026-10-16T15:00:00+03:00", "MADAR_UI_QURAN_FIXTURE": "home"]
+        app.launch()
+        tapBegin(app)
+        XCTAssertTrue(app.buttons["quran-session-advance"].waitForExistence(timeout: 15), app.debugDescription)
+        let covered = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "اكشف "))
+        let before = covered.count
+        XCTAssertGreaterThan(before, 1, app.debugDescription)
+        let window = app.windows.firstMatch
+        var taps = 0
+        for y in stride(from: 0.30, through: 0.60, by: 0.05) where covered.count == before {
+            let point = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y))
+            for _ in 0..<40 where covered.count == before {
+                point.tap(); taps += 1
+                if taps == 3 { attach(app, "Q-1219-word-by-word-L") }
+            }
+            if covered.count == before { taps = 0 }
+        }
+        XCTAssertEqual(covered.count, before - 1, "one ayah uncovered after \(taps) taps")
+        XCTAssertGreaterThan(taps, 1, "a single tap must uncover only a word")
         app.terminate()
     }
     /// Owner 20 Oct: a finger dragged down the covered page uncovers every ayah it crosses, no button needed.

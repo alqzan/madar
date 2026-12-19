@@ -26,6 +26,8 @@ struct QuranCoachTextCanvas: View {
     var paper: NSColor = .clear
     var selectedAyah: Int? = nil
     var ayahPress: ((Int) -> Void)? = nil
+    /// Owner 19 Dec 2026: in review a click on a covered ayah uncovers its next word, as on the iPhone; nothing is stored.
+    @State private var shownWords: [Int: Int] = [:]
 
     var body: some View {
         ScrollView {
@@ -36,6 +38,7 @@ struct QuranCoachTextCanvas: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollIndicators(.hidden)
+        .onChange(of: coach.pageAyahs) { shownWords = [:] }
     }
 
     private func covered(_ ayah: QuranUIVerse) -> Bool {
@@ -46,15 +49,19 @@ struct QuranCoachTextCanvas: View {
     @ViewBuilder private func row(_ ayah: QuranUIVerse) -> some View {
         let planned = coach.plannedAyahs.isEmpty || coach.plannedAyahs.contains(ayah.id)
         let hidden = covered(ayah)
-        Text(ayah.text)
+        let words = ayah.text.split(separator: " ")
+        let byWord = hidden && coach.review && stage == .review && words.count > 1
+        let shown = byWord ? shownWords[ayah.id] ?? 0 : 0
+        let partial = shown > 0
+        Text(partial ? words.prefix(shown).joined(separator: " ") + " …" : ayah.text)
             .font(.custom(page.postScriptName, size: 26))
             .foregroundStyle(Color(nsColor: ink))
             .lineSpacing(10)
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .opacity(hidden ? 0 : planned ? 1 : 0.45)
+            .opacity(hidden && !partial ? 0 : planned ? 1 : 0.45)
             .overlay {
-                if hidden {
+                if hidden && !partial {
                     RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: tint))
                         .overlay { Text("اكشف " + ayah.title).font(.custom("Amiri-Bold", size: 15)).foregroundStyle(Color(nsColor: sealInk)) }
                 }
@@ -65,13 +72,19 @@ struct QuranCoachTextCanvas: View {
             }
             .contentShape(Rectangle())
             .onTapGesture {
-                if hidden { reveal(ayah.id) }
+                if byWord {
+                    if shown + 1 >= words.count { shownWords[ayah.id] = nil; reveal(ayah.id) } else { shownWords[ayah.id] = shown + 1 }
+                } else if hidden { reveal(ayah.id) }
                 else if let ayahPress { ayahPress(ayah.id) }
                 else if let readingTap { readingTap() }
                 else { reveal(ayah.id) }
             }
             .contextMenu {
-                if let markWord, planned { Button("سجّل زلّة في هذه الآية") { markWord(ayah.id, 0) } }
+                if byWord { Button("اكشف الآية كلها") { shownWords[ayah.id] = nil; reveal(ayah.id) } }
+                if let markWord, planned {
+                    if partial { Button("سجّل زلّة عند آخر كلمة كُشفت") { markWord(ayah.id, shown - 1) } }
+                    else { Button("سجّل زلّة في هذه الآية") { markWord(ayah.id, 0) } }
+                }
             }
             .help(ayah.title)
     }

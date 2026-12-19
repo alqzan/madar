@@ -512,7 +512,12 @@ struct QuranHomeView: View {
                     .background(alignment: .leading) { if !hifzSteps.isEmpty { Rectangle().fill(theme.color("track")).frame(width: 1.5).padding(.vertical, 16).padding(.leading, 10) } }
                 if state.plan != nil { level("المراجعة", kind: .review, value: state.reviewLevel, color: theme.color("review"), text: theme.color("reviewText"), badge: "بعد الحفظ", progress: progress(state, kinds: [.review, .drill])) }
                 let reviewSteps = state.steps.filter { $0.kind == .review || $0.kind == .drill }
-                VStack(spacing: 18) { ForEach(reviewSteps) { step in stepRow(step, color: theme.color("reviewText")) } }
+                VStack(spacing: 18) { ForEach(reviewSteps) { step in
+                    VStack(spacing: 6) {
+                        stepRow(step, color: theme.color("reviewText"))
+                        if step.id == next?.id, step.kind == .review, !step.completed, state.draft == nil { reviewAmountMenu(step) }
+                    }
+                } }
                     .background(alignment: .leading) { if !reviewSteps.isEmpty { Rectangle().fill(theme.color("track")).frame(width: 1.5).padding(.vertical, 16).padding(.leading, 10) } }
                 if state.dayCloseAvailable {
                     Button { showDayClose = true } label: { Text("ختام اليوم")
@@ -678,6 +683,35 @@ struct QuranHomeView: View {
         }
         .padding(.leading, 30)
         .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+    /// Owner 19 Dec 2026: «المراجعة سهلة… مرونة»: take only part of today's review, counted in faces; the rest stays due.
+    private func reviewAmountMenu(_ step: QuranUIStep) -> some View {
+        HStack {
+            Spacer(minLength: 0)
+            Menu {
+                ForEach([1, 2, 3, 5], id: \.self) { faces in
+                    Button(QuranDayCloseCopy.faces(faces, digits: service.numerals)) { startReviewAmount(step, faces: faces) }
+                        .accessibilityIdentifier("quran-review-amount-\(faces)")
+                }
+            } label: {
+                Label("مقدار أقل", systemImage: "slider.horizontal.3")
+                    .font(bodyFont(12, bold: true)).foregroundStyle(theme.color("reviewText"))
+                    .padding(.horizontal, 12).frame(minHeight: 44)
+                    .background(theme.color("review").opacity(0.12), in: Capsule()).contentShape(Capsule())
+            }
+            .buttonStyle(.madarPlain).disabled(busy)
+            .accessibilityIdentifier("quran-review-amount")
+            .accessibilityHint("تراجع جزءًا من مراجعة اليوم بالأوجه، ويبقى الباقي مستحقًا")
+        }
+        .padding(.leading, 30)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+    private func startReviewAmount(_ step: QuranUIStep, faces: Int) {
+        run {
+            let started = try await beginSession(step)
+            timedSession = TimedSession(draftID: started.id, goal: QuranTimedSessionGoal(startedAt: Date(), durationMinutes: 0, faces: faces))
+            active = started
+        }
     }
     private func timedDurationTitle(_ minutes: Int) -> String {
         let number = service.numerals.string(minutes)

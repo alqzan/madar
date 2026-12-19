@@ -204,6 +204,10 @@ extension AppQuranService {
             let pageAyahs = catalog.ayahs(on: draft.page).map(\.id).filter { planned.contains($0) }
             coach.skipAyah(stage: &draft.coachStage, ayahID: &draft.ayahID, pageAyahs: pageAyahs)
             value.coach = coach; value.revealedAyahs = []
+        case .addRepetition:
+            guard draft.kind == .hifz, var coach = value.coach, !coach.bridgePending, draft.coachStage == .repetition else { throw QuranPlanError.invalidSession }
+            coach.addRepetition(stage: draft.coachStage)
+            value.coach = coach
         case .chooseAnswer(let answer):
             guard draft.kind == .drill, ["pass", "fail"].contains(answer) else { throw QuranPlanError.invalidSession }
             // One result per drill session: a second tap replaces the first, it never counts as a second success.
@@ -417,7 +421,7 @@ extension AppQuranService {
             state.title = "اختبار مواضع الخطأ"; state.drill = card
         }
         if let coach = value.coach, let record = catalog.ayah(id: draft.ayahID) {
-            let target = QuranCoachProgress.repetitionTarget(coach.intensity)
+            let target = QuranCoachProgress.repetitionTarget(coach.intensity) + coach.extraRepetitions
             let ayahNumber = numerals.string(record.ayahNumber)
             var pages = Set(try draft.portions.flatMap { try QuranPortionEngine.pages(for: $0, catalog: catalog).map(\.page) }).sorted()
             let isBridge = coach.bridgePending
@@ -522,7 +526,7 @@ extension AppQuranService {
             let pageSlips = draft.mistakes.filter { $0.kind == .mistake && pageIDs.contains($0.key.ayahID) }.count
             let slipLine = pageSlips == 0 ? "بلا تعثّر" : pageSlips == 1 ? "تعثّرت مرة" : pageSlips == 2 ? "تعثّرت مرتين" : "تعثّرت " + numerals.string(pageSlips) + (pageSlips <= 10 ? " مرات" : " مرة")
             let caption = draft.kind == .free && !canGrade ? "قراءة فقط؛ هذا الوجه غير مكتمل في صدرك" : stage == .grading ? slipLine + "؛ اضغط كلمة أخطأت فيها لتسجّلها أو تلغيها"
-                : revealedCount > 0 ? progressLine + "؛ اضغط كلمة أخطأت فيها" : quick ? "وجه متقن؛ سمّعه كله ثم اكشفه مرة واحدة" : far ? "وجه بعُد عهدك به؛ خذه آية آية" : "اسحب جانبًا لتكشف الآية التالية، وأمسك آية لتلمحها"
+                : revealedCount > 0 ? progressLine + "؛ اضغط كلمة أخطأت فيها" : quick ? "وجه متقن؛ سمّعه كله ثم اكشفه مرة واحدة" : far ? "وجه بعُد عهدك به؛ خذه آية آية" : "المس الآية لتكشفها كلمة كلمة، أو اسحب جانبًا لتكشفها كاملة"
             state.coach = QuranUICoach(activeAyahID: next?.id ?? currentAyahs.last?.id ?? draft.ayahID, activeAyahNumber: numerals.string(next?.ayahNumber ?? 0),
                 plannedAyahs: ids, revealedAyahs: revealed, repetition: 0, target: 0, bridge: false, method: "continuous", stageTitle: stage == .grading ? "تقييمك" : "المراجعة المستورة",
                 pageProgress: "المقطع " + numerals.string(sectionIndex + 1) + " من " + numerals.string(sections.count), caption: caption, pages: orderedPages, referenceText: nil,

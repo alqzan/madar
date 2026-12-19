@@ -8,6 +8,9 @@ import MadarCommands
 struct QuranTimedSessionGoal: Equatable {
     let startedAt: Date
     let durationMinutes: Int
+    /// Owner 19 Dec 2026 («مرونة في كل شيء»): a review can start with an amount in faces; once that many faces are graded the
+    /// session offers to record them and stop, and the rest stays due. Zero minutes means no timer.
+    var faces: Int? = nil
 
     var deadline: Date { startedAt.addingTimeInterval(TimeInterval(durationMinutes * 60)) }
 }
@@ -86,8 +89,10 @@ struct QuranHifzCoachView: View {
                         // Owner, 19 Dec 2026: a review is never all or nothing; stop after any graded face and the rest stays due.
                         Button { action(.commitPartial) } label: {
                             Text(stopHereTitle)
-                                .font(font(12, bold: true)).foregroundStyle(theme.secondaryInk)
-                                .frame(minHeight: 44).padding(.horizontal, 16).contentShape(Capsule())
+                                .font(font(amountMet ? 14 : 12, bold: true)).foregroundStyle(amountMet ? theme.onAccent : theme.secondaryInk)
+                                .frame(minHeight: 44).padding(.horizontal, 16)
+                                .background { if amountMet { Capsule().fill(theme.color("accent")) } }
+                                .contentShape(Capsule())
                         }.buttonStyle(.madarPlain).disabled(busy).accessibilityIdentifier("quran-review-stop-here")
                     }
                     HStack(spacing: 8) {
@@ -121,11 +126,20 @@ struct QuranHifzCoachView: View {
                 } else {
                     VStack(spacing: 4) {
                         if canSkipAyah {
-                            // Owner, 19 Dec 2026: an ayah already known moves on in one tap instead of every repetition.
-                            Button { action(.skipAyah) } label: {
-                                Label("أحفظها، التالية", systemImage: "forward.end").font(font(12, bold: true))
-                                    .foregroundStyle(theme.secondaryInk).padding(.horizontal, 16).frame(minHeight: 44).contentShape(Capsule())
-                            }.buttonStyle(.madarPlain).disabled(busy).accessibilityIdentifier("quran-session-skip-ayah")
+                            HStack(spacing: 4) {
+                                // Owner, 19 Dec 2026: an ayah already known moves on in one tap instead of every repetition.
+                                Button { action(.skipAyah) } label: {
+                                    Label("أحفظها، التالية", systemImage: "forward.end").font(font(12, bold: true))
+                                        .foregroundStyle(theme.secondaryInk).padding(.horizontal, 12).frame(minHeight: 44).contentShape(Capsule())
+                                }.buttonStyle(.madarPlain).disabled(busy).accessibilityIdentifier("quran-session-skip-ayah")
+                                if canRepeatMore {
+                                    // …and a hard one takes one more repetition, as many times as needed.
+                                    Button { action(.addRepetition) } label: {
+                                        Label("كرّر مرة زيادة", systemImage: "plus.circle").font(font(12, bold: true))
+                                            .foregroundStyle(theme.secondaryInk).padding(.horizontal, 12).frame(minHeight: 44).contentShape(Capsule())
+                                    }.buttonStyle(.madarPlain).disabled(busy).accessibilityIdentifier("quran-session-repeat-more")
+                                }
+                            }
                         }
                         controls
                     }.padding(.top, canSkipAyah ? 2 : 12).padding(.horizontal, 12).padding(.bottom, 10)
@@ -154,7 +168,7 @@ struct QuranHifzCoachView: View {
                                 }.font(font(18, bold: true)).accessibilityIdentifier("quran-review-timer")
                             }
                             Text("سرد متصل").font(font(16, bold: true))
-                            Text("سمّع من حفظك ثم اكشف الآية بضغطة أو بسحبة جانبية. أمسك آية مستورة لتلمحها ما دام إصبعك عليها، ويُحسب ذلك تعثّرًا. بعد الكشف اضغط الكلمة التي أخطأت فيها لتسجيلها، واضغطها مرة أخرى لإلغائها. والتقييم لكل وجه يتبع تعثّرك.").font(font(14)).foregroundStyle(theme.secondaryInk)
+                            Text("سمّع من حفظك ثم اكشف: كل لمسة على الآية تكشف كلمة، والسحبة الجانبية تكشف الآية كاملة. أمسك آية مستورة لتلمحها ما دام إصبعك عليها، ويُحسب ذلك تعثّرًا. بعد الكشف اضغط الكلمة التي أخطأت فيها لتسجيلها، واضغطها مرة أخرى لإلغائها. والتقييم لكل وجه يتبع تعثّرك.").font(font(14)).foregroundStyle(theme.secondaryInk)
                         }
                         ForEach(QuranLearningMethod.allCases.filter { state.availableMethods[$0.rawValue] != nil }, id: \.rawValue) { method in
                             Button {
@@ -209,7 +223,8 @@ struct QuranHifzCoachView: View {
                 Text(state.title).font(font(14, bold: true)).lineLimit(1).minimumScaleFactor(0.8)
                 Text(pageProgressTitle + "، " + state.segmentTitle).font(font(11)).foregroundStyle(theme.secondaryInk)
                     .multilineTextAlignment(.center).lineLimit(2)
-                if let timedGoal { timedGoalStatus(timedGoal) }
+                if let timedGoal, timedGoal.durationMinutes > 0 { timedGoalStatus(timedGoal) }
+                if let faces = timedGoal?.faces, coach.review { amountStatus(faces) }
                 HStack(spacing: 3) {
                     ForEach(coach.pages, id: \.self) { page in
                         Capsule().fill((coach.pages.firstIndex(of: page) ?? 0) <= (coach.pages.firstIndex(of: displayedBridgePage?.page ?? state.page?.page ?? 0) ?? 0) ? theme.color(coach.review ? "review" : "hifz") : theme.color("track")).frame(height: 3)
@@ -231,10 +246,16 @@ struct QuranHifzCoachView: View {
     private var canSkipAyah: Bool {
         !coach.review && !coach.bridge && state.method != "readGrade" && [.repetition, .lineStarts, .recall].contains(state.stage)
     }
+    private var canRepeatMore: Bool {
+        state.stage == .repetition && state.method == "coach" && !coach.bridge && coach.target > 0
+            && coach.target < QuranCoachProgress.repetitionTarget(.intense) + QuranCoachProgress.maxExtraRepetitions
+    }
     private var stopHereTitle: String {
         let n = state.grades.count
         return "اكتفِ هنا وسجّل " + (n == 1 ? "هذا الوجه" : n == 2 ? "الوجهين" : digits.string(n) + (n <= 10 ? " أوجه" : " وجهًا"))
     }
+    /// The amount chosen before starting is graded: «اكتفِ هنا» becomes the main way out.
+    private var amountMet: Bool { timedGoal?.faces.map { state.grades.count >= $0 } ?? false }
     private var canStopReviewHere: Bool {
         guard coach.review, !coach.pastDay, state.method != "readGrade", !state.grades.isEmpty,
               let page = state.page?.page, let last = coach.pages.last else { return false }
@@ -268,6 +289,12 @@ struct QuranHifzCoachView: View {
         }
         .font(font(12, bold: true)).accessibilityElement(children: .contain)
         .accessibilityIdentifier("quran-bridge-page-controls")
+    }
+    private func amountStatus(_ faces: Int) -> some View {
+        let done = min(state.grades.count, faces)
+        return Text(done >= faces ? "أتممت مقدارك؛ سجّل وأنهِ، أو أكمل إن شئت" : "مقدارك " + QuranDayCloseCopy.faces(faces, digits: digits) + "؛ قيّمت " + digits.string(done))
+            .font(font(11, bold: true)).foregroundStyle(theme.color("reviewText"))
+            .accessibilityIdentifier("quran-review-amount-status")
     }
     private func timedGoalStatus(_ goal: QuranTimedSessionGoal) -> some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in

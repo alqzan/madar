@@ -175,6 +175,8 @@ enum QuranUISessionAction: Sendable {
     case clearMistake(ayahID: Int, wordIndex: Int?)
     /// Hifz: «أحفظها» skips the rest of this ayah's learning steps (owner, 19 Dec 2026).
     case skipAyah
+    /// Hifz: one more repetition of the current ayah (owner, 19 Dec 2026: «التكرار سهل… مرونة»).
+    case addRepetition
     case chooseAnswer(String)
     case grade(page: Int, grade: QuranUIGrade)
     case changeMethod(String)

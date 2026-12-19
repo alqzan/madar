@@ -163,7 +163,12 @@ private struct QuranCoachTextCanvas: UIViewRepresentable {
 
 private final class QuranCoachTextView: UIView {
     var page: QuranUIPage?
-    var coach: QuranUICoach?
+    var coach: QuranUICoach? { didSet { if coach?.pageAyahs != oldValue?.pageAyahs { shownWords = [:] } } }
+    /// Owner 19 Dec 2026 («كشف الآيات سيء»): in review a tap on a covered ayah uncovers its next word, the way a teacher
+    /// prompts one word at a time; the ayah counts as revealed once its last word shows. A sideways swipe still uncovers
+    /// a whole ayah. Nothing here is stored.
+    private var shownWords: [Int: Int] = [:]
+    private var wordCounts: [Int: Int] = [:]
     var stage: QuranUISessionStage = .repetition
     var ink = UIColor.black
     var tint = UIColor.clear
@@ -214,7 +219,11 @@ private final class QuranCoachTextView: UIView {
             let revealed = coach.revealedAyahs.contains(word.ayahID) || (planned && word.ayahID == peekAyah)
             if blurredWordsOnly { return planned && !revealed && word.index != nil }
             guard planned, !coach.bridge, !revealed else { return true }
-            if coach.review && stage == .review { return word.index == nil }
+            if coach.review && stage == .review {
+                guard let index = word.index else { return true }
+                wordCounts[word.ayahID] = word.ayahWordCount
+                return index < (shownWords[word.ayahID] ?? 0)
+            }
             if stage == .covered { return false }
             guard active else { return true }
             if stage == .lineStarts { return firstInLine }
@@ -397,6 +406,14 @@ private final class QuranCoachTextView: UIView {
             return
         }
         guard stage != .grading else { return }
+        if coach.review, stage == .review, let count = wordCounts[hit.1], count > 1 {
+            // Every tap uncovers one more word, wherever it lands on the ayah, so tapping the same spot keeps going; slips are
+            // logged on the words once the ayah is fully uncovered, as before.
+            let shown = shownWords[hit.1] ?? 0
+            UISelectionFeedbackGenerator().selectionChanged()
+            if shown + 1 >= count { shownWords[hit.1] = nil; reveal?(hit.1) } else { shownWords[hit.1] = shown + 1; setNeedsDisplay() }
+            return
+        }
         reveal?(hit.1)
     }
     private var dragRevealed: Set<Int> = []

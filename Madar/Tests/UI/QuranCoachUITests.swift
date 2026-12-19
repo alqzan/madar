@@ -75,6 +75,10 @@ import XCTest
         let skip = app.buttons["quran-session-skip-ayah"]
         XCTAssertTrue(skip.waitForExistence(timeout: 5), app.debugDescription)
         attach(app, "Q-1219-hifz-skip-ayah-L")
+        // Owner 19 Dec 2026: a hard ayah takes one more repetition.
+        let more = app.buttons["quran-session-repeat-more"]
+        XCTAssertTrue(more.exists, app.debugDescription); more.tap()
+        waitLabel(advance, contains: "١ من ٦")
         skip.tap()
         waitLabel(advance, contains: "٠ من ٥")
         app.terminate()

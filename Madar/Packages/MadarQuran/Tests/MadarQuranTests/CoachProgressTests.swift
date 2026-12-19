@@ -31,6 +31,24 @@ final class CoachProgressTests: XCTestCase {
         progress.skipAyah(stage: &stage, ayahID: &ayah, pageAyahs: [1, 2, 3])
         XCTAssertEqual(stage, .blindRecitation, "the covered recitation stays"); XCTAssertEqual(ayah, 1)
     }
+    /// Owner 19 Dec 2026: a hard ayah takes extra repetitions; the next ayah starts again from the plan's count (balanced: 5).
+    func testExtraRepetitionsLengthenOnlyTheCurrentAyah() {
+        var progress = QuranCoachProgress(), stage = HifzCoachStage.repetition, ayah = 1
+        progress.addRepetition(stage: stage); progress.addRepetition(stage: stage)
+        XCTAssertEqual(progress.repetitionTarget(method: .coach), 7)
+        for _ in 0..<6 { progress.advanceLearning(stage: &stage, ayahID: &ayah, pageAyahs: [1, 2], intensity: .balanced, method: .coach) }
+        XCTAssertEqual(stage, .repetition, "six of seven"); XCTAssertEqual(progress.repetitions, 6)
+        progress.advanceLearning(stage: &stage, ayahID: &ayah, pageAyahs: [1, 2], intensity: .balanced, method: .coach)
+        XCTAssertEqual(stage, .lineStarts)
+        progress.addRepetition(stage: stage)
+        XCTAssertEqual(progress.extraRepetitions, 2, "only while repeating")
+        progress.advanceLearning(stage: &stage, ayahID: &ayah, pageAyahs: [1, 2], intensity: .balanced, method: .coach)
+        progress.advanceLearning(stage: &stage, ayahID: &ayah, pageAyahs: [1, 2], intensity: .balanced, method: .coach)
+        XCTAssertEqual(ayah, 2); XCTAssertEqual(stage, .repetition)
+        XCTAssertEqual(progress.repetitionTarget(method: .coach), 5, "the next ayah is back to the plan's count")
+        for _ in 0..<20 { progress.addRepetition(stage: stage) }
+        XCTAssertEqual(progress.extraRepetitions, QuranCoachProgress.maxExtraRepetitions)
+    }
     func testFatihaHasSevenAyahsAndFortyNineBalancedLearningActionsBeforeBlindRecitation() {
         var progress = QuranCoachProgress(), stage = HifzCoachStage.repetition, ayah = 1
         for _ in 0..<48 { progress.advanceLearning(stage: &stage, ayahID: &ayah, pageAyahs: Array(1...7), intensity: .balanced, method: .coach) }
