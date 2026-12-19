@@ -423,6 +423,13 @@ struct DiaryHomeView: View {
         Button { open(page.day) } label: {
             VStack(alignment: .leading, spacing: 10) {
                 if isHero, let media = heroMedia(page) { heroView(media, page: page) }
+                else if isHero, let cover = page.photo {
+                    // Owner 19 Dec 2026: the first memory opens with its picture even when only the day's cover has bytes here,
+                    // instead of the same photo twice (a corner thumbnail and a strip tile).
+                    Color.clear.aspectRatio(16 / 10, contentMode: .fit).frame(maxWidth: .infinity)
+                        .overlay { DiaryDataThumbnail(data: cover, maxPixel: 900) { image in image.resizable().scaledToFill() } }
+                        .clipShape(.rect(cornerRadius: 16)).accessibilityHidden(true)
+                }
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(service.yearsAgo(page.day, from: snapshot.today, hijri: snapshot.selection.match == .hijri))
@@ -430,7 +437,9 @@ struct DiaryHomeView: View {
                     if let words = excerpt(page) {
                         Text(words).font(DiaryType.writing).lineSpacing(4).lineLimit(typeSize.isAccessibilitySize ? nil : 3)
                             .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
-                    } else if case let shown = page.media.filter({ $0.kind != "missing" && $0.kind != "unavailable" }), !shown.isEmpty {
+                    } else if case let shown = page.media.filter({ $0.kind != "missing" && $0.kind != "unavailable" }), !shown.isEmpty,
+                              !(isHero && (heroMedia(page) != nil || page.photo != nil)) {
+                        // The hero already shows its pictures; naming them again («صورتان في هذه الصفحة») only repeats it.
                         // A media-only memory names what the day holds (a photo, a recording, a video) instead of an empty card.
                         Text(service.attachmentSummary(shown)).font(DiaryType.label).foregroundStyle(theme.color("ink3Text"))
                     }
@@ -441,14 +450,14 @@ struct DiaryHomeView: View {
                     // «منذ ذاك اليوم» (owner, 17 Dec 2026): what changed since that day, from the metrics the owner chose in «خصّص».
                     if !hidden("sinceThatDay") { DiarySinceRows(service: service, day: page.day) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
-                if let data = page.photo, !typeSize.isAccessibilitySize, !(isHero && heroMedia(page) != nil), memoryPhotos(page, isHero: isHero).count < 2 {
+                if let data = page.photo, !typeSize.isAccessibilitySize, !isHero, memoryPhotos(page, isHero: isHero).count < 2 {
                     DiaryDataThumbnail(data: data, maxPixel: 240) { image in
                         image.resizable().scaledToFill().frame(width: 72, height: 72).clipShape(.rect(cornerRadius: 12))
                     }.id(page.photoID?.uuidString ?? page.id).frame(width: 72, height: 72).accessibilityHidden(true)
                 }
             }
                 // Owner, 18 Dec 2026: a memory shows its photos, not one small corner of them.
-                if case let photos = memoryPhotos(page, isHero: isHero), photos.count >= 2 || (isHero && !photos.isEmpty) {
+                if case let photos = memoryPhotos(page, isHero: isHero), photos.count >= 2 || (isHero && !photos.isEmpty && heroShown(page)) {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(photos) { media in
@@ -469,10 +478,11 @@ struct DiaryHomeView: View {
         .accessibilityIdentifier("diary-year-" + page.day.description)
     }
     /// The memory's photos with bytes on this device, the hero's own photo left out (it already shows large), at most six.
+    private func heroShown(_ page: DiaryDisplayDay) -> Bool { heroMedia(page) != nil || page.photo != nil }
     private func memoryPhotos(_ page: DiaryDisplayDay, isHero: Bool) -> [DiaryDisplayMedia] {
-        let hero = isHero ? heroMedia(page)?.id : nil
+        let hero = isHero ? heroMedia(page)?.id ?? page.photoID : nil
         var photos = page.media.filter { $0.kind == "photo" && !$0.data.isEmpty && $0.id != hero }
-        if photos.isEmpty, hero == nil, let cover = page.photoID, let data = page.photo {
+        if photos.isEmpty, !isHero, let cover = page.photoID, let data = page.photo {
             photos = [DiaryDisplayMedia(id: cover, entryID: "", kind: "photo", contentType: "image/jpeg", data: data, duration: nil)]
         }
         return Array(photos.prefix(6))

@@ -538,7 +538,10 @@ struct DiaryInlineComposer: View {
                 Text(edit != nil ? "عدّل السطر…" : placeholder).font(DiaryType.writing).foregroundStyle(theme.color("ink3Text"))
                     .padding(.horizontal, 8).padding(.top, 8).allowsHitTesting(false)
             }
-        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }.padding(.leading, 12).frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Owner 19 Dec 2026 («الكتابة… أبيها أحلى»): the open page keeps the day page's red margin on the right, so writing happens
+            // on the same notebook page instead of a blank sheet. No ruled grid: rich text and headings would cut through it.
+            .overlay(alignment: .leading) { Rectangle().fill(theme.color("margin")).frame(width: 1).padding(.vertical, 6).accessibilityHidden(true) }
             .overlay(alignment: .top) { Rectangle().fill(theme.line).frame(height: 0.7) }
     }
 

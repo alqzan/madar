@@ -73,8 +73,11 @@ struct DiaryMediaCard: View {
                     Button { togglePlayback() } label: { Image(systemName: playing ? "pause.fill" : "play.fill").frame(width: 44, height: 44).foregroundStyle(theme.onAccent).background(theme.accent, in: .circle) }
                         .buttonStyle(.madarPlain).accessibilityLabel(playing ? "أوقف الصوت مؤقتًا" : "شغّل التسجيل").accessibilityIdentifier("diary-play-" + media.id.uuidString)
                     ProgressView(value: playback.activeID == media.id ? playback.position : 0).tint(theme.accent)
-                    Text(media.duration.map { "مدة التسجيل: " + seconds($0) } ?? "تسجيل صوتي")
-                        .font(MadarTypography.fine()).accessibilityIdentifier("diary-audio-duration-label")
+                    // Owner 19 Dec 2026 («أبيها أحلى»): the length reads like a player's clock («٠:٤٢»), not a sentence beside the bar.
+                    Text(media.duration.map(clock) ?? "تسجيل صوتي")
+                        .font(MadarTypography.fine()).monospacedDigit().foregroundStyle(theme.color("ink3Text"))
+                        .accessibilityLabel(media.duration.map { "مدة التسجيل: " + seconds($0) } ?? "تسجيل صوتي")
+                        .accessibilityIdentifier("diary-audio-duration-label")
                     recordingMenu
                 }.padding(10).background(theme.surface, in: .capsule)
                 if !media.levelSamples.isEmpty {
@@ -168,6 +171,11 @@ struct DiaryMediaCard: View {
                 Image(systemName: "ellipsis").frame(width: 36, height: 44).contentShape(Rectangle())
             }.foregroundStyle(theme.color("ink3Text")).accessibilityLabel("خيارات التسجيل").accessibilityIdentifier("diary-audio-options")
         }
+    }
+    private func clock(_ n: Int) -> String {
+        let digits = AppDiaryService(app: app).digits
+        let minutes = n / 60, rest = n % 60
+        return digits.string(minutes) + ":" + (rest < 10 ? digits.string(0) : "") + digits.string(rest)
     }
     private func seconds(_ n: Int) -> String {
         DiaryDurationFormat.elapsed(n, digits: AppDiaryService(app: app).digits)
